@@ -291,23 +291,39 @@ packets (network-wire), `BiomeHandler`/`TerraformingHelper`/`WeightEngine`/
 - **MECH-SAT-32 [V][BEH] The readout.** The terminal's first page says what its last try came to and what
   its last contact brought — the satellite's power and the points still aboard as it sent them, the
   points received, those lost aboard since the contact before, and the parts that failed. Its second
-  page, opened by Journal, holds the rows downloaded at each contact — a failure or a reading, each with
-  its tick, its phase on the orbit, its region under the satellite (INV-SAT-41) and its value, a reading
-  with what the held readings expect of it (MECH-SAT-33) — newest first, ten to a page; and says how many rows the
-  satellite no longer held when it was read. 256 rows are kept, older ones dropped. A chip of another
-  satellite starts the table afresh. A flight recorder in the data slot adds the first probe's record to the
-  same table, whole, on the same time axis, each of its rows marked as the probe's and placed under the
-  probe on its own orbit; a probe reading's expectation is drawn from the probe's readings only; taken
-  out, the recorder takes its rows with it (first-probe MECH-PRB-07; `TerminalReadout.java`, `holdRecord`).
-  Readings, never a conclusion. The client draws both pages from the
+  page, opened by Journal, is a full-screen **segmented picture** of the band the satellite has crossed:
+  each segment a block of region cells coloured by what the readings held there expect (MECH-SAT-33),
+  the cells inside the band the satellite has not read tinted by the orbit field and announcing it; the
+  raw log — the tail's rows, newest first, the last contact's summary and the coverage count — is pinned
+  to the picture's RIGHT edge as an addition to it, never a second scene, and a tooltip on a segment
+  says what the scanner saw there: the place, the readings behind it by source and mode, the
+  expectation with its uncertainty, and the tail's recent rows of that place. The tail holds at most the
+  configuration's `terminalReadoutTailRows` rows (default 256, today's table demoted from "the table" to
+  "the detail window"; 0 holds the aggregates only — the map loses nothing, the log keeps the summary and
+  the coverage, the tooltip and the series page's exposure estimate lose their rows), the oldest dropped
+  and counted; the aggregates the picture is drawn from never slide (INV-SAT-40). A chip of another
+  satellite starts the readout afresh. A flight recorder in the data slot adds the first probe's record
+  beside the satellite's, whole, on the same time axis, each of its rows marked as the probe's and placed
+  under the probe on its own orbit, its aggregates folded under its own key; a probe reading's
+  expectation is drawn from the probe's readings only; taken out, the recorder takes its rows with it
+  (first-probe MECH-PRB-07; `TerminalReadout.java`, `holdRecord`). The readout contract is **C34**
+  (SEG-1..SEG-5). Readings, never a conclusion. The client draws both pages from the
   terminal's own copy, which the server sends whenever the outcome changes or a contact brings anything;
-  after each update the copy holds the outcome, the last contact and the rows the server's terminal held
-  when it sent it (`TileSatelliteTerminal.java`, `getUpdatePacket` / `onDataPacket`; [T], pinned by
+  after each update the copy holds the outcome, the last contact, the rows and the aggregates the
+  server's terminal held when it sent it (`TileSatelliteTerminal.java`, `getUpdatePacket` /
+  `onDataPacket`; [T], pinned by
   `SatelliteClientGroupTest#theTerminalsCopyOnTheClientIsWhatTheServerSentForIt`).
   `TerminalReadout.java`, `ModuleSatelliteTerminal.java`, `ModuleSatelliteReadout.java`. FOR: maintainer
   2026-10-20 — on the next contact the terminal shows the failures since the last one and that
   less arrived than the power allowed; 2026-10-21 on where the table lives, *"Вторая страница
-  терминала"*.
+  терминала"*; 2026-12-21 on the picture itself, *"Увеличивать не надо, это костыль. И вообще, как по
+  мне, не надо изображение мапить в строки терминала - надо сегментированное изображение мапить в
+  показания. То есть, грубо говоря, для 256 строк это будет квадрат 8 на 8 с метками того режима, в
+  котором сейчас работает сканер. И в такой концепции может и увеличить можно... а справа от картинки
+  можно лог. И тултип по наведении на элемент таблицы с пояснением, что же сканер там увидел"*, on the
+  tail's handle, *"сырой хвост - это тот лог справа, в дополнение к графике? Да, сделай ручку"*, and on
+  the log's place, *"вот я и думал что лог будет справа. Компактно, узко и ёмко, но все же исключительно
+  в дополнение к графике"*.
 
 ## State & persistence
 
@@ -327,8 +343,11 @@ each part that has taken dose carries `radiationDose` (Gy) on its own item. Ever
 missing `rate` being "absent here". `equipmentSince` dates deployment or a real part change;
 absence remains unknown. The parts' doses and the bounded dated journal/readings are retained.
 The terminal writes `outcome` and `readout` beside its `data` (keys in `C1-nbt-persistence`): its last try,
-how far into its satellite's journal and readings it has read, by entry number, its rows and its last
-contact. Live state and archive identity/version ride routine updates; the bounded saved-series
+how far into its satellite's journal and readings it has read, by entry number, its rows (each reading
+row carrying its `mode` byte), both sources' aggregates — `aggregates` and `probeAggregates`, lists of
+{`region`, `mode`, `n`, `sum`, `squares`}, the per-region folds the picture is drawn from (C34 SEG-3) —
+its dropped-row count and its last contact. A series window's save drops the probe's two halves, keeping
+the satellite's own. Live state and archive identity/version ride routine updates; the bounded saved-series
 archive is fetched explicitly by its viewer. Its snapshots hold active observations and equipment
 confirmed by actual contact; first-probe rows are not attributed to that satellite. Where measured components
 exist, `protonRate` and `electronRate` travel with their row and its total is derived from them.
@@ -631,13 +650,17 @@ parameters (unit vectors as `Rotations`); its satellite id rides the spawn data.
   maintainer 2026-10-20 — the terminal's screen tells out of contact apart from loss, and out of range is a
   reason no window cures; maintainer 2026-10-22 — a world with no body answers "out of system", *"Будем
   отдавать такому "вне системы""*.
-- **INV-SAT-40 [T][SYS] The readout's pages.** With N rows to a page, page 0 holds the newest N rows held,
-  newest first, and each next page the N before them; the pages together hold every row exactly once, in
-  newest-first order, and their number is the rows over N rounded up — one empty page for an empty table.
-  A page past the last is empty. How many rows fit is the screen's (`ModuleSatelliteReadout`), so N is the
-  caller's (`TerminalReadout.java`, `page` / `pages`). Pinned by
-  `SatelliteLawsTest#theReadoutsPagesHoldEveryRowOnceNewestFirst`. FOR: MECH-SAT-32 — the second page holds
-  the rows newest first, ten to a page.
+- **INV-SAT-40 [T][SYS] The readout's tail and its never-sliding aggregates.** Each reading the
+  terminal takes is held two ways, and only one of them slides. The raw tail holds at most the capacity
+  the contact stated — the rows past it are the oldest, dropped and counted in `droppedRows`, and a
+  capacity of zero holds no row at all, counting every row dropped — while the per-region aggregates
+  never slide: readings an early contact folded in still shape their region's aggregate after later
+  contacts pushed the tail past its bound many times over. The capacity the terminal states is the
+  configuration's `terminalReadoutTailRows`, read live at each contact (C34 SEG-4; a shrunken knob
+  re-asserts itself on the next contact, and a loaded save is trusted as it stands until then).
+  REGIONS: `zero capacity`, `past the bound`, `exactly the bound`, `ample`. Pinned by
+  `SatelliteLawsTest#theTailIsBoundedAndTheAggregatesNeverSlide`. FOR: MECH-SAT-32 — the raw tail is
+  the log beside the picture, and its bound is the maintainer's handle, *"Да, сделай ручку"* (2026-12-21).
 
 - **INV-SAT-41 [T][SYS] A row's region.** Every row a terminal takes carries the place straight under its
   satellite at the row's tick, on the satellite's turning body: north from the equator and east from
@@ -653,26 +676,39 @@ parameters (unit vectors as `Rotations`); its satellite id rides the spawn data.
   cell of the body's surface under the satellite, not a stretch of its orbit (*"рекомендации принимаю"*);
   serves MECH-SAT-33.
 - **INV-SAT-42 [T][SYS] The expectation of a reading.** A reading's expectation is the mean of the OTHER
-  readings the terminal holds in its region; with none there, the mean of every other reading held (the
-  uniform field); none when nothing else is held. Its uncertainty is the standard error of that mean, given
-  behind two readings or more; its residual is the reading less the expectation. The reading judged is
-  never among the readings that judge it, and "absent here" readings are not readings of a value
-  (`HeldModel#expect`, `TerminalReadout#expectationOf`). Pinned by
+  measurement readings the terminal holds in its region, of its own source; with none there, the mean of
+  every other measurement reading of that source (the uniform field); none when nothing else is held.
+  Its uncertainty is the standard error of that mean, given behind two readings or more; its residual is
+  the reading less the expectation. The reading judged is never among the readings that judge it, and
+  "absent here" readings are not readings of a value; a reading taken in calibration or transfer never
+  enters an expectation, its own or another's (C34 SEG-2). The mean and its error are computed from the
+  region's tally — count, sum and sum of squares — so the fold is exact whatever order or contact split
+  the readings arrived in (`HeldModel#expect`, `HeldModel#meanOf`, `TerminalReadout#expectationOf`).
+  Pinned by
   `SatelliteLawsTest#aReadingIsExpectedFromTheOtherReadingsOfItsRegion`; where it meets the field it models —
   four orbits of a real derived field, the held readings expecting each reading better than the uniform field
   does — by `SatelliteJointsTest#readingARegionAgainClosesWhatTheUniformFieldLeftThere`. FOR: maintainer 2026-10-25, the
   expectation is the region's mean or, while the region holds nothing, the orbit's, with the standard error
-  (*"рекомендации принимаю"*); serves MECH-SAT-33.
-- **MECH-SAT-33 [A][BEH] The held model and its residual.** The terminal's second page shows each row's
-  region, and each reading with what the readings already held expect of it — from its region, or from the
-  whole orbit while its region holds nothing — and the residual with its uncertainty. A field that is not
-  uniform is noticed as large residuals in one region; reading there again closes them, the expectation
-  then coming from the region itself; failures, carrying their region too, gather in one place on the page
-  without any dosimeter. Nothing stores an explanation: the held readings are the model.
-  `ModuleSatelliteReadout.java`, `TerminalReadout.java`, `HeldModel.java`. FOR: maintainer 2026-10-20, the
-  held measurements are the model's term (*"по рекомендациям"*); 2026-10-25, a region is a cell under the
-  satellite, the held readings are the terminal's, the expectation is the region's mean or the orbit's,
-  shown on the reading's row (*"рекомендации принимаю"*).
+  (*"рекомендации принимаю"*);
+  serves MECH-SAT-33.
+- **MECH-SAT-33 [A][BEH] The held model as a picture.** The readout's picture colours each segment of
+  the crossed band by what the readings held there expect — the mean of the segment's measurement
+  readings, blended reading-weighted when the focus is coarser than one region — over a blue-green-red
+  axis; a field that is not uniform is noticed as one colour standing out, and reading there again moves
+  the segment toward the region's own mean. The residual view, a toggle over the same picture (never a
+  second scene), colours each segment by its mean less the mean of every OTHER reading — the field the
+  segment is judged against never contains the segment itself — over a symmetric axis, a segment with
+  nothing else to differ from announcing that instead of showing a value; the cells inside the band the
+  satellite has not read are tinted by the orbit field and never value-coloured. Failures, carrying their
+  regions too, show in the tooltip's rows without any dosimeter. Nothing stores an explanation: the held
+  readings are the model. `ModuleSatelliteReadout.java`, `TerminalReadout.java`, `HeldModel.java`. FOR:
+  maintainer 2026-10-20, the held measurements are the model's term (*"по рекомендациям"*); 2026-10-25,
+  a region is a cell under the satellite, the held readings are the terminal's, the expectation is the
+  region's mean or the orbit's, shown on the reading's row (*"рекомендации принимаю"*); 2026-12-21 — the
+  segmented picture maps to readings and the log sits right of it (*"Увеличивать не надо, это костыль"*;
+  the full ruling is quoted verbatim in MECH-SAT-32), and the residual view is a toggle because
+  everything the terminal shows beside the picture is an addition to it, never a second scene
+  (*"исключительно в дополнение к графике"*).
 
 ## Failure modes & edge cases
 
@@ -736,9 +772,12 @@ INV-SAT-03/04 are storage round trips, read in code, not tested;
 INV-SAT-05/06 → `SatelliteBuilderPressBuildContractTest`; INV-SAT-07 → `SatelliteTerminalChipRecognitionTest`;
 terraforming chip recognition → `TerraformingTerminalChipRecognitionTest`,
 `TerraformingTerminalSmokeTest`; the quantity each data satellite collects, INV-SAT-34 →
-`SatelliteLawsTest` (unit); the downlink: INV-SAT-35..37 → `SatelliteLawsTest` (unit), the readout's pages, INV-SAT-40 → `SatelliteLawsTest`
-(unit), a row's region and a reading's expectation, INV-SAT-41, -42 → `SatelliteLawsTest` (unit; MECH-SAT-33's
-screen and a player's path to it not pinned), INV-SAT-07, -38 →
+`SatelliteLawsTest` (unit); the downlink: INV-SAT-35..37 → `SatelliteLawsTest` (unit), the readout's tail
+and never-sliding aggregates, INV-SAT-40 → `SatelliteLawsTest`
+(unit), a row's region and a reading's expectation, INV-SAT-41, -42 → `SatelliteLawsTest` (unit; the readout
+contract's store clauses, C34 SEG-1..3 → `SatelliteLawsTest` (unit); MECH-SAT-33's screen is walked by
+`SatelliteClientGroupTest` (client — the Journal button opens the picture page), its colouring is render
+appearance, not pinned), INV-SAT-07, -38 →
 `SatelliteTerminalChipRecognitionTest` (server); INV-SAT-39 → `SatelliteTerminalChipRecognitionTest`
 (server, a terminal in a world with no body) and `SatelliteOutsideItsSystemTest` (server, a satellite of
 another system); the terminal's client copy, MECH-SAT-32 →

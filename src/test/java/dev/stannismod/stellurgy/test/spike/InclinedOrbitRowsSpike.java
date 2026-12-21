@@ -1,5 +1,6 @@
 package dev.stannismod.stellurgy.test.spike;
 
+import dev.stannismod.stellurgy.api.StellurgyConfiguration;
 import dev.stannismod.stellurgy.api.satellite.SatelliteOrbit;
 import dev.stannismod.stellurgy.environment.BodyRotation;
 import dev.stannismod.stellurgy.environment.PlanetaryDipole;
@@ -43,8 +44,11 @@ import java.util.Optional;
  * comes from its region while the region holds at least one OTHER value-carrying reading, so the
  * primary threshold is <b>2 readings per crossed cell</b> — from there on no reading of a crossed cell
  * is expected from the whole-orbit fallback; the secondary threshold is <b>3 per cell</b>, where the
- * regional expectation also carries its standard error (given behind two readings or more). The judged
- * bound is {@link TerminalReadout#CAPACITY} = 256 rows.</p>
+ * regional expectation also carries its standard error (given behind two readings or more). Since the
+ * readout became a segmented picture, the aggregates the map is drawn from never slide, so the
+ * cumulative closure is what the MAP holds, however few rows the tail keeps; the judged bound is the
+ * raw tail's knob, {@link StellurgyConfiguration#DEFAULT_TERMINAL_READOUT_TAIL_ROWS} = 256 rows by
+ * default, and the window columns measure what that tail's detail window closes.</p>
  *
  * <p><b>The reading stream is production's own</b>: {@link SatelliteAccrual#advance} on the fixed
  * segment grid ({@link SatelliteAccrual#segmentTicks}), a dosimeter payload
@@ -98,7 +102,8 @@ public final class InclinedOrbitRowsSpike {
         List<String> lines = new ArrayList<>();
         lines.add("Spike: rows an inclined orbit needs before every crossed cell holds enough readings");
         lines.add("Enough = 2 readings per cell (regional basis); secondary 3 (basis with standard error)");
-        lines.add("Judged against TerminalReadout.CAPACITY = " + TerminalReadout.CAPACITY + " rows");
+        lines.add("Cumulative = the never-sliding aggregates (the map); window = the raw tail's detail window");
+        lines.add("Judged against the tail's default = " + StellurgyConfiguration.DEFAULT_TERMINAL_READOUT_TAIL_ROWS + " rows");
         lines.add("Cap per configuration: " + READINGS_CAP + " readings");
         double radiusM = RADIUS_EARTHS * AstronomicalBodyHelper.EARTH_RADIUS_METRES;
         double mu = SatelliteOrbit.EARTH_MU_M3_S2 * MASS_EARTHS;
@@ -115,7 +120,7 @@ public final class InclinedOrbitRowsSpike {
         lines.add(String.format(Locale.ROOT, "Synchronous altitude (period = sidereal turn): %.0f m",
                 syncAltitudeM));
         lines.add("");
-        lines.add("config                                   T_orb  step  drift   rowsTo    rowsTo  window256  finalWin  cells  folded     ms");
+        lines.add("config                                   T_orb  step  drift   rowsTo    rowsTo  tail256   tailClose  cells  folded     ms");
         lines.add("                                                       ticks ticks cells     >=2       >=3   firstClose below2          read");
 
         // The inclination sweep at the default release altitude, then the altitude sweep at two
@@ -203,10 +208,11 @@ public final class InclinedOrbitRowsSpike {
                 long key = regionKey(region);
                 windowRegions.addLast(key);
                 window.add(key);
-                if (windowRegions.size() > TerminalReadout.CAPACITY) {
+                if (windowRegions.size() > StellurgyConfiguration.DEFAULT_TERMINAL_READOUT_TAIL_ROWS) {
                     window.remove(windowRegions.removeFirst());
                 }
-                if (windowRegions.size() == TerminalReadout.CAPACITY && window.below2() == 0L
+                if (windowRegions.size() == StellurgyConfiguration.DEFAULT_TERMINAL_READOUT_TAIL_ROWS
+                        && window.below2() == 0L
                         && windowFirstClose < 0L) {
                     windowFirstClose = folded;
                 }

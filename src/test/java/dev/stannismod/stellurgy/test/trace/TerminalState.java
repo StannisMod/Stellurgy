@@ -34,7 +34,9 @@ public final class TerminalState {
                 + ",\"probeRows\":" + probeRows(readout)
                 + ",\"rowsDigest\":" + rowsDigest(readout)
                 + ",\"dualReadings\":" + readout.rows().stream().filter(row ->
-                        row.protonGyPerS().isPresent() && row.electronGyPerS().isPresent()).count();
+                        row.protonGyPerS().isPresent() && row.electronGyPerS().isPresent()).count()
+                + ",\"cells\":" + readout.crossedRegions().size()
+                + ",\"measured\":" + readout.totalOf(false, TerminalReadout.Mode.MEASUREMENT).n;
     }
 
     /** How many of the rows are the first probe's, from a flight recorder in the data slot. */
@@ -89,6 +91,7 @@ public final class TerminalState {
             digest = 31L * digest + row.tick;
             digest = 31L * digest + Double.doubleToLongBits(row.phaseRad);
             digest = 31L * digest + row.kind.ordinal();
+            digest = 31L * digest + (row.mode == null ? -1 : row.mode.ordinal());
             digest = 31L * digest + row.count;
             digest = 31L * digest + row.slot;
         }

@@ -1,5 +1,6 @@
 package dev.stannismod.stellurgy.test.unit;
 
+import dev.stannismod.stellurgy.api.StellurgyConfiguration;
 import dev.stannismod.stellurgy.satellite.DoseReadings;
 import dev.stannismod.stellurgy.satellite.Downlink;
 import dev.stannismod.stellurgy.satellite.FailureJournal;
@@ -98,7 +99,7 @@ public class SatelliteSeriesArchiveTest {
             fails = "memory: a full save is refused", on = "2026-11-04")
     public void aFullArchiveKeepsItsRecordsAndIdentitySequence() {
         TerminalReadout live = new TerminalReadout();
-        long[] ticks = new long[TerminalReadout.CAPACITY];
+        long[] ticks = new long[StellurgyConfiguration.DEFAULT_TERMINAL_READOUT_TAIL_ROWS];
         double[] p = new double[ticks.length];
         double[] e = new double[ticks.length];
         for (int i = 0; i < ticks.length; i++) { ticks[i] = i * 5L; p[i] = 1d; e[i] = 9d; }
@@ -176,6 +177,6 @@ public class SatelliteSeriesArchiveTest {
         DoseReadings observations = new DoseReadings();
         observations.readFromNBT(record);
         destination.take(id, new FailureJournal(), observations, 0, 0, 0, 0,
-                tick -> new Downlink.GroundPoint(0d, 0d));
+                tick -> new Downlink.GroundPoint(0d, 0d), StellurgyConfiguration.DEFAULT_TERMINAL_READOUT_TAIL_ROWS);
     }
 }

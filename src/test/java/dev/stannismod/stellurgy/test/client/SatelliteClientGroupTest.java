@@ -383,7 +383,7 @@ public class SatelliteClientGroupTest extends AbstractSharedClientTest {
             client.awaitRecordWithField(opening, "client_gui_opened", "gui", "GuiModular", "terminal screen", 200);
             long readoutPage = client.mark();
             bot().clickButtonById(2);
-            client.awaitRecordWithField(readoutPage, "client_gui_opened", "gui", "GuiModular", "readout screen", 200);
+            client.awaitRecordWithField(readoutPage, "client_gui_opened", "gui", "GuiModularFullScreen", "readout screen", 200);
             long archivePage = client.mark();
             bot().clickButtonById(5);
             client.awaitRecordWithField(archivePage, "client_gui_opened", "gui",
@@ -414,7 +414,7 @@ public class SatelliteClientGroupTest extends AbstractSharedClientTest {
             client.awaitRecordWithField(refresh, "client_gui_opened", "gui", "GuiModular", "terminal after repair", 200);
             long secondReadout = client.mark();
             bot().clickButtonById(2);
-            client.awaitRecordWithField(secondReadout, "client_gui_opened", "gui", "GuiModular", "readout after repair", 200);
+            client.awaitRecordWithField(secondReadout, "client_gui_opened", "gui", "GuiModularFullScreen", "readout after repair", 200);
             long secondArchive = client.mark();
             bot().clickButtonById(5);
             client.awaitRecordWithField(secondArchive, "client_gui_opened", "gui", "GuiModularFullScreen", "archive after repair", 200);

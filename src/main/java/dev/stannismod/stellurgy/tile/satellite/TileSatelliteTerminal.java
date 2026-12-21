@@ -4,6 +4,7 @@ import dev.stannismod.stellurgy.Stellurgy;
 import dev.stannismod.stellurgy.api.DataStorage;
 import dev.stannismod.stellurgy.api.DataStorage.DataType;
 import dev.stannismod.stellurgy.api.StellurgyBlocks;
+import dev.stannismod.stellurgy.api.StellurgyConfiguration;
 import dev.stannismod.stellurgy.api.satellite.IDataHandler;
 import dev.stannismod.stellurgy.api.satellite.SatelliteBase;
 import dev.stannismod.stellurgy.dimension.DimensionManager;
@@ -178,6 +179,11 @@ public class TileSatelliteTerminal extends TileInventoriedRFConsumer
         settle(tryContact());
     }
 
+    /** The raw tail's bound, as the configuration in force states it; a storage bound, read per contact. */
+    private int tailRows() {
+        return StellurgyConfiguration.getCurrentConfig().terminalReadoutTailRows;
+    }
+
     /** Try the satellite on the chip: the first thing that stands in the way is what the screen says. */
     private Outcome tryContact() {
         SatelliteBase sat = getSatelliteFromSlot(0);
@@ -223,7 +229,8 @@ public class TileSatelliteTerminal extends TileInventoriedRFConsumer
             // watching clients are told of the rows here; once they are read, it has nothing new to send.
             heldEquipment = confirmedEquipment;
             if (readout.take(sat.getId(), sat.lifeProgress().journal(), sat.doseReadings(), 0,
-                    (int) Math.round(sat.currentPowerPerTick()), 0, 0, track).broughtAnything() || equipmentChanged) {
+                    (int) Math.round(sat.currentPowerPerTick()), 0, 0, track, tailRows()).broughtAnything()
+                    || equipmentChanged) {
                 tellTheClientsWatching();
             }
             return Outcome.SILENT;
@@ -240,7 +247,7 @@ public class TileSatelliteTerminal extends TileInventoriedRFConsumer
             capacity = dataSat.data.getMaxData();
         }
         TerminalReadout.Contact contact = readout.take(sat.getId(), sat.lifeProgress().journal(), sat.doseReadings(),
-                received, (int) Math.round(sat.currentPowerPerTick()), aboard, capacity, track);
+                received, (int) Math.round(sat.currentPowerPerTick()), aboard, capacity, track, tailRows());
         heldEquipment = confirmedEquipment;
         if (equipmentChanged) tellTheClientsWatching();
         return contact.broughtAnything() ? Outcome.RECEIVED : Outcome.NOTHING_NEW;
@@ -429,7 +436,7 @@ public class TileSatelliteTerminal extends TileInventoriedRFConsumer
         } else if (id == 100 + BUTTON_READOUT || id == 100 + BUTTON_BACK || id == 100 + BUTTON_ARCHIVE) {
             if (!world.isRemote && player != null) {
                 GuiHandler.guiId page = id == 100 + BUTTON_ARCHIVE ? GuiHandler.guiId.MODULARFULLSCREEN
-                        : id == 100 + BUTTON_READOUT ? GuiHandler.guiId.MODULARNOINV : GuiHandler.guiId.MODULAR;
+                        : id == 100 + BUTTON_READOUT ? GuiHandler.guiId.MODULARREADOUT : GuiHandler.guiId.MODULAR;
                 player.openGui(Stellurgy.instance, page.ordinal(), world, pos.getX(), pos.getY(), pos.getZ());
             }
         }
@@ -501,8 +508,9 @@ public class TileSatelliteTerminal extends TileInventoriedRFConsumer
     }
 
     /**
-     * The screen: {@link GuiHandler.guiId#MODULAR} is the terminal with its slots, and
-     * {@link GuiHandler.guiId#MODULARNOINV} the downloaded rows. A page is the viewer's own, since it is
+     * The screen: {@link GuiHandler.guiId#MODULAR} is the terminal with its slots,
+     * {@link GuiHandler.guiId#MODULARREADOUT} the downloaded readings as a segmented picture full screen, and
+     * {@link GuiHandler.guiId#MODULARFULLSCREEN} the saved series. A page is the viewer's own, since it is
      * the id his screen was opened with.
      */
     @Override
@@ -515,12 +523,12 @@ public class TileSatelliteTerminal extends TileInventoriedRFConsumer
                     dev.stannismod.stellurgy.libvulpes.inventory.TextureResources.buttonBuild, 40, 16));
             return modules;
         }
-        if (ID == GuiHandler.guiId.MODULARNOINV.ordinal()) {
-            modules.add(new ModuleSatelliteReadout(8, 22, 0x404040, this));
-            modules.add(new ModuleButton(8, 3, BUTTON_BACK,
+        if (ID == GuiHandler.guiId.MODULARREADOUT.ordinal()) {
+            modules.add(new ModuleSatelliteReadout(0x404040, this));
+            modules.add(new ModuleButton(8, 20, BUTTON_BACK,
                     LibVulpes.proxy.getLocalizedString("msg.satctrlcenter.back"), this,
                     dev.stannismod.stellurgy.libvulpes.inventory.TextureResources.buttonBuild, 40, 16));
-            modules.add(new ModuleButton(52, 3, BUTTON_ARCHIVE,
+            modules.add(new ModuleButton(56, 20, BUTTON_ARCHIVE,
                     LibVulpes.proxy.getLocalizedString("msg.satseries.archive"), this,
                     dev.stannismod.stellurgy.libvulpes.inventory.TextureResources.buttonBuild, 52, 16));
             return modules;

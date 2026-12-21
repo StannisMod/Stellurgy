@@ -1,5 +1,6 @@
 package dev.stannismod.stellurgy.test.integration;
 
+import dev.stannismod.stellurgy.api.StellurgyConfiguration;
 import dev.stannismod.stellurgy.api.satellite.SatelliteOrbit;
 import dev.stannismod.stellurgy.environment.BodyRotation;
 import dev.stannismod.stellurgy.environment.MagnetosphereDerivation;
@@ -238,8 +239,9 @@ public class SatelliteJointsTest {
         }
     }
 
-    /** Orbits flown for the closing law: four orbits of 64 readings fill the terminal's 256 rows exactly. */
-    private static final int CLOSING_ORBITS = TerminalReadout.CAPACITY / SatelliteAccrual.SEGMENTS_PER_PERIOD;
+    /** Orbits flown for the closing law: four orbits of 64 readings fill the terminal's default 256-row tail exactly. */
+    private static final int CLOSING_ORBITS = StellurgyConfiguration.DEFAULT_TERMINAL_READOUT_TAIL_ROWS
+            / SatelliteAccrual.SEGMENTS_PER_PERIOD;
     /** The body's turn and day, ticks: a vanilla day, which is what the overworld's body turns by. */
     private static final double CLOSING_DAY_TICKS = 24_000d;
     /** Seeds tried for a field that is not uniform along the equator; the first that is, is used. */
@@ -259,8 +261,10 @@ public class SatelliteJointsTest {
      * table), so the closing is measured where there is something to close.
      */
     @Pins("INV-SAT-42")
-    @RedWitness(member = "HeldModel#expect", at = "return here.isPresent() ? here : meanOf(Basis.ORBIT, null, held);",
-            replacedBy = "return meanOf(Basis.ORBIT, null, held);", fails = "INV-SAT-42: closing", on = "2026-10-25")
+    @RedWitness(member = "HeldModel#expect",
+            at = "return here.isPresent() ? here : meanOf(Basis.ORBIT, orbitTally.minus(value));",
+            replacedBy = "return meanOf(Basis.ORBIT, orbitTally.minus(value));", fails = "INV-SAT-42: closing",
+            on = "2026-10-25")
     @RedWitness(member = "GroundTrack#under", at = "Downlink.under(orbit.positionAt(tick), turn, tick)",
             replacedBy = "Downlink.under(orbit.positionAt(tick), turn, 0L)", fails = "INV-SAT-42: closing",
             on = "2026-10-25")
@@ -327,7 +331,7 @@ public class SatelliteJointsTest {
         }
         String inCase = " (seed " + (seed - 1) + ", held " + held + ", by phase " + byPhase + ", uniform " + uniform + ")";
         assertTrue("arrangement: readings whose place another reading revisited: " + revisited + inCase,
-                revisited >= TerminalReadout.CAPACITY / 2);
+                revisited >= StellurgyConfiguration.DEFAULT_TERMINAL_READOUT_TAIL_ROWS / 2);
         assertTrue("INV-SAT-42: closing — the held readings expect no better than the uniform field" + inCase,
                 held < uniform);
         assertTrue("INV-SAT-42: closing — the held readings expect no better than a map of the orbit's phases" + inCase,
@@ -355,7 +359,8 @@ public class SatelliteJointsTest {
                 state, new SatelliteAccrual.Rules(false, 1d), 1L,
                 orbit.epochTick() + CLOSING_ORBITS * orbit.periodTicks());
         TerminalReadout readout = new TerminalReadout();
-        readout.take(1L, state.journal(), state.readings(), 0, 0, 0, 0, TerminalReadout.GroundTrack.under(orbit, turn));
+        readout.take(1L, state.journal(), state.readings(), 0, 0, 0, 0, TerminalReadout.GroundTrack.under(orbit, turn),
+                StellurgyConfiguration.DEFAULT_TERMINAL_READOUT_TAIL_ROWS);
         return readout;
     }
 

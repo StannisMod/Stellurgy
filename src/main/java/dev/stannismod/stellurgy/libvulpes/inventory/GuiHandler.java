@@ -14,7 +14,8 @@ public class GuiHandler implements IGuiHandler {
 		MODULAR,
 		MODULARNOINV,
 		MODULARCENTEREDFULLSCREEN,
-		MODULARFULLSCREEN
+		MODULARFULLSCREEN,
+		MODULARREADOUT
 	}
 
 	//X coord is entity ID num if entity
@@ -40,8 +41,8 @@ public class GuiHandler implements IGuiHandler {
 		else
 			tile = world.getEntityByID(x);
 
-		if(ID == guiId.MODULAR.ordinal() || ID == guiId.MODULARNOINV.ordinal() || ID == guiId.MODULARFULLSCREEN.ordinal() || ID == guiId.MODULARCENTEREDFULLSCREEN.ordinal()) {
-			return new ContainerModular(player, ((IModularInventory)tile).getModules(ID, player), ((IModularInventory)tile), ID == guiId.MODULAR.ordinal(), ID != guiId.MODULARFULLSCREEN.ordinal() && ID != guiId.MODULARCENTEREDFULLSCREEN.ordinal());
+		if(ID == guiId.MODULAR.ordinal() || ID == guiId.MODULARNOINV.ordinal() || ID == guiId.MODULARFULLSCREEN.ordinal() || ID == guiId.MODULARCENTEREDFULLSCREEN.ordinal() || ID == guiId.MODULARREADOUT.ordinal()) {
+			return new ContainerModular(player, ((IModularInventory)tile).getModules(ID, player), ((IModularInventory)tile), ID == guiId.MODULAR.ordinal(), ID != guiId.MODULARFULLSCREEN.ordinal() && ID != guiId.MODULARCENTEREDFULLSCREEN.ordinal() && ID != guiId.MODULARREADOUT.ordinal());
 		}
 		return null;
 	}
@@ -72,7 +73,7 @@ public class GuiHandler implements IGuiHandler {
 			IModularInventory modularTile = ((IModularInventory)tile);
 			return new GuiModular(player, modularTile.getModules(ID, player), modularTile, ID == guiId.MODULAR.ordinal(), ID != guiId.MODULARCENTEREDFULLSCREEN.ordinal(), modularTile.getModularInventoryName());
 		}
-		else if(ID == guiId.MODULARFULLSCREEN.ordinal()) {
+		else if(ID == guiId.MODULARFULLSCREEN.ordinal() || ID == guiId.MODULARREADOUT.ordinal()) {
 			IModularInventory modularTile = ((IModularInventory)tile);
 			return new GuiModularFullScreen(player,modularTile.getModules(ID, player), modularTile, ID == guiId.MODULAR.ordinal(), false, modularTile.getModularInventoryName());
 		}

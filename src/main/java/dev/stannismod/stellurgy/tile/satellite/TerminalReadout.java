@@ -17,14 +17,26 @@ import java.util.ArrayList;
 import java.util.Collections;
 import java.util.Comparator;
 import java.util.Deque;
+import java.util.HashMap;
+import java.util.HashSet;
 import java.util.List;
+import java.util.Map;
 import java.util.Optional;
 import java.util.OptionalDouble;
+import java.util.Set;
 
 /**
  * What a ground terminal has downloaded from its satellite: the failure journal's entries and the
  * dosimeter's readings, each a row of time, place on the orbit and value, and what its last contact
  * brought. Readings, never a conclusion.
+ *
+ * <p>Each reading is held TWO ways, and only one of them slides. The per-region aggregates — count, sum and
+ * sum of squares, per source and per mode — never slide: once a reading is folded in, no later contact
+ * unfolds it, so a region's expectation and its standard error survive every contact after the one that
+ * brought them (an inclined orbit's map fills in instead of sliding away). The raw tail — the rows
+ * themselves, newest kept — is bounded by the capacity the terminal's owner states at each contact, and
+ * serves the recent detail: the log beside the picture and a tooltip's rows. A capacity of zero holds the
+ * aggregates only.</p>
  *
  * <p>The terminal remembers how far into its satellite's journal and readings it has read, by entry
  * number, so each contact takes only what was recorded since the one before. A satellite that held fewer
@@ -32,8 +44,21 @@ import java.util.OptionalDouble;
  */
 public final class TerminalReadout {
 
-    /** Rows kept. A bound on storage, not a physical quantity. */
-    public static final int CAPACITY = 256;
+    /** The mode a reading was taken in: the instrument controller's plan states — quiet measurement,
+     *  calibration, transfer. A failure row carries none: it is not a reading. */
+    public enum Mode {
+        /** The observing state: a field reading. Only these enter an expectation. */
+        MEASUREMENT,
+        /** A control reading against a known reference; visible wherever readings are, never an input to an expectation. */
+        CALIBRATION,
+        /** Telemetering, not observing. */
+        TRANSFER
+    }
+
+    /** The mode enum's own length: the width an aggregate map's key packs region and mode into. An
+     *  instance field, not a static: the value is the enum's, and nothing of this store outlives the
+     *  terminal that owns it. */
+    private final int modes = Mode.values().length;
 
     /** What a row records. */
     public enum Kind {
@@ -49,6 +74,9 @@ public final class TerminalReadout {
         /** Angle from the ascending node at {@link #tick}, radians. */
         public final double phaseRad;
         public final Kind kind;
+        /** The mode a reading was taken in; null on a failure, which is not a reading. */
+        @Nullable
+        public final Mode mode;
         /** Points for the data kinds; 1 for a part; 0 for a reading. */
         public final int count;
         /** The chassis slot of a failed part; -1 otherwise. */
@@ -61,11 +89,12 @@ public final class TerminalReadout {
         private final double northRad;
         private final double eastRad;
 
-        Row(long tick, double phaseRad, Kind kind, int count, int slot, double gyPerS, double northRad,
-            double eastRad, boolean fromProbe, double protonGyPerS, double electronGyPerS) {
+        Row(long tick, double phaseRad, Kind kind, @Nullable Mode mode, int count, int slot, double gyPerS,
+            double northRad, double eastRad, boolean fromProbe, double protonGyPerS, double electronGyPerS) {
             this.tick = tick;
             this.phaseRad = phaseRad;
             this.kind = kind;
+            this.mode = mode;
             this.count = count;
             this.slot = slot;
             this.protonGyPerS = protonGyPerS;
@@ -142,9 +171,18 @@ public final class TerminalReadout {
         }
     }
 
+    /** The satellite's raw rows, newest kept, oldest dropped. Bounded at each contact by the capacity stated. */
     private final Deque<Row> rows = new ArrayDeque<>();
-    /** The first probe's record, from the flight recorder in the data slot; empty while none is there. */
+    /** The first probe's record, from the flight recorder in the data slot; empty while none is there. Held
+     *  whole: the record is already bounded, by its own journal's and readings' capacities. */
     private final Deque<Row> probeRows = new ArrayDeque<>();
+    /** The satellite's per-region aggregates: region index and mode packed into the key. Never slide. */
+    private final Map<Integer, HeldModel.Tally> satelliteAggregates = new HashMap<>();
+    /** The first probe's, the same shape. Rebuilt whole each time a record is held. */
+    private final Map<Integer, HeldModel.Tally> probeAggregates = new HashMap<>();
+    /** Each source's aggregates folded over every region, per mode: the orbit-wide field. Never slide. */
+    private final HeldModel.Tally[] satelliteTotals = new HeldModel.Tally[modes];
+    private final HeldModel.Tally[] probeTotals = new HeldModel.Tally[modes];
     private long droppedRows;
     private long satelliteId = -1L;
     private long journalNext;
@@ -154,16 +192,20 @@ public final class TerminalReadout {
     /**
      * Take what satellite {@code satelliteId} recorded since this terminal last read it, with
      * {@code received} data points that arrived and the telemetry it sent; {@code track} places each row
-     * under the satellite. Another satellite than the last one read starts afresh: its rows replace the old
-     * ones, since a table mixing two orbits correlates nothing.
+     * under the satellite. {@code tailCapacity} is how many raw rows this contact may hold — a bound on
+     * storage, not a physical quantity; zero holds the aggregates only. Another satellite than the last one
+     * read starts afresh: its rows AND its aggregates replace the old ones, since a table mixing two orbits
+     * correlates nothing.
      */
     public Contact take(long satelliteId, FailureJournal journal, @Nullable DoseReadings readings, int received,
-                        int powerPerTick, int aboard, int capacity, GroundTrack track) {
+                        int powerPerTick, int aboard, int capacity, GroundTrack track, int tailCapacity) {
         if (satelliteId != this.satelliteId) {
             this.satelliteId = satelliteId;
             journalNext = 0L;
             readingsNext = 0L;
             rows.clear();
+            satelliteAggregates.clear();
+            java.util.Arrays.fill(satelliteTotals, HeldModel.Tally.EMPTY);
             droppedRows = 0L;
         }
         List<Row> fresh = new ArrayList<>();
@@ -188,10 +230,10 @@ public final class TerminalReadout {
             }
             readingsNext = readings.recorded();
         }
-        // A contact's failures and readings interleave in time; the table is read by time.
+        // A contact's failures and readings interleave in time; the tail is read by time.
         fresh.sort(Comparator.comparingLong(row -> row.tick));
         for (Row row : fresh) {
-            add(row);
+            hold(row, tailCapacity);
         }
         last = new Contact(received, lost, parts, read, missed, powerPerTick, aboard, capacity);
         return last;
@@ -200,10 +242,12 @@ public final class TerminalReadout {
     /**
      * Hold the first probe's record beside the satellite's rows — {@code record} read off a flight recorder, or
      * empty when the recorder is taken out — and what {@code pack} adds to it. Its rows replace the last
-     * record's and are placed under the probe on its own orbit.
+     * record's and are placed under the probe on its own orbit; its aggregates are rebuilt with them.
      */
     public void holdRecord(Optional<ProbeRecord> record, ProbePack pack) {
         probeRows.clear();
+        probeAggregates.clear();
+        java.util.Arrays.fill(probeTotals, HeldModel.Tally.EMPTY);
         if (!record.isPresent() || !record.get().orbit().isPresent()) {
             return;
         }
@@ -212,55 +256,58 @@ public final class TerminalReadout {
         List<Row> held = new ArrayList<>();
         // What a pack adds stands beside the core record as more readings of the same probe, never in place of one.
         for (ProbePack.Reading r : pack.readings()) {
-            held.add(placed(track, r.tick, orbit.phaseAt(r.tick), Kind.DOSE_RATE, 0, -1, r.gyPerS, true));
+            held.add(placed(track, r.tick, orbit.phaseAt(r.tick), Kind.DOSE_RATE, Mode.MEASUREMENT, 0, -1,
+                    r.gyPerS, true));
         }
         for (FailureJournal.Entry e : record.get().journal().entries()) {
-            held.add(placed(track, e.tick, e.phaseRad, kindOf(e.kind), e.count, e.slot, Double.NaN, true));
+            held.add(placed(track, e.tick, e.phaseRad, kindOf(e.kind), null, e.count, e.slot, Double.NaN, true));
         }
         for (DoseReadings.Reading r : record.get().readings().readings()) {
             held.add(placedReading(track, r, true));
         }
         held.sort(Comparator.comparingLong(row -> row.tick));
         // Held whole: the record is already bounded, by its own journal's and readings' capacities.
-        probeRows.addAll(held);
+        for (Row row : held) {
+            probeRows.addLast(row);
+            fold(row);
+        }
     }
 
     private static Row placed(GroundTrack track, long tick, double phaseRad, Kind kind, int count, int slot,
                               double gyPerS) {
-        return placed(track, tick, phaseRad, kind, count, slot, gyPerS, false);
+        return placed(track, tick, phaseRad, kind, null, count, slot, gyPerS, false);
     }
 
-    private static Row placed(GroundTrack track, long tick, double phaseRad, Kind kind, int count, int slot,
-                              double gyPerS, boolean fromProbe) {
+    private static Row placed(GroundTrack track, long tick, double phaseRad, Kind kind, @Nullable Mode mode,
+                              int count, int slot, double gyPerS, boolean fromProbe) {
         Downlink.GroundPoint under = track.at(tick);
-        return new Row(tick, phaseRad, kind, count, slot, gyPerS, under.northRad, under.eastRad, fromProbe,
+        return new Row(tick, phaseRad, kind, mode, count, slot, gyPerS, under.northRad, under.eastRad, fromProbe,
                 Double.NaN, Double.NaN);
     }
 
     private static Row placedReading(GroundTrack track, DoseReadings.Reading reading, boolean fromProbe) {
+        // The dosimeter has one state, so every reading it sends is a quiet measurement; an instrument with
+        // a plan will state the mode of its own readings here.
         Downlink.GroundPoint under = track.at(reading.tick);
-        return new Row(reading.tick, reading.phaseRad, Kind.DOSE_RATE, 0, -1,
+        return new Row(reading.tick, reading.phaseRad, Kind.DOSE_RATE, Mode.MEASUREMENT, 0, -1,
                 reading.gyPerS().orElse(Double.NaN), under.northRad, under.eastRad, fromProbe,
                 reading.protonGyPerS().orElse(Double.NaN), reading.electronGyPerS().orElse(Double.NaN));
     }
 
     /**
-     * What the readings held expect of {@code row}, a reading held here: from the other readings of its region,
-     * or of the whole table while its region holds none ({@link HeldModel#expect}). Empty for a failure, for a
-     * reading that found no dose, and when no other reading is held.
+     * What the readings held expect of {@code row}, a reading held here: from the other measurement readings
+     * of its region and its source, or of that source's whole hold while its region holds none
+     * ({@link HeldModel#expect}). Empty for a failure, for a reading that found no dose, for a reading taken
+     * in calibration or transfer, and when no other measurement reading is held.
      */
     public Optional<HeldModel.Expectation> expectationOf(Row row) {
-        if (row.kind != Kind.DOSE_RATE || !row.gyPerS().isPresent()) {
+        if (row.kind != Kind.DOSE_RATE || !row.gyPerS().isPresent() || row.mode != Mode.MEASUREMENT) {
             return Optional.empty();
         }
-        List<HeldModel.Sample> others = new ArrayList<>();
-        // A reading is expected from its own orbit's readings: the probe's and the satellite's flew different paths.
-        for (Row held : row.fromProbe ? probeRows : rows) {
-            if (held != row && held.kind == Kind.DOSE_RATE && held.gyPerS().isPresent()) {
-                others.add(new HeldModel.Sample(held.region(), held.gyPerS().getAsDouble()));
-            }
-        }
-        return HeldModel.expect(row.region(), others);
+        // A reading is expected from its own source's readings: the probe's and the satellite's flew different paths.
+        return HeldModel.expect(row.region(), row.gyPerS().getAsDouble(),
+                aggregateOf(row.region(), row.fromProbe, Mode.MEASUREMENT),
+                totalOf(row.fromProbe, Mode.MEASUREMENT));
     }
 
     private static Kind kindOf(FailureJournal.Kind kind) {
@@ -274,15 +321,66 @@ public final class TerminalReadout {
         }
     }
 
-    private void add(Row row) {
-        if (rows.size() == CAPACITY) {
+    /** A row this contact brought: its reading folded into the aggregates, which never slide, and the row
+     *  itself kept in the raw tail, oldest dropped past the capacity. */
+    private void hold(Row row, int tailCapacity) {
+        fold(row);
+        while (rows.size() >= Math.max(tailCapacity, 1)) {
             rows.removeFirst();
             droppedRows++;
+        }
+        if (tailCapacity <= 0) {
+            droppedRows++;
+            return;
         }
         rows.addLast(row);
     }
 
-    /** The rows held — the satellite's and the probe's, on one time axis — oldest first. */
+    /** Folds a reading row's value into its source's aggregates; failures and readings that found no value
+     *  hold nothing to fold. */
+    private void fold(Row row) {
+        if (row.kind != Kind.DOSE_RATE || !row.gyPerS().isPresent() || row.mode == null) {
+            return;
+        }
+        Map<Integer, HeldModel.Tally> into = row.fromProbe ? probeAggregates : satelliteAggregates;
+        HeldModel.Tally[] totalsInto = row.fromProbe ? probeTotals : satelliteTotals;
+        int mode = row.mode.ordinal();
+        int key = row.region().index() * modes + mode;
+        HeldModel.Tally tally = into.get(key);
+        into.put(key, (tally == null ? HeldModel.Tally.EMPTY : tally).plus(row.gyPerS().getAsDouble()));
+        totalsInto[mode] = (totalsInto[mode] == null ? HeldModel.Tally.EMPTY : totalsInto[mode])
+                .plus(row.gyPerS().getAsDouble());
+    }
+
+    /** The aggregate of one region's readings of one source in one mode; {@link HeldModel.Tally#EMPTY} when
+     *  none is held. Never slides: what a contact folded in, no later contact unfolds. */
+    public HeldModel.Tally aggregateOf(HeldModel.Region region, boolean fromProbe, Mode mode) {
+        HeldModel.Tally tally = (fromProbe ? probeAggregates : satelliteAggregates)
+                .get(region.index() * modes + mode.ordinal());
+        return tally == null ? HeldModel.Tally.EMPTY : tally;
+    }
+
+    /** Every region holding a reading of any source in any mode: the band the satellite has crossed. The
+     *  picture's extent is drawn from this and nothing else. */
+    public Set<HeldModel.Region> crossedRegions() {
+        Set<HeldModel.Region> crossed = new HashSet<>();
+        for (int key : satelliteAggregates.keySet()) {
+            crossed.add(HeldModel.Region.atIndex(key / modes));
+        }
+        for (int key : probeAggregates.keySet()) {
+            crossed.add(HeldModel.Region.atIndex(key / modes));
+        }
+        return crossed;
+    }
+
+    /** One source's readings of one mode folded over every region: the orbit-wide field its unmeasured cells
+     *  are tinted by. */
+    public HeldModel.Tally totalOf(boolean fromProbe, Mode mode) {
+        HeldModel.Tally tally = (fromProbe ? probeTotals : satelliteTotals)[mode.ordinal()];
+        return tally == null ? HeldModel.Tally.EMPTY : tally;
+    }
+
+    /** The rows held — the satellite's raw tail and the probe's whole record, on one time axis — oldest first. */
     public List<Row> rows() {
         return Collections.unmodifiableList(merged());
     }
@@ -293,34 +391,6 @@ public final class TerminalReadout {
         all.addAll(rows);
         all.sort(Comparator.comparingLong(row -> row.tick));
         return all;
-    }
-
-    /**
-     * Page {@code index} of the table, counted back from the newest, {@code rowsPerPage} rows to a page:
-     * newest first, so page 0 opens on the latest contact. Empty past the last page. How many rows fit is the
-     * screen's to say, so the caller passes it.
-     */
-    public List<Row> page(int index, int rowsPerPage) {
-        if (index < 0 || rowsPerPage < 1) {
-            throw new IllegalArgumentException("page " + index + " of " + rowsPerPage + " rows");
-        }
-        List<Row> held = merged();
-        List<Row> out = new ArrayList<>(rowsPerPage);
-        int newest = held.size() - 1 - index * rowsPerPage;
-        for (int i = newest; i > newest - rowsPerPage && i >= 0; i--) {
-            out.add(held.get(i));
-        }
-        return out;
-    }
-
-    /** How many pages of {@code rowsPerPage} rows the table fills; an empty table is one empty page. */
-    public int pages(int rowsPerPage) {
-        if (rowsPerPage < 1) {
-            throw new IllegalArgumentException(rowsPerPage + " rows to a page");
-        }
-        // Every row on the table counts: the satellite's and the probe's together.
-        List<Row> rows = merged();
-        return Math.max(1, (rows.size() + rowsPerPage - 1) / rowsPerPage);
     }
 
     /** How many of the oldest rows were dropped to keep within the capacity. */
@@ -338,6 +408,7 @@ public final class TerminalReadout {
     public void writeActiveToNBT(NBTTagCompound nbt) {
         writeToNBT(nbt);
         nbt.removeTag("probeRows");
+        nbt.removeTag("probeAggregates");
     }
 
     public Contact last() {
@@ -351,6 +422,8 @@ public final class TerminalReadout {
         nbt.setLong("dropped", droppedRows);
         nbt.setTag("rows", writeRows(rows));
         nbt.setTag("probeRows", writeRows(probeRows));
+        nbt.setTag("aggregates", writeAggregates(satelliteAggregates));
+        nbt.setTag("probeAggregates", writeAggregates(probeAggregates));
         NBTTagCompound contact = new NBTTagCompound();
         contact.setInteger("received", last.received);
         contact.setInteger("lost", last.lostAboard);
@@ -370,6 +443,9 @@ public final class TerminalReadout {
             tag.setLong("tick", r.tick);
             tag.setDouble("phase", r.phaseRad);
             tag.setByte("kind", (byte) r.kind.ordinal());
+            if (r.mode != null) {
+                tag.setByte("mode", (byte) r.mode.ordinal());
+            }
             tag.setInteger("count", r.count);
             tag.setByte("slot", (byte) r.slot);
             if (!Double.isNaN(r.gyPerS)) {
@@ -391,10 +467,45 @@ public final class TerminalReadout {
         for (int i = 0; i < list.tagCount(); i++) {
             NBTTagCompound tag = list.getCompoundTagAt(i);
             into.addLast(new Row(tag.getLong("tick"), tag.getDouble("phase"), Kind.values()[tag.getByte("kind")],
+                    tag.hasKey("mode") ? Mode.values()[tag.getByte("mode")] : null,
                     tag.getInteger("count"), tag.getByte("slot"), tag.hasKey("rate") ? tag.getDouble("rate") : Double.NaN,
                     tag.getDouble("north"), tag.getDouble("east"), fromProbe,
                     tag.hasKey("protonRate") ? tag.getDouble("protonRate") : Double.NaN,
                     tag.hasKey("electronRate") ? tag.getDouble("electronRate") : Double.NaN));
+        }
+    }
+
+    /** One aggregate entry: the region, the mode, and the fold itself. A region absent from the list holds
+     *  nothing; absence is never a zero. */
+    private NBTTagList writeAggregates(Map<Integer, HeldModel.Tally> from) {
+        NBTTagList list = new NBTTagList();
+        for (Map.Entry<Integer, HeldModel.Tally> entry : from.entrySet()) {
+            NBTTagCompound tag = new NBTTagCompound();
+            tag.setInteger("region", entry.getKey() / modes);
+            tag.setByte("mode", (byte) (entry.getKey() % modes));
+            tag.setInteger("n", entry.getValue().n);
+            tag.setDouble("sum", entry.getValue().sum);
+            tag.setDouble("squares", entry.getValue().sumSq);
+            list.appendTag(tag);
+        }
+        return list;
+    }
+
+    private void readAggregates(NBTTagList list, Map<Integer, HeldModel.Tally> into,
+                                       HeldModel.Tally[] totalsInto) {
+        into.clear();
+        java.util.Arrays.fill(totalsInto, HeldModel.Tally.EMPTY);
+        for (int i = 0; i < list.tagCount(); i++) {
+            NBTTagCompound tag = list.getCompoundTagAt(i);
+            HeldModel.Tally tally = new HeldModel.Tally(tag.getInteger("n"), tag.getDouble("sum"),
+                    tag.getDouble("squares"));
+            int mode = tag.getByte("mode");
+            if (mode < 0 || mode >= modes) {
+                continue;
+            }
+            int key = tag.getInteger("region") * modes + mode;
+            into.put(key, tally);
+            totalsInto[mode] = totalsInto[mode].plus(tally);
         }
     }
 
@@ -405,6 +516,8 @@ public final class TerminalReadout {
         droppedRows = nbt.getLong("dropped");
         readRows(nbt.getTagList("rows", 10), rows, false);
         readRows(nbt.getTagList("probeRows", 10), probeRows, true);
+        readAggregates(nbt.getTagList("aggregates", 10), satelliteAggregates, satelliteTotals);
+        readAggregates(nbt.getTagList("probeAggregates", 10), probeAggregates, probeTotals);
         NBTTagCompound contact = nbt.getCompoundTag("last");
         last = new Contact(contact.getInteger("received"), contact.getInteger("lost"), contact.getInteger("parts"),
                 contact.getInteger("readings"), contact.getLong("missed"), contact.getInteger("power"),
