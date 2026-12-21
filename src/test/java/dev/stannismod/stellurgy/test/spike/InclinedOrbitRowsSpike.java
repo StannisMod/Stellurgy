@@ -166,6 +166,7 @@ public final class InclinedOrbitRowsSpike {
         PlanetEnvironment environment = PlanetEnvironment.of(
                 Optional.of(PlanetaryDipole.of(DIPOLE_MOMENT_AM2, new Vector3d(0d, 0d, 1d), new Vector3d(),
                         radiusM, ABSORBING_ALTITUDE_M, WIND_PRESSURE_PA)),
+                Optional.empty(), Optional.empty(),
                 rotation.siderealTicks(), 0d);
         SatelliteAccrual.Body body = new SatelliteAccrual.Body(orbit, Optional.of(environment),
                 tick -> Optional.of(normal), radiusM);

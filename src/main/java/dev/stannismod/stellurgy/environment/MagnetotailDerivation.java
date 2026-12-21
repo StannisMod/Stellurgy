@@ -1,0 +1,106 @@
+package dev.stannismod.stellurgy.environment;
+
+import java.util.Optional;
+
+/**
+ * Where a body's magnetotail comes from: everything is read off the dipole the body's environment
+ * already derived, so the tail and the magnetopause are one model and not two that can disagree.
+ *
+ * <p><b>The tail's reach</b> — its coherent-region scale {@code L} and event duration {@code tau}
+ * — is a two-point power law fitted through two measured anchors: an Earth-like bulk, whose
+ * derivation stands its nose at 9.443 Earth radii, maps to a 100-Earth-radius tail whose events
+ * live an hour, and a Jupiter-like bulk (318 M⊕, 11.2 R⊕, a 9 840-tick turn, 5.2 AU), whose nose
+ * the same derivation stands at 39.31 of its own radii, maps to a 9000-radius tail with three-day
+ * events. The two fit constants below solve exactly those two equations; the pinned test re-derives
+ * both ends through the public derivation so the constants cannot drift from the anchors they
+ * state. Between the anchors the law interpolates and outside them it extrapolates — a coarse
+ * parametric shape by design, and
+ * no body type is ever consulted: a strongly magnetised moon derives the same tail a giant does.</p>
+ *
+ * <p><b>The tail's local field</b> is a fixed fraction of the compressed nose field, measured
+ * against Earth's lobes (10–20 nT against a ~70 nT nose); because the nose field is the wind's own
+ * pressure balance, the local field is the same order at every body — scale and duration are what
+ * grow, not the local jump. <b>The variability</b> is the measured local jump at a dipolarization
+ * front (|ΔB| above 4 nT at 42% of fronts) stated relative to the lobe field. <b>The plasma</b> carries
+ * Earth-measured sheet and lobe values, blended across the sheet the way the Harris equilibrium
+ * blends them; these are real-world anchors from outside this corpus, named here rather than hidden.
+ * <b>The sheet's half-thickness and the tail's radius</b> are fixed fractions of the nose, anchored
+ * on Earth's sheet (~1.5 R⊕) against its ~9.4 R⊕ nose and on a tail roughly twice as wide as its
+ * nose.</p>
+ */
+public final class MagnetotailDerivation {
+
+    /** μ0 / 4π, in T·m/A — the same coupling constant the dipole's own field uses. */
+    private static final double MU0_OVER_4PI = 1e-7d;
+    /**
+     * The lobe field as a fraction of the compressed nose field. Earth's lobes read 10–20 nT
+     * against a ~70 nT nose field; 0.22 sits inside that, and through the stand-off's own pressure
+     * balance it is the square root of the fraction of the wind's pressure the lobes carry.
+     */
+    private static final double LOBE_FIELD_FRACTION_OF_NOSE = 0.22d;
+    /**
+     * The measured local field jump at a dipolarization front — |ΔB| above 4 nT at 42% of fronts —
+     * which is the same order at every body's tail.
+     */
+    private static final double FRONT_JUMP_T = 4e-9d;
+
+    /**
+     * The length law's exponent, fitted through the two anchors the class comment states (the
+     * Earth-like and Jupiter-like bulks, through this mod's own dipole derivation and stand-off).
+     */
+    private static final double LENGTH_EXPONENT = 1.8000057549930246d;
+    /** The length law's scale, metres, fitted through the same two anchors. */
+    private static final double LENGTH_SCALE_M = 6.329296107917211e-06d;
+    /**
+     * The event-duration law's exponent over the tail's length, fitted through the same anchors:
+     * an hour at the Earth-like tail, three days at the Jupiter-like one.
+     */
+    private static final double DURATION_EXPONENT = 0.6183975040040746d;
+    /** The event-duration law's scale, seconds, fitted through the same two anchors. */
+    private static final double DURATION_SCALE_S = 0.01293607405334941d;
+
+    /** The plasma sheet's half-thickness as a fraction of the nose — Earth's ~1.5 R⊕ on a 9.4 R⊕ nose. */
+    private static final double SHEET_THICKNESS_PER_NOSE = 0.16d;
+    /** The tail's radius as a fraction of the nose — a tail roughly twice as wide as its nose. */
+    private static final double TAIL_RADIUS_PER_NOSE = 2d;
+
+    /** The plasma sheet's density, cm⁻³ — Earth's sheet, measured (0.3–1, midpoint taken). */
+    private static final double SHEET_DENSITY_PER_CM3 = 0.5d;
+    /** The lobes' density, cm⁻³ — Earth's lobes, measured (0.01–0.1, midpoint taken). */
+    private static final double LOBE_DENSITY_PER_CM3 = 0.05d;
+    /** The sheet's anti-sunward bursty flow, km/s — Earth's measured flows, a few hundred. */
+    private static final double SHEET_FLOW_KM_PER_S = 300d;
+
+    private MagnetotailDerivation() {
+    }
+
+    /**
+     * The tail of a body whose environment already derived {@code dipole}, reading the star's
+     * position through {@code sunward} — the tail points away from wherever that law puts the star
+     * at the asked tick. Empty when the dipole's magnetosphere does not rise above the body's
+     * surface (the stand-off is under one radius): a magnetopause underground leaves nothing for a
+     * tail to hang from.
+     */
+    public static Optional<Magnetotail> derive(PlanetaryDipole dipole, CompanionPosition sunward) {
+        if (dipole == null) {
+            throw new IllegalArgumentException("a tail is derived from a body's dipole, which is missing");
+        }
+        if (sunward == null) {
+            throw new IllegalArgumentException("a tail needs the star's position law");
+        }
+        double noseM = dipole.standoffM();
+        if (noseM <= dipole.bodyRadiusM()) {
+            return Optional.empty();
+        }
+        // The nose field is the dipole's own field at the stand-off, doubled by compression — the
+        // same Chapman–Ferraro balance that put the stand-off where it is.
+        double noseFieldT = 2d * MU0_OVER_4PI * dipole.momentAm2() / (noseM * noseM * noseM);
+        double lobeFieldT = LOBE_FIELD_FRACTION_OF_NOSE * noseFieldT;
+        double lengthM = LENGTH_SCALE_M * Math.pow(noseM, LENGTH_EXPONENT);
+        double eventDurationS = DURATION_SCALE_S * Math.pow(lengthM, DURATION_EXPONENT);
+        return Optional.of(Magnetotail.of(noseM, lobeFieldT, lengthM, eventDurationS,
+                SHEET_THICKNESS_PER_NOSE * noseM, TAIL_RADIUS_PER_NOSE * noseM,
+                SHEET_DENSITY_PER_CM3, LOBE_DENSITY_PER_CM3, SHEET_FLOW_KM_PER_S,
+                FRONT_JUMP_T / lobeFieldT, sunward));
+    }
+}

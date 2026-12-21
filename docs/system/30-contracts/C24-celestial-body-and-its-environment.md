@@ -125,7 +125,7 @@ re-create:
 | BODY-1..7 | **not written** — there is no classification layer at all; the archetype is discarded at generation |
 | BODY-6, BODY-9 | **not written, and today's code answers differently**: `isBlackHole` is a boolean on `StellarBody` read at many call sites, and the light derivation reads it (`lightMultiplier *= 0.25`, with a comment admitting it is a substitute). Those call sites are the size of the rewrite, not a count of breaches |
 | BODY-8, BODY-10 | **held by accident** — mechanics read mass/size/temperature because nothing else exists to read. The clause must survive the arrival of axes |
-| BODY-11..13 | **not written**; the stellar-geometry design is the first intended provider |
+| BODY-11..13 | **the query is written for the first providers**: `PlanetEnvironment#sample` returns one bundle — field (dipole and tail together), trapped dose, gravity and the tail's plasma — all analytic, nothing voxelised, the one representation; `MagnetosphereDerivation`, `MagnetotailDerivation` and `SatelliteLife#bodyEnvironment` are its only construction sites. The descriptor layer (BODY-14..18) is what remains |
 | BODY-14..16 | **not written** |
 
 **The shape this contract shares with `C21`**: C21 states what an atmosphere's EXTENT is (the holder's), so

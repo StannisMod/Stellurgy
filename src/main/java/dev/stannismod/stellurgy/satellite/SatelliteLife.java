@@ -9,8 +9,14 @@ import dev.stannismod.stellurgy.api.satellite.SatelliteProperties;
 import dev.stannismod.stellurgy.dimension.DimensionManager;
 import dev.stannismod.stellurgy.dimension.DimensionProperties;
 import dev.stannismod.stellurgy.environment.BodyRotation;
+import dev.stannismod.stellurgy.environment.CompanionPosition;
+import dev.stannismod.stellurgy.environment.GravityCompanion;
+import dev.stannismod.stellurgy.environment.GravityFamily;
 import dev.stannismod.stellurgy.environment.MagnetosphereDerivation;
+import dev.stannismod.stellurgy.environment.Magnetotail;
+import dev.stannismod.stellurgy.environment.MagnetotailDerivation;
 import dev.stannismod.stellurgy.environment.PlanetEnvironment;
+import dev.stannismod.stellurgy.environment.PlanetaryDipole;
 import dev.stannismod.stellurgy.item.ItemSatellite;
 import dev.stannismod.stellurgy.libvulpes.network.PacketHandler;
 import dev.stannismod.stellurgy.libvulpes.util.EmbeddedInventory;
@@ -29,6 +35,7 @@ import org.joml.Vector3dc;
 
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Objects;
 import java.util.Optional;
 
 /**
@@ -272,7 +279,9 @@ public final class SatelliteLife {
     /**
      * The environment about {@code body}, the world {@code props} describes, derived from its bulk, spin,
      * kind, distance from its star and the world's seed — the one every object on an orbit about it is
-     * exposed to. Empty when those cannot describe a body. Derived afresh on every call.
+     * exposed to. Its gravity family names the body, its moons and its system's dominant star; its
+     * magnetotail, where the dipole rises above the surface, reads that same star's position for its
+     * axis. Empty when those cannot describe a body. Derived afresh on every call.
      */
     public static Optional<PlanetEnvironment> bodyEnvironment(DimensionProperties props, SystemBody body,
                                                               UniverseRegistry reg) {
@@ -283,10 +292,76 @@ public final class SatelliteLife {
         BodyRotation rotation = SatellitePlacement.rotationOf(props);
         // The dynamo is driven by the body's turn against the stars, not by its day: the sidereal period.
         long spinTicks = Double.isInfinite(rotation.siderealTicks()) ? 0L : Math.round(Math.abs(rotation.siderealTicks()));
-        return Optional.of(PlanetEnvironment.of(
-                MagnetosphereDerivation.derive(body.massEarths(), body.radiusEarths(), spinTicks,
-                        props.isGasGiant(), props.hasAtmosphere(), distanceAu, environmentSeed(props, reg)),
-                rotation.siderealTicks(), rotation.angleAt(0L)));
+        Optional<PlanetaryDipole> dipole = MagnetosphereDerivation.derive(body.massEarths(),
+                body.radiusEarths(), spinTicks, props.isGasGiant(), props.hasAtmosphere(), distanceAu,
+                environmentSeed(props, reg));
+        SystemBody dominantStar = dominantStarOf(reg, body);
+        Optional<Magnetotail> tail = dipole.flatMap(d ->
+                MagnetotailDerivation.derive(d, starPositionOf(body, dominantStar)));
+        return Optional.of(PlanetEnvironment.of(dipole, Optional.of(gravityOf(reg, body, dominantStar)),
+                tail, rotation.siderealTicks(), rotation.angleAt(0L)));
+    }
+
+    /**
+     * The gravity family about {@code body}: the body itself, every moon whose zone is its cell, and
+     * the system's dominant star — the chain the environment's gravity is summed over. Sister
+     * planets are not named: at their separations the star's pull dwarfs theirs, and the chain names
+     * what moves a craft's motion, not everything that exists.
+     */
+    private static GravityFamily gravityOf(UniverseRegistry reg, SystemBody body, SystemBody dominantStar) {
+        List<GravityCompanion> companions = new ArrayList<>();
+        for (SystemBody other : reg.systemBodiesAt(body.name())) {
+            if (other == null || other.equals(body) || other.kind() != SystemBodyKind.MOON
+                    || !(other.massEarths() > 0d)
+                    || !Objects.equals(other.name().zone(), body.name().cellKey())) {
+                continue;
+            }
+            companions.add(GravityCompanion.of(SatelliteOrbit.EARTH_MU_M3_S2 * other.massEarths(),
+                    tick -> companionPositionM(body, other, tick)));
+        }
+        if (dominantStar != null) {
+            companions.add(GravityCompanion.of(SatelliteOrbit.EARTH_MU_M3_S2 * dominantStar.massEarths(),
+                    tick -> companionPositionM(body, dominantStar, tick)));
+        }
+        return GravityFamily.of(SatelliteOrbit.EARTH_MU_M3_S2 * body.massEarths(), companions);
+    }
+
+    /**
+     * The system's most massive star, or {@code null} where the system names none. One star is named,
+     * and the dominant one is the choice that cannot swap mid-orbit the way the nearest one can in a
+     * binary — gravity follows mass. Light from the nearest star is a different consumer's question
+     * and stays {@link #starDirection}'s per-tick nearest answer.
+     */
+    private static SystemBody dominantStarOf(UniverseRegistry reg, SystemBody body) {
+        SystemBody dominant = null;
+        for (SystemBody other : reg.systemBodiesAt(body.name())) {
+            if (other == null || other.kind() != SystemBodyKind.STAR || !(other.massEarths() > 0d)) {
+                continue;
+            }
+            if (dominant == null || other.massEarths() > dominant.massEarths()) {
+                dominant = other;
+            }
+        }
+        return dominant;
+    }
+
+    /** The dominant star's position relative to {@code body}, as a law a tail reads its axis from. */
+    private static CompanionPosition starPositionOf(SystemBody body, SystemBody dominantStar) {
+        return tick -> dominantStar == null
+                ? new Vector3d()
+                : companionPositionM(body, dominantStar, tick);
+    }
+
+    /**
+     * Where {@code companion} stands relative to {@code about} at {@code tick}, metres from its
+     * centre, in the frame a sample is asked in (z along the spin axis): the chart's axes carried
+     * back the way {@link #starDirection} carries them — x stays x, the cell's Y is the spin axis,
+     * its Z is −y — at 250 metres a chart block.
+     */
+    public static Vector3dc companionPositionM(SystemBody about, SystemBody companion, long tick) {
+        BlockDelta apart = companion.absoluteAt(tick).minus(about.absoluteAt(tick));
+        return new Vector3d(apart.dx(), -apart.dz(), apart.dy())
+                .mul(AstronomicalBodyHelper.METRES_PER_CHART_BLOCK);
     }
 
     private static double distanceAu(DimensionProperties props) {

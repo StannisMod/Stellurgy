@@ -1,7 +1,7 @@
 ---
 id: environment
 owns: [environment/]
-entrypoints: [PlanetEnvironment#sample, PlanetEnvironment#accruedDose, MagnetosphereDerivation#derive]
+entrypoints: [PlanetEnvironment#sample, PlanetEnvironment#accruedDose, MagnetosphereDerivation#derive, MagnetotailDerivation#derive]
 depends-on: [util-core]
 depended-by: [satellite]
 contracts: [C24]
@@ -10,22 +10,27 @@ confidence: high
 
 ## Purpose
 
-What is physically present at a point near a body — its magnetic field and the radiation that field
-traps — asked as a query at a position and a moment, never stored and never ticked. The first and so
-far only provider is a planet's magnetosphere: a tilted, offset dipole whose trapped-particle belts
-give one low orbit a high-dose and a low-dose segment by geometry alone.
+What is physically present at a point near a body — its magnetic field, the radiation that field
+traps, its gravity and the magnetotail its field drags out — asked as a query at a position and a
+moment, never stored and never ticked. The first providers are a planet's magnetosphere: a tilted,
+offset dipole whose trapped-particle belts give one low orbit a high-dose and a low-dose segment by
+geometry alone; the gravity family the body and its named companions make; and the Harris current
+sheet the wind stretches anti-sunward of the magnetopause.
 
 ## Responsibility boundary
 
 Owns: the environment bundle, the planetary dipole and its belts, the dose accrued along a path, the
-derivation of a body's dipole from its bulk, spin and seed, and a body's turn and day (how it turns, the
+derivation of a body's dipole from its bulk, spin and seed, the gravity family a body's environment
+sums (the point-mass chain, its closed two-body reference, and the bundle's gravity members), the
+magnetotail and its derivation from the dipole, and a body's turn and day (how it turns, the
 sidereal turn its solar day implies, the local solar time at a place).
 Types here that need neither registration nor the mod's bootstrap live in the mod's pure root (`src/pure/java`),
 keeping their packages; the `checkModuleBoundary` build task holds that line.
 Does NOT own: where a body's mass, radius, spin and seed come from (`universe`, `dimension-planets`),
-the position of anything on an orbit (whoever holds the orbit hands in a path), what a dose DOES to
-the thing that takes it (its consumer), or any reading a player holds (a measurement is the
-vocabulary of `DataType`).
+WHICH masses a body's environment names — the wiring that reads the universe is `satellite`'s
+(`SatelliteLife`, MECH-ENV-12) — the position of anything on an orbit (whoever holds the orbit hands
+in a path), what a dose DOES to the thing that takes it (its consumer), or any reading a player
+holds (a measurement is the vocabulary of `DataType`).
 
 ## Key types
 
@@ -37,6 +42,13 @@ vocabulary of `DataType`).
 | `PlanetaryDipole` | a tilted, offset dipole fixed to the body; its field, its belts' dose, its magnetopause |
 | `RadiationBelts` | the belt profile over the shell parameter `L` and the fall toward the loss cone; Earth-calibrated |
 | `MagnetosphereDerivation` | a body's dipole from mass, radius, spin, kind, distance from its star and seed |
+| `GravityFamily` | the point-mass chain about a body: net acceleration and tidal tensor at a point and tick |
+| `GravityCompanion` / `CompanionPosition` | one named mass beside the body, and the law its position is read through |
+| `LocalGravity` | the gravity at one point: acceleration vector, tidal tensor, and their magnitudes |
+| `TwoBodySaddle` | the two-body saddle in closed form — the analytic reference the family is pinned against |
+| `Magnetotail` | the tail as a query: the Harris sheet's field, plasma and scales at a point |
+| `MagnetotailDerivation` | a body's tail from its dipole and the star's position law |
+| `LocalMagnetotail` | the tail at one point: its own field contribution, its plasma, its scales |
 | `Trajectory` | a path about a body over time, as the dose integration consumes it |
 | `BodyRotation` | how a body turns: meridian 0's angle at a tick — the one rule the field and a satellite's release share |
 | `SolarDay` | a body's day: the sidereal turn its solar day implies, and the local solar time at a longitude and tick |
@@ -95,6 +107,56 @@ vocabulary of `DataType`).
   `SolarDay.java`. Pinned by `PlanetEnvironmentLawsTest#aBodysDayIsItsTurnAgainstItsStar`. FOR: C16 CLOCK-6,
   which states it for a world's time of day; maintainer 2026-10-24, *"важно, чтобы игра была согласована
   внутри себя"*, *"ок"* to `rotationalPeriod` as the solar day.
+- **MECH-ENV-08 [T][SYS] The gravity family.** The environment about a body sums a CHAIN of point
+  masses: the body itself, standing at its frame's origin by construction, plus one companion per
+  mass the wiring named. At a point it answers the pair together — the net gravitational acceleration
+  (m/s²) and the tidal tensor (s⁻², so that a structure of extent `h` feels `T·h` relative to its
+  centre) — in the inertial body-centred frame, never the co-rotating effective potential: the net
+  resultant is the low common-mode force the saddle site is about, and the differential observable is
+  frame-independent in the Newtonian limit anyway. Each companion's position is read through its own
+  law at the ASKED tick — a query, never a snapshot. Pinned by
+  `PlanetEnvironmentLawsTest#theSampleAgreesWithTheSaddleItIsPinnedAgainst`. `GravityFamily.java:60-105`,
+  `LocalGravity.java:28-70`. FOR: the E2 environment checkpoint (ratified 2026-12-20), which asks for the
+  sample as the pair net-force-plus-differential, not a field magnitude alone.
+- **MECH-ENV-09 [T][SYS] The two-body saddle — the analytic reference.** Two point masses on one axis:
+  the pulls cancel at `d/(1 + √(mu2/mu1))` from mass 1, a saddle of the field's magnitude and not an
+  equilibrium; there the axial tidal component is `2(mu1/x³ + mu2/(d−x)³)` and the field-magnitude curve
+  `K = ‖T‖²` turns with `K'' = 12(s'² + s·s'')`. Stated in closed form so the sample is pinned against
+  arithmetic that cannot drift with the implementation: on the DE440 Earth–Moon pair (mu 3.98600435507e14
+  and 4.902800118e12 m³/s², 384 400 km apart) the force-zero stands 346 024.022 km from Earth with
+  `T_xx` 1.9274e-10 s⁻², a 0.5 m differential of 9.637e-11 m/s² and `K''` 1.3569e-33 s⁻⁴m⁻² — four orders
+  under a 250 km low orbit's 2.7379e-6 s⁻². Pinned by
+  `PlanetEnvironmentLawsTest#theSaddlesClosedFormsReproduceTheCheckpoint`,
+  `PlanetEnvironmentLawsTest#theSaddlesCurvatureIsTheSecondDifferenceTheSampleReads`. `TwoBodySaddle.java:24-92`.
+  FOR: the same checkpoint — a low-force POINT alone does not identify the site; its differential numbers do.
+- **MECH-ENV-10 [T][SYS] The magnetotail.** Anti-sunward of the magnetopause the field is dragged into
+  one Harris current sheet: a cylinder from the nose (`standoff`, read from the dipole so the tail and
+  the magnetopause are one answer) out to `L`, twice the nose wide, the sheet's normal the dipole axis's
+  component across the tail axis (so the sheet flaps as the body turns the dipole), the lobe field a
+  fixed 0.22 of the compressed nose field — measured on Earth's lobes, 10–20 nT against a ~70 nT nose —
+  and the sheet blending the plasma between lobe and sheet values as `sech²(z/δ)`. `L` and the event
+  duration `tau` follow two-point power laws fitted through this mod's own derived anchors: an Earth-like
+  bulk (nose 9.443 R⊕) maps to a 100 R⊕ tail with hour events, a Jupiter-like one (318 M⊕, 11.2 R⊕, a
+  9 840-tick turn, 5.2 AU; nose 39.31 R_J) to a 9000 R_J tail with three-day events; between the anchors
+  the law interpolates, and no body type is consulted. The variability is the measured local jump at a
+  dipolarization front — |ΔB| above 4 nT at 42% of fronts — stated relative to the lobe field. Pinned by
+  `PlanetEnvironmentLawsTest#theTailsReachIsTheTwoAnchoredFit`,
+  `PlanetEnvironmentLawsTest#theTailsFieldAndPlasmaAreTheSheetItDrags`. `Magnetotail.java:76-126`,
+  `MagnetotailDerivation.java:30-115`. FOR: the E2 environment checkpoint (ratified 2026-12-20): the home
+  tail stays legal and coarse — a parametric shape, not a simulation.
+- **MECH-ENV-11 [T][SYS] The sample's field is the TOTAL.** Where the point is in the tail, the bundle's
+  magnetic field is the dipole's and the tail's together; the tail's own contribution is reported as its
+  own member beside it. Pinned by `PlanetEnvironmentLawsTest#theSamplesFieldIsTheDipoleAndTheTailTogether`.
+  `PlanetEnvironment.java:72-99`. FOR: MECH-ENV-01's "one bundle" — the field a point has is one answer,
+  not one per source.
+- **MECH-ENV-12 [T][SYS] The chain a body's environment names.** `SatelliteLife.bodyEnvironment` names the
+  body, every moon whose zone is its cell, and its system's DOMINANT star — the most massive, not the
+  nearest, because gravity follows mass and the dominant choice cannot swap mid-orbit the way the nearest
+  one can in a binary; sister planets are not named, their pull dwarfed by the star's at their separations.
+  Companion positions are the chart's block deltas carried into the sample's frame the way `starDirection`
+  carries them — x stays x, the cell's Y is the spin axis, its Z is −y — at 250 m a chart block, read at
+  the asked tick. Pinned by `PlanetEnvironmentLawsTest#theEnvironmentAboutABodyNamesItsMoonsAndItsDominantStar`.
+  `SatelliteLife.java:286-365`. FOR: the E2 environment checkpoint (ratified 2026-12-20).
 
 ## State & persistence
 
@@ -141,19 +203,38 @@ None. Every value is derived on demand from its inputs; nothing reaches NBT, the
   whether Mars and the Moon should keep the field their spin would sustain or a working dynamo should
   be required: *"добавить кнч"*.
 
+- **INV-ENV-07 [T][SYS] The tidal tensor is symmetric with zero trace.** Every sample's tidal tensor is
+  symmetric (both triangles written) and its trace vanishes — Newtonian gravity's divergence — at every
+  point, whatever the chain. Pinned by
+  `PlanetEnvironmentLawsTest#theSampleAgreesWithTheSaddleItIsPinnedAgainst`. `GravityFamily.java:80-105`.
+
+- **INV-ENV-08 [T][SYS] A member is EMPTY when this place has none of it, never a stand-in zero.** The
+  gravity family is absent only where the chain named no mass (a body whose mass nobody stated), the
+  tail's members only where the point is in no tail — outside its reach, where the star's position law
+  answers nothing, or on a pole-on body whose dipole axis leaves the sheet no direction to face. Each is
+  a fact about the place, not a zero reading. Pinned by
+  `PlanetEnvironmentLawsTest#theTailIsAbsentOutsideItsReachAndWhereNoStarLightsIt`. `Magnetotail.java:76-105`,
+  `LocalEnvironment.java:60-90`. FOR: MECH-ENV-01's empty-vs-zero rule, carried to the newer members.
+
 ## Failure modes & edge cases
 
 - A point inside the absorbing sphere, or exactly on the dipole's axis, has no trapped dose.
+- A sample point sitting at a named mass's centre is refused with an exception: the field there is not
+  a number, and a stand-in would be indistinguishable from a reading.
 - Inputs that cannot describe a body (non-positive mass, radius, spin period, distance or moment) are
   refused with an exception rather than answered.
+- A magnetotail handed no dipole, or a body whose magnetopause sits underground, has no tail — the
+  derivation answers absence, and the sample reports no tail member.
 
 ## Integration seams
 
 The first consumer is `satellite`: `SatelliteLife` derives a body's environment from its world's
 properties and the universe's body (mass, radius, spin, kind, distance from its star, the world's seed),
-and `SatelliteAccrual` samples it at each segment of a satellite's orbit for the dose on its parts, the
-data it loses and what a dosimeter reads. The quantities are `C24`'s environment in the sense of BODY-14 —
-derived, never stored: a satellite persists the doses its parts took and its journal, never a sample.
+names its gravity chain (MECH-ENV-12: the body, its moons, its dominant star) and reads the star's
+position for the tail's axis, and `SatelliteAccrual` samples it at each segment of a satellite's orbit
+for the dose on its parts, the data it loses and what a dosimeter reads. The quantities are `C24`'s
+environment in the sense of BODY-14 — derived, never stored: a satellite persists the doses its parts
+took and its journal, never a sample.
 
 ## Config surface
 
@@ -162,7 +243,7 @@ None. The calibration constants map the model onto measured units and are not kn
 
 ## Test coverage
 
-INV-ENV-01..06, MECH-ENV-06..07 → `PlanetEnvironmentLawsTest`.
+INV-ENV-01..08, MECH-ENV-06..12 → `PlanetEnvironmentLawsTest`.
 
 ## Open questions
 
@@ -170,3 +251,6 @@ INV-ENV-01..06, MECH-ENV-06..07 → `PlanetEnvironmentLawsTest`.
   its geometry and its magnetopause differ.
 - Only trapped particles are modelled; galactic cosmic rays and stellar particle events are not.
 - The stellar wind is a Sun-like star's at every star.
+- The tail's plasma values (sheet 0.5 cm⁻³, lobes 0.05, sheet flow 300 km/s), its half-thickness (0.16 of
+  the nose) and its radius (twice the nose) are Earth-measured, carried to every body; only the reach `L`
+  and the event duration `tau` scale with the nose.

@@ -1,22 +1,49 @@
 package dev.stannismod.stellurgy.test.unit;
 
+import dev.stannismod.stellurgy.api.dimension.solar.StellarBody;
+import dev.stannismod.stellurgy.dimension.DimensionProperties;
 import dev.stannismod.stellurgy.environment.BodyRotation;
+import dev.stannismod.stellurgy.environment.CompanionPosition;
+import dev.stannismod.stellurgy.environment.GravityCompanion;
+import dev.stannismod.stellurgy.environment.GravityFamily;
 import dev.stannismod.stellurgy.environment.LocalEnvironment;
+import dev.stannismod.stellurgy.environment.LocalGravity;
+import dev.stannismod.stellurgy.environment.LocalMagnetotail;
 import dev.stannismod.stellurgy.environment.MagnetosphereDerivation;
+import dev.stannismod.stellurgy.environment.Magnetotail;
+import dev.stannismod.stellurgy.environment.MagnetotailDerivation;
 import dev.stannismod.stellurgy.environment.PlanetEnvironment;
 import dev.stannismod.stellurgy.environment.PlanetaryDipole;
 import dev.stannismod.stellurgy.environment.SolarDay;
 import dev.stannismod.stellurgy.environment.Trajectory;
+import dev.stannismod.stellurgy.environment.TwoBodySaddle;
+import dev.stannismod.stellurgy.api.satellite.SatelliteOrbit;
+import dev.stannismod.stellurgy.satellite.SatelliteLife;
+import dev.stannismod.stellurgy.space.AbsolutePos;
 import dev.stannismod.stellurgy.space.BlockDelta;
-import dev.stannismod.stellurgy.universe.BodyEphemeris;
+import dev.stannismod.stellurgy.space.GalacticCoord;
+import dev.stannismod.stellurgy.test.MinecraftBootstrap;
 import dev.stannismod.stellurgy.test.contract.Pins;
 import dev.stannismod.stellurgy.test.contract.RedWitness;
 import dev.stannismod.stellurgy.test.contract.Regions;
+import dev.stannismod.stellurgy.universe.BodyEphemeris;
+import dev.stannismod.stellurgy.universe.ClusteredGalaxyGenerator;
+import dev.stannismod.stellurgy.universe.GalaxyGenConfig;
+import dev.stannismod.stellurgy.universe.ReportOnce;
+import dev.stannismod.stellurgy.universe.SystemBody;
+import dev.stannismod.stellurgy.universe.SystemBodyKind;
+import dev.stannismod.stellurgy.universe.UniverseRegistry;
+import dev.stannismod.stellurgy.util.AstronomicalBodyHelper;
+import org.joml.Matrix3dc;
 import org.joml.Vector3d;
 import org.joml.Vector3dc;
 import org.junit.Test;
 
+import java.util.Collections;
+import java.util.List;
+import java.util.Objects;
 import java.util.Optional;
+import java.util.TreeMap;
 
 import static dev.stannismod.stellurgy.test.ArrangementFailure.requireArranged;
 import static org.junit.Assert.assertEquals;
@@ -24,13 +51,16 @@ import static org.junit.Assert.assertTrue;
 import static org.junit.Assert.fail;
 
 /**
- * The laws of the environment query (`environment`): INV-ENV-01..06, and of a body's turn and day:
- * MECH-ENV-06..07.
+ * The laws of the environment query (`environment`): INV-ENV-01..08, and of a body's turn and day:
+ * MECH-ENV-06..07, its gravity family and saddle MECH-ENV-08..09, its magnetotail MECH-ENV-10..11,
+ * and the chain its wiring names MECH-ENV-12.
  *
- * <p>Every body here is built by this test from physical inputs it states — Earth's real eccentric dipole
- * where the law is about Earth, and bodies derived through {@link MagnetosphereDerivation} where it is
- * about derivation. Orbits are circular, positioned by the test's own Kepler arithmetic. What it does NOT
- * see: where production takes a body's bulk and seed from, and who hands it an orbit.</p>
+ * <p>Where the law is about the sample's own arithmetic, every body is built by this test from
+ * physical inputs it states — Earth's real eccentric dipole where the law is about Earth, bodies
+ * derived through {@link MagnetosphereDerivation} where it is about derivation, and the DE440
+ * Earth–Moon pair where it is about the saddle. Orbits are circular, positioned by the test's own
+ * Kepler arithmetic. Where it is about the WIRING (MECH-ENV-12), the bodies are production's own,
+ * through the generator and registry the game binds.</p>
  */
 public class PlanetEnvironmentLawsTest {
 
@@ -53,7 +83,8 @@ public class PlanetEnvironmentLawsTest {
      */
     private static PlanetEnvironment earth() {
         return PlanetEnvironment.of(Optional.of(PlanetaryDipole.of(7.72e22d, direction(-80.7d, 107.3d),
-                direction(22d, 141d).mul(570e3d), EARTH_RADIUS_M, 100e3d, 2e-9d)), DAY_TICKS, 0d);
+                direction(22d, 141d).mul(570e3d), EARTH_RADIUS_M, 100e3d, 2e-9d)),
+                Optional.empty(), Optional.empty(), DAY_TICKS, 0d);
     }
 
     private static Vector3d direction(double latDeg, double lonDeg) {
@@ -167,9 +198,11 @@ public class PlanetEnvironmentLawsTest {
             Vector3d previous = null;
             for (long seed = 1L; seed <= SEEDS_PER_KIND; seed++) {
                 PlanetEnvironment a = PlanetEnvironment.of(
-                        MagnetosphereDerivation.derive(mass, radius, spin, isGiant, true, au, seed), spin, 0d);
+                        MagnetosphereDerivation.derive(mass, radius, spin, isGiant, true, au, seed),
+                        Optional.empty(), Optional.empty(), spin, 0d);
                 PlanetEnvironment b = PlanetEnvironment.of(
-                        MagnetosphereDerivation.derive(mass, radius, spin, isGiant, true, au, seed), spin, 0d);
+                        MagnetosphereDerivation.derive(mass, radius, spin, isGiant, true, au, seed),
+                        Optional.empty(), Optional.empty(), spin, 0d);
                 for (int t = 0; t < DAY_TICKS; t += 600) {
                     Vector3dc p = low.positionAt(t);
                     assertEquals("INV-ENV-02: equal seeds give equal samples (seed " + seed + ", tick " + t + ")",
@@ -214,7 +247,8 @@ public class PlanetEnvironmentLawsTest {
     public void noMagnetosphereAboveTheSurfaceTrapsNothing() {
         double radiusM = 6.0e6d;
         PlanetEnvironment weak = PlanetEnvironment.of(Optional.of(PlanetaryDipole.of(1e18d,
-                new Vector3d(0d, 0d, 1d), new Vector3d(), radiusM, 0d, 2e-9d)), DAY_TICKS, 0d);
+                new Vector3d(0d, 0d, 1d), new Vector3d(), radiusM, 0d, 2e-9d)),
+                Optional.empty(), Optional.empty(), DAY_TICKS, 0d);
         PlanetEnvironment strong = earth();
         double strongest = 0d;
         for (double altitude = 200e3d; altitude <= 20_000e3d; altitude *= 1.5d) {
@@ -255,7 +289,8 @@ public class PlanetEnvironmentLawsTest {
                     false, 1d, 7L);
             assertTrue("INV-ENV-06: a rocky body whose core is too small keeps no dynamo (" + dead[0] + " M, "
                     + dead[1] + " R)", !dipole.isPresent());
-            PlanetEnvironment env = PlanetEnvironment.of(dipole, DAY_TICKS, 0d);
+            PlanetEnvironment env = PlanetEnvironment.of(dipole, Optional.empty(), Optional.empty(),
+                    DAY_TICKS, 0d);
             LocalEnvironment here = env.sample(new Vector3d(above).mul(dead[1] * EARTH_RADIUS_M), 0L);
             assertTrue("INV-ENV-06: a body without a field reports neither a field nor a trapped dose",
                     !here.magneticField().isPresent() && !here.trappedDoseRate().isPresent());
@@ -464,5 +499,578 @@ public class PlanetEnvironmentLawsTest {
             d += 2d * Math.PI;
         }
         return d;
+    }
+
+    // ---- MECH-ENV-08..09, INV-ENV-07: the gravity family and the saddle it is pinned against ------
+
+    /**
+     * DE440: Earth's and Luna's gravitational parameters, m³/s², and their mean separation, m — the
+     * configuration the E2 environment checkpoint states its saddle numbers on. Distinct from
+     * {@link #EARTH_GM} (the orbit subsystem's IERS value) on purpose: a pin quotes its own source.
+     */
+    private static final double MU_EARTH_DE440 = 398600.435507e9d;
+    private static final double MU_LUNA_DE440 = 4902.800118e9d;
+    private static final double EARTH_LUNA_SEPARATION_M = 384400e3d;
+
+    /** The checkpoint's numbers, quoted from outside this codebase. */
+    private static final double SADDLE_X_M = 346024.0217733759e3d;
+    private static final double SADDLE_T_XX = 1.9274047983097447e-10d;
+    private static final double SADDLE_DIFF_OVER_0_5_M = 9.637023991548724e-11d;
+    private static final double SADDLE_K_SECOND = 1.3569254378887188e-33d;
+    /** A 250 km low orbit (6378 + 250 km) and its tidal numbers — the saddle's comparison. */
+    private static final double LEO_RADIUS_M = 6628e3d;
+    private static final double LEO_T_XX = 2.737916917664731e-6d;
+    private static final double LEO_DIFF_OVER_0_5_M = 1.3689584588323655e-6d;
+
+    /** The Earth–Luna chain the checkpoint states: Earth at the origin, Luna fixed on +x. */
+    private static GravityFamily earthLunaFamily() {
+        return GravityFamily.of(MU_EARTH_DE440, Collections.singletonList(GravityCompanion.fixed(
+                MU_LUNA_DE440, new Vector3d(EARTH_LUNA_SEPARATION_M, 0d, 0d))));
+    }
+
+    /** The sampled pull's x component at {@code x} on the chain's axis, m/s². */
+    private static double gx(GravityFamily chain, double x) {
+        return chain.at(new Vector3d(x, 0d, 0d), 0L).acceleration().x();
+    }
+
+    /**
+     * MECH-ENV-09: the closed forms reproduce the checkpoint's numbers on the DE440 Earth–Moon pair —
+     * the force-zero distance, the axial tidal component there, the 0.5 m differential, the curvature
+     * of the field-magnitude curve, and the 250 km low-orbit numbers the saddle sits four orders
+     * under. Quoted from outside this codebase, so a formula that drifted would miss them however
+     * self-consistent it stayed.
+     */
+    @Pins("MECH-ENV-09")
+    @RedWitness(member = "TwoBodySaddle#axialTidalPerS2",
+            at = "return 2d * (mu1 / Math.abs(cube(xM)) + mu2 / Math.abs(cube(separationM - xM)));",
+            replacedBy = "return mu1 / Math.abs(cube(xM)) + mu2 / Math.abs(cube(separationM - xM));",
+            fails = "MECH-ENV-09: the axial tidal component at the saddle", on = "2026-12-20")
+    @Test
+    public void theSaddlesClosedFormsReproduceTheCheckpoint() {
+        assertEquals("MECH-ENV-09: the force-zero distance from Earth", SADDLE_X_M,
+                TwoBodySaddle.forceZeroDistanceM(MU_EARTH_DE440, MU_LUNA_DE440, EARTH_LUNA_SEPARATION_M),
+                SADDLE_X_M * 1e-9d);
+        double tXx = TwoBodySaddle.axialTidalPerS2(MU_EARTH_DE440, MU_LUNA_DE440,
+                EARTH_LUNA_SEPARATION_M, SADDLE_X_M);
+        assertEquals("MECH-ENV-09: the axial tidal component at the saddle", SADDLE_T_XX, tXx,
+                SADDLE_T_XX * 1e-9d);
+        assertEquals("MECH-ENV-09: the differential over 0.5 m", SADDLE_DIFF_OVER_0_5_M, tXx * 0.5d,
+                SADDLE_DIFF_OVER_0_5_M * 1e-9d);
+        assertEquals("MECH-ENV-09: the curvature of the field-magnitude curve at the saddle",
+                SADDLE_K_SECOND, TwoBodySaddle.axialKSecondDerivativePerS4M2(MU_EARTH_DE440,
+                        MU_LUNA_DE440, EARTH_LUNA_SEPARATION_M), SADDLE_K_SECOND * 1e-9d);
+        assertEquals("MECH-ENV-09: a 250 km low orbit's axial tidal component", LEO_T_XX,
+                TwoBodySaddle.oneBodyAxialTidalPerS2(MU_EARTH_DE440, LEO_RADIUS_M), LEO_T_XX * 1e-9d);
+        assertEquals("MECH-ENV-09: the low orbit's differential over 0.5 m", LEO_DIFF_OVER_0_5_M,
+                TwoBodySaddle.oneBodyAxialTidalPerS2(MU_EARTH_DE440, LEO_RADIUS_M) * 0.5d,
+                LEO_DIFF_OVER_0_5_M * 1e-9d);
+        assertTrue("MECH-ENV-09: the saddle's differential is four orders under a low orbit's — a"
+                + " low-force point alone does not identify the site", LEO_T_XX / SADDLE_T_XX > 1000d);
+    }
+
+    /**
+     * MECH-ENV-08, INV-ENV-07: the sample on the checkpoint's Earth–Luna chain IS the closed form.
+     * The force-zero found by bisecting the sampled pull's sign change; the axial tidal component and
+     * its transverse twins; the tensor's symmetry and zero trace; the 0.5 m differential read as the
+     * difference of two samples and as the tensor's own row; and the same sample on the one-body
+     * chain reproducing the low-orbit numbers.
+     */
+    @Pins({"MECH-ENV-08", "INV-ENV-07"})
+    @RedWitness(verdict = "the chain's own body", member = "GravityFamily#at",
+            at = "accumulate(ownMuM3S2, position, acceleration, tidal);", replacedBy = "",
+            fails = "MECH-ENV-08: the axial tidal component the sample reads", on = "2026-12-20")
+    @RedWitness(verdict = "the tidal terms", member = "GravityFamily#accumulate",
+            at = "tidal.m00 += 3d * overR5 * x * x - overR3;",
+            replacedBy = "tidal.m00 += 2d * overR5 * x * x - overR3;",
+            fails = "MECH-ENV-08: the axial tidal component the sample reads", on = "2026-12-20")
+    @Test
+    public void theSampleAgreesWithTheSaddleItIsPinnedAgainst() {
+        GravityFamily chain = earthLunaFamily();
+        Vector3d saddle = new Vector3d(SADDLE_X_M, 0d, 0d);
+
+        LocalGravity here = chain.at(saddle, 0L);
+        Matrix3dc t = here.tidalTensor();
+        assertEquals("MECH-ENV-08: the axial tidal component the sample reads", SADDLE_T_XX, t.m00(),
+                SADDLE_T_XX * 1e-9d);
+        assertEquals("MECH-ENV-08: the transverse twins", -SADDLE_T_XX / 2d, t.m11(),
+                SADDLE_T_XX / 2d * 1e-9d);
+        assertEquals("MECH-ENV-08: the transverse twins", -SADDLE_T_XX / 2d, t.m22(),
+                SADDLE_T_XX / 2d * 1e-9d);
+        assertEquals("INV-ENV-07: the tidal tensor's trace is zero", 0d, t.m00() + t.m11() + t.m22(),
+                SADDLE_T_XX * 1e-9d);
+        assertEquals("INV-ENV-07: the tidal tensor is symmetric", t.m01(), t.m10(), 0d);
+        assertEquals("INV-ENV-07: the tidal tensor is symmetric", t.m02(), t.m20(), 0d);
+        assertEquals("INV-ENV-07: the tidal tensor is symmetric", t.m12(), t.m21(), 0d);
+
+        // The 0.5 m differential as an instrument reads it: two samples, subtracted — and the
+        // tensor's own row, which is what the two must agree through. A finite baseline reads
+        // T·h plus half the gradient's slope across it, measured at 1.4e-8 of the value; 1e-6
+        // leaves seventy times that, while the exact product T_xx·0.5 is pinned to the
+        // checkpoint at 1e-9 above and in the closed-form test.
+        Vector3d differential = new Vector3d(
+                chain.at(new Vector3d(saddle).add(new Vector3d(0.5d, 0d, 0d)), 0L).acceleration())
+                .sub(here.acceleration());
+        assertEquals("MECH-ENV-08: the 0.5 m differential the sample reads", SADDLE_DIFF_OVER_0_5_M,
+                differential.x(), SADDLE_DIFF_OVER_0_5_M * 1e-6d);
+        assertEquals("MECH-ENV-08: the tensor's row is that differential", t.m00() * 0.5d,
+                differential.x(), Math.abs(t.m00() * 0.5d) * 1e-6d);
+
+        // The low orbit on the one-body chain, from the sample.
+        LocalGravity low = GravityFamily.of(MU_EARTH_DE440,
+                Collections.<GravityCompanion>emptyList()).at(new Vector3d(LEO_RADIUS_M, 0d, 0d), 0L);
+        assertEquals("MECH-ENV-08: the low orbit's axial tidal component from the sample", LEO_T_XX,
+                low.tidalTensor().m00(), LEO_T_XX * 1e-9d);
+        assertEquals("MECH-ENV-08: the low orbit's 0.5 m differential from the sample",
+                LEO_DIFF_OVER_0_5_M, low.tidalTensor().m00() * 0.5d, LEO_DIFF_OVER_0_5_M * 1e-9d);
+
+        // The force-zero, found where the sampled pull along the axis changes sign. The assertions
+        // above come first: this one needs a bracket to bisect in.
+        double lo = EARTH_LUNA_SEPARATION_M / 2d;
+        double hi = EARTH_LUNA_SEPARATION_M * 0.99d;
+        assertTrue("arrangement: the pull changes sign between the bracket's ends",
+                gx(chain, lo) < 0d && gx(chain, hi) > 0d);
+        for (int i = 0; i < 100; i++) {
+            double mid = 0.5d * (lo + hi);
+            if (gx(chain, mid) < 0d) {
+                lo = mid;
+            } else {
+                hi = mid;
+            }
+        }
+        assertEquals("MECH-ENV-08: the sampled force-zero is the closed form's", SADDLE_X_M,
+                0.5d * (lo + hi), 1e-3d);
+    }
+
+    /**
+     * MECH-ENV-09: the curvature the checkpoint states is the curvature the SAMPLE reads — the
+     * central second difference of the tidal-magnitude curve K = ‖T‖² about the force-zero, at the
+     * checkpoint's own 10 km step (whose discretisation error is 4e-7 of the value, measured).
+     */
+    @Pins("MECH-ENV-09")
+    @RedWitness(member = "LocalGravity#tidalGradientMagnitude",
+            at = "return Math.sqrt(tidal.m00 * tidal.m00 + tidal.m11 * tidal.m11 + tidal.m22 * tidal.m22"
+                    + "\n                + 2d * (tidal.m01 * tidal.m01 + tidal.m02 * tidal.m02 + tidal.m12 * tidal.m12));",
+            replacedBy = "return Math.abs(tidal.m00);",
+            fails = "MECH-ENV-09: the curvature of K at the saddle, read as its second difference",
+            on = "2026-12-20")
+    @Test
+    public void theSaddlesCurvatureIsTheSecondDifferenceTheSampleReads() {
+        GravityFamily chain = earthLunaFamily();
+        double h = 10e3d;
+        double kBelow = kOf(chain, SADDLE_X_M - h);
+        double kAt = kOf(chain, SADDLE_X_M);
+        double kAbove = kOf(chain, SADDLE_X_M + h);
+        assertEquals("MECH-ENV-09: the curvature of K at the saddle, read as its second difference",
+                SADDLE_K_SECOND, (kBelow - 2d * kAt + kAbove) / (h * h), SADDLE_K_SECOND * 1e-5d);
+    }
+
+    /** K = ‖T‖², the tidal-magnitude curve, at {@code x} on the chain's axis. */
+    private static double kOf(GravityFamily chain, double x) {
+        double gradient = chain.at(new Vector3d(x, 0d, 0d), 0L).tidalGradientMagnitude();
+        return gradient * gradient;
+    }
+
+    // ---- MECH-ENV-10..11, INV-ENV-08: the magnetotail ---------------------------------------------
+
+    /** A star fixed one AU out along +x — the tail runs anti-sunward down −x. */
+    private static CompanionPosition starOneAuAlongX() {
+        Vector3d where = new Vector3d(1.496e11d, 0d, 0d);
+        return tick -> new Vector3d(where);
+    }
+
+    /** The tail's member at {@code distance} m down its axis; the arrangement keeps that inside it. */
+    private static LocalMagnetotail tailMember(Magnetotail tail, double distance) {
+        Optional<LocalMagnetotail> here = tail.at(new Vector3d(-distance, 0d, 0d), 0L,
+                new Vector3d(0d, 0d, 1d));
+        assertTrue("arrangement: the point " + distance + " m down the tail's axis is in the tail",
+                here.isPresent());
+        return here.get();
+    }
+
+    /**
+     * Where the tail begins along its axis, bisected black-box between a distance in no tail and one
+     * in it — the region's own edge, read without asking the tail's parameters.
+     */
+    private static double tailStart(Magnetotail tail, double inNoTail, double inTail) {
+        assertTrue("arrangement: the bracket's near end is in no tail", !tail
+                .at(new Vector3d(-inNoTail, 0d, 0d), 0L, new Vector3d(0d, 0d, 1d)).isPresent());
+        assertTrue("arrangement: the bracket's far end is in the tail", tail
+                .at(new Vector3d(-inTail, 0d, 0d), 0L, new Vector3d(0d, 0d, 1d)).isPresent());
+        double lo = inNoTail;
+        double hi = inTail;
+        for (int i = 0; i < 100; i++) {
+            double mid = 0.5d * (lo + hi);
+            if (tail.at(new Vector3d(-mid, 0d, 0d), 0L, new Vector3d(0d, 0d, 1d)).isPresent()) {
+                hi = mid;
+            } else {
+                lo = mid;
+            }
+        }
+        return 0.5d * (lo + hi);
+    }
+
+    /**
+     * MECH-ENV-10: the tail's reach is the two-anchored fit, read through the production derivation.
+     * An Earth-like bulk (one Earth mass and radius, a day's spin, rocky, with air, at 1 AU) stands
+     * its nose at 9.443 R⊕ and derives a 100 R⊕ tail with hour events; a Jupiter-like one (318 M⊕,
+     * 11.2 R⊕, a 9 840-tick turn, a giant, at 5.2 AU) stands it at 39.31 of its own radii and derives
+     * a 9000-radius tail with three-day events. The anchors are the ratified design's own, so a fit
+     * constant that drifted from them would miss however self-consistent it stayed.
+     */
+    @Pins("MECH-ENV-10")
+    @RedWitness(member = "MagnetotailDerivation#derive",
+            at = "double lengthM = LENGTH_SCALE_M * Math.pow(noseM, LENGTH_EXPONENT);",
+            replacedBy = "double lengthM = 2d * noseM;",
+            fails = "MECH-ENV-10: the Earth-like tail's reach", on = "2026-12-20")
+    @Test
+    public void theTailsReachIsTheTwoAnchoredFit() {
+        Optional<PlanetaryDipole> earthlike = MagnetosphereDerivation.derive(1d, 1d, DAY_TICKS,
+                false, true, 1d, 1L);
+        assertTrue("arrangement: the Earth-like bulk derives a dipole", earthlike.isPresent());
+        Optional<Magnetotail> tail = MagnetotailDerivation.derive(earthlike.get(), starOneAuAlongX());
+        assertTrue("arrangement: the Earth-like dipole rises above its surface", tail.isPresent());
+        double nose = tailStart(tail.get(), EARTH_RADIUS_M, 20d * EARTH_RADIUS_M);
+        assertEquals("MECH-ENV-10: the Earth-like nose, where the tail begins",
+                9.44343186116869d * EARTH_RADIUS_M, nose, 9.44343186116869d * EARTH_RADIUS_M * 1e-9d);
+        LocalMagnetotail here = tailMember(tail.get(), 20d * EARTH_RADIUS_M);
+        assertEquals("MECH-ENV-10: the Earth-like tail's reach", 100d * EARTH_RADIUS_M,
+                here.coherentRegionScaleM(), 100d * EARTH_RADIUS_M * 1e-9d);
+        assertEquals("MECH-ENV-10: the Earth-like tail's event duration", 3600d, here.eventDurationS(),
+                3600d * 1e-9d);
+
+        double jupiterRadiusM = 11.2d * EARTH_RADIUS_M;
+        Optional<PlanetaryDipole> jupiterlike = MagnetosphereDerivation.derive(318d, 11.2d, 9_840L,
+                true, true, 5.2d, 1L);
+        assertTrue("arrangement: the Jupiter-like bulk derives a dipole", jupiterlike.isPresent());
+        Optional<Magnetotail> giant = MagnetotailDerivation.derive(jupiterlike.get(), starOneAuAlongX());
+        assertTrue("arrangement: the Jupiter-like dipole rises above its surface", giant.isPresent());
+        assertEquals("MECH-ENV-10: the Jupiter-like nose, where the tail begins",
+                39.30933329436018d * jupiterRadiusM,
+                tailStart(giant.get(), jupiterRadiusM, 100d * jupiterRadiusM),
+                39.30933329436018d * jupiterRadiusM * 1e-9d);
+        LocalMagnetotail deep = tailMember(giant.get(), 100d * jupiterRadiusM);
+        assertEquals("MECH-ENV-10: the Jupiter-like tail's reach", 9000d * jupiterRadiusM,
+                deep.coherentRegionScaleM(), 9000d * jupiterRadiusM * 1e-9d);
+        assertEquals("MECH-ENV-10: the Jupiter-like tail's event duration", 259200d,
+                deep.eventDurationS(), 259200d * 1e-9d);
+    }
+
+    /**
+     * MECH-ENV-10: the tail's field and plasma are the sheet it drags. On a hand-built Earth dipole
+     * (axis up, no offset) with the star on +x: the lobe field is 0.22 of the compressed nose field —
+     * Earth's lobes read 10–20 nT against a ~70 nT nose, and this one lands in that band — constant
+     * along the tail; the field reverses through the sheet, sunward on the dipole's north side; the
+     * plasma blends between the sheet's and the lobes' values as sech², and the flow and the
+     * variability follow the same profile.
+     */
+    @Pins("MECH-ENV-10")
+    @RedWitness(member = "Magnetotail#at",
+            at = "double tanh = Math.tanh(sheetCoordinate / sheetHalfThicknessM);",
+            replacedBy = "double tanh = Math.tanh(sheetCoordinate / sheetHalfThicknessM / 4d);",
+            fails = "MECH-ENV-10: the lobe field's magnitude four half-thicknesses from the sheet",
+            on = "2026-12-20")
+    @Test
+    public void theTailsFieldAndPlasmaAreTheSheetItDrags() {
+        PlanetaryDipole dipole = PlanetaryDipole.of(7.72e22d, new Vector3d(0d, 0d, 1d), new Vector3d(),
+                EARTH_RADIUS_M, 0d, 2e-9d);
+        Optional<Magnetotail> tail = MagnetotailDerivation.derive(dipole, starOneAuAlongX());
+        assertTrue("arrangement: the dipole rises above its surface", tail.isPresent());
+        double nose = tailStart(tail.get(), EARTH_RADIUS_M, 20d * EARTH_RADIUS_M);
+
+        // The compressed nose field doubles the dipole's own at that distance; the lobes carry 0.22
+        // of it — the derivation's law, and Earth's measured band under it.
+        double lobeField = 0.22d * 2d * 1e-7d * 7.72e22d / (nose * nose * nose);
+        assertTrue("MECH-ENV-10: Earth's lobes read 10-20 nT; this model's lobe field lands in that"
+                + " band (" + lobeField * 1e9d + " nT)", lobeField * 1e9d >= 10d && lobeField * 1e9d <= 20d);
+
+        double sheetHalfThickness = 0.16d * nose;
+        double tanh4 = Math.tanh(4d);
+        double sechSquared4 = 1d - tanh4 * tanh4;
+        Vector3dc axis = new Vector3d(0d, 0d, 1d);
+        Optional<LocalMagnetotail> north = tail.get().at(
+                new Vector3d(-20d * EARTH_RADIUS_M, 0d, 4d * sheetHalfThickness), 0L, axis);
+        Optional<LocalMagnetotail> south = tail.get().at(
+                new Vector3d(-20d * EARTH_RADIUS_M, 0d, -4d * sheetHalfThickness), 0L, axis);
+        assertTrue("arrangement: four half-thicknesses up is in the tail", north.isPresent());
+        assertTrue("arrangement: four half-thicknesses down is in the tail", south.isPresent());
+        assertEquals("MECH-ENV-10: the lobe field's magnitude four half-thicknesses from the sheet",
+                lobeField * tanh4, north.get().field().length(), lobeField * tanh4 * 1e-9d);
+        assertTrue("MECH-ENV-10: sunward field on the dipole's north side",
+                north.get().field().x() > 0d);
+        assertEquals("MECH-ENV-10: the field reverses through the sheet", north.get().field().x(),
+                -south.get().field().x(), Math.abs(north.get().field().x()) * 1e-9d);
+
+        LocalMagnetotail centre = tailMember(tail.get(), 20d * EARTH_RADIUS_M);
+        assertEquals("MECH-ENV-10: the sheet's own density at its centre", 0.5d,
+                centre.plasmaDensityPerCm3(), 1e-12d);
+        assertEquals("MECH-ENV-10: the sheet's own flow at its centre", 300d,
+                centre.plasmaFlowKmPerS(), 1e-9d);
+        assertEquals("MECH-ENV-10: the plasma blends to the lobes across the sheet",
+                0.05d + 0.45d * sechSquared4, north.get().plasmaDensityPerCm3(), 0.05d * 1e-9d);
+        assertEquals("MECH-ENV-10: the flow follows the same profile", 300d * sechSquared4,
+                north.get().plasmaFlowKmPerS(), 300d * sechSquared4 * 1e-9d);
+        assertEquals("MECH-ENV-10: the variability is the measured 4 nT front jump over the lobe"
+                + " field", 4e-9d / lobeField, north.get().fieldVariability(),
+                4e-9d / lobeField * 1e-9d);
+    }
+
+    /**
+     * INV-ENV-08: a member is empty where the place has none of it, never a stand-in zero. The tail
+     * answers nothing before its nose, past its reach, or wider than its radius; where the star's
+     * position law answers nothing; and on a pole-on body whose dipole axis leaves the sheet no
+     * direction to face. And a body whose chain named no mass reports a field and no gravity.
+     */
+    @Pins("INV-ENV-08")
+    @RedWitness(member = "Magnetotail#at",
+            at = "if (along < noseM || along > noseM + lengthM) {",
+            replacedBy = "if (along < noseM / 2d || along > noseM + lengthM) {",
+            fails = "INV-ENV-08: before the nose, no tail", on = "2026-12-20")
+    @Test
+    public void theTailIsAbsentOutsideItsReachAndWhereNoStarLightsIt() {
+        PlanetaryDipole dipole = PlanetaryDipole.of(7.72e22d, new Vector3d(0d, 0d, 1d), new Vector3d(),
+                EARTH_RADIUS_M, 0d, 2e-9d);
+        Optional<Magnetotail> tail = MagnetotailDerivation.derive(dipole, starOneAuAlongX());
+        assertTrue("arrangement: the dipole rises above its surface", tail.isPresent());
+        double nose = 9.44343186116869d * EARTH_RADIUS_M;
+        Vector3dc axis = new Vector3d(0d, 0d, 1d);
+        double reach = tailMember(tail.get(), 20d * EARTH_RADIUS_M).coherentRegionScaleM();
+        assertTrue("INV-ENV-08: before the nose, no tail", !tail
+                .get().at(new Vector3d(-nose / 2d, 0d, 0d), 0L, axis).isPresent());
+        assertTrue("INV-ENV-08: past the reach, no tail", !tail
+                .get().at(new Vector3d(-(nose + reach) * 1.01d, 0d, 0d), 0L, axis).isPresent());
+        assertTrue("INV-ENV-08: wider than the tail's radius, no tail", !tail
+                .get().at(new Vector3d(-20d * EARTH_RADIUS_M, 0d, 3d * nose), 0L, axis).isPresent());
+
+        Optional<Magnetotail> unlit = MagnetotailDerivation.derive(dipole, tick -> new Vector3d());
+        assertTrue("arrangement: a starless tail is still derived — its axis is what is missing",
+                unlit.isPresent());
+        assertTrue("INV-ENV-08: no star to drag the tail, no tail", !unlit
+                .get().at(new Vector3d(-20d * EARTH_RADIUS_M, 0d, 0d), 0L, axis).isPresent());
+
+        PlanetaryDipole poleOn = PlanetaryDipole.of(7.72e22d, new Vector3d(1d, 0d, 0d), new Vector3d(),
+                EARTH_RADIUS_M, 0d, 2e-9d);
+        Optional<Magnetotail> axial = MagnetotailDerivation.derive(poleOn, starOneAuAlongX());
+        assertTrue("arrangement: the pole-on dipole rises above its surface", axial.isPresent());
+        assertTrue("INV-ENV-08: a pole-on body's tail has no sheet to face", !axial
+                .get().at(new Vector3d(-20d * EARTH_RADIUS_M, 0d, 0d), 0L, new Vector3d(1d, 0d, 0d))
+                .isPresent());
+
+        PlanetEnvironment magnetOnly = PlanetEnvironment.of(Optional.of(dipole), Optional.empty(),
+                Optional.empty(), DAY_TICKS, 0d);
+        LocalEnvironment here = magnetOnly.sample(new Vector3d(2d * EARTH_RADIUS_M, 0d, 0d), 0L);
+        assertTrue("INV-ENV-08: a body with a field reports it", here.magneticField().isPresent());
+        assertTrue("INV-ENV-08: a body whose chain named no mass reports no gravity",
+                !here.gravity().isPresent());
+    }
+
+    /**
+     * MECH-ENV-11: the sample's field is the TOTAL — the dipole's and the tail's together at a point
+     * in the tail, with the tail's own contribution reported beside it as its own member; and in the
+     * tail's reach the tail's field is the stronger contributor.
+     */
+    @Pins("MECH-ENV-11")
+    @RedWitness(member = "PlanetEnvironment#sample", at = "field.add(tail.field());", replacedBy = "",
+            fails = "MECH-ENV-11: the field is the dipole's and the tail's together", on = "2026-12-20")
+    @Test
+    public void theSamplesFieldIsTheDipoleAndTheTailTogether() {
+        PlanetaryDipole dipole = PlanetaryDipole.of(7.72e22d, new Vector3d(0d, 0d, 1d), new Vector3d(),
+                EARTH_RADIUS_M, 0d, 2e-9d);
+        Optional<Magnetotail> tail = MagnetotailDerivation.derive(dipole, starOneAuAlongX());
+        assertTrue("arrangement: the dipole rises above its surface", tail.isPresent());
+        PlanetEnvironment magnetOnly = PlanetEnvironment.of(Optional.of(dipole), Optional.empty(),
+                Optional.empty(), DAY_TICKS, 0d);
+        PlanetEnvironment withTail = PlanetEnvironment.of(Optional.of(dipole), Optional.empty(),
+                Optional.of(tail.get()), DAY_TICKS, 0d);
+
+        // Four sheet half-thicknesses up the dipole's north side, well down the tail.
+        Vector3d p = new Vector3d(-20d * EARTH_RADIUS_M, 0d, 0.64d * 9.44343186116869d * EARTH_RADIUS_M);
+        LocalEnvironment total = withTail.sample(p, 0L);
+        LocalEnvironment bare = magnetOnly.sample(p, 0L);
+        assertTrue("arrangement: the point is in the tail", total.magnetotail().isPresent());
+        Vector3dc tailField = total.magnetotail().get().field();
+        Vector3d expected = new Vector3d(bare.magneticField().get()).add(tailField);
+        assertEquals("MECH-ENV-11: the field is the dipole's and the tail's together", expected.x(),
+                total.magneticField().get().x(), Math.abs(expected.x()) * 1e-12d);
+        assertEquals("MECH-ENV-11: the field is the dipole's and the tail's together", expected.y(),
+                total.magneticField().get().y(), Math.abs(expected.y()) * 1e-12d + 1e-24d);
+        assertEquals("MECH-ENV-11: the field is the dipole's and the tail's together", expected.z(),
+                total.magneticField().get().z(), Math.abs(expected.z()) * 1e-12d + 1e-24d);
+        assertTrue("MECH-ENV-11: in the tail's reach the tail's field is the stronger contributor",
+                tailField.length() > bare.magneticField().get().length());
+    }
+
+    // ---- MECH-ENV-12: the chain a body's environment names, on production's own universe ---------
+
+    /** The galaxy seed the wiring fixture draws under: fixed, so a red reproduces. */
+    private static final long WIRING_GALAXY_SEED = 1L;
+    /** The tick the wiring is asked at: past zero, so the moons have moved off their release. */
+    private static final long WIRING_TICK = 123_457L;
+
+    /** One planet of a generated system, one of its moons, and the registry naming them. */
+    private static final class WiredPair {
+        final UniverseRegistry reg;
+        final SystemBody planet;
+        final SystemBody moon;
+
+        WiredPair(UniverseRegistry reg, SystemBody planet, SystemBody moon) {
+            this.reg = reg;
+            this.planet = planet;
+            this.moon = moon;
+        }
+    }
+
+    /**
+     * The first planet with a moon and a star the production generator places around the seed's home
+     * galaxy, taken in cell-key order so the choice is the same on every run — the registry bound the
+     * way the game binds it.
+     */
+    private static WiredPair generatedPair() {
+        MinecraftBootstrap.ensure();
+        ReportOnce reports = new ReportOnce();
+        ClusteredGalaxyGenerator generator = new ClusteredGalaxyGenerator(reports, GalaxyGenConfig.defaults());
+        UniverseRegistry reg = new UniverseRegistry();
+        reg.bindReports(reports);
+        reg.attachGenerator(generator);
+        reg.bindWorldSeed(WIRING_GALAXY_SEED);
+        GalacticCoord centre = generator.galaxies().home(WIRING_GALAXY_SEED).centre();
+        long h = 3_000_000L;
+        TreeMap<String, GalacticCoord> anchors = new TreeMap<>();
+        for (GalacticCoord a : generator.systemsInRegion(WIRING_GALAXY_SEED,
+                GalacticCoord.ofSectorLocal(centre.sectorX() - h, centre.sectorY() - h, centre.sectorZ() - h, 0, 0, 0),
+                GalacticCoord.ofSectorLocal(centre.sectorX() + h, centre.sectorY() + h, centre.sectorZ() + h, 0, 0, 0))
+                .keySet()) {
+            anchors.put(a.cellKey(), a);
+        }
+        for (GalacticCoord anchor : anchors.values()) {
+            List<SystemBody> all = reg.systemBodiesAt(anchor);
+            for (SystemBody planet : all) {
+                if (planet == null || planet.name().zone() != null || !planet.definesFrame()
+                        || !(planet.massEarths() > 0d)) {
+                    continue;
+                }
+                boolean hasStar = false;
+                SystemBody moon = null;
+                for (SystemBody b : all) {
+                    if (b == null) {
+                        continue;
+                    }
+                    if (b.kind() == SystemBodyKind.STAR && b.massEarths() > 0d) {
+                        hasStar = true;
+                    }
+                    if (b.kind() == SystemBodyKind.MOON && b.massEarths() > 0d
+                            && planet.name().cellKey().equals(b.name().zone())) {
+                        moon = b;
+                    }
+                }
+                if (moon != null && hasStar) {
+                    return new WiredPair(reg, planet, moon);
+                }
+            }
+        }
+        fail("arrangement: the generator gave no planet with a moon and a star under seed "
+                + WIRING_GALAXY_SEED);
+        return null;
+    }
+
+    /**
+     * MECH-ENV-12: the chain a body's environment names. The environment about a generated planet is
+     * built through {@code SatelliteLife.bodyEnvironment} and sampled halfway to its moon; the answer
+     * must be the point-mass sum of exactly the body, its moons and its system's dominant star, each
+     * read through the chart-to-frame conversion the wiring states (x stays x, the cell's Y is the
+     * spin axis, its Z is −y, 250 m a chart block) at the asked tick — written here as the test's own
+     * arithmetic, so a wiring that changed masses, frame or scale would miss it.
+     */
+    @Pins("MECH-ENV-12")
+    @RedWitness(verdict = "the star", member = "SatelliteLife#gravityOf",
+            at = "companions.add(GravityCompanion.of(SatelliteOrbit.EARTH_MU_M3_S2 * dominantStar.massEarths(),"
+                    + "\n                    tick -> companionPositionM(body, dominantStar, tick)));",
+            replacedBy = ";", fails = "MECH-ENV-12: the sampled pull is the chain's own sum", on = "2026-12-20")
+    @RedWitness(verdict = "the moons", member = "SatelliteLife#gravityOf",
+            at = "companions.add(GravityCompanion.of(SatelliteOrbit.EARTH_MU_M3_S2 * other.massEarths(),"
+                    + "\n                    tick -> companionPositionM(body, other, tick)));",
+            replacedBy = ";", fails = "MECH-ENV-12: the sampled pull is the chain's own sum", on = "2026-12-20")
+    @RedWitness(verdict = "the frame", member = "SatelliteLife#companionPositionM",
+            at = "return new Vector3d(apart.dx(), -apart.dz(), apart.dy())",
+            replacedBy = "return new Vector3d(apart.dx(), apart.dz(), apart.dy())",
+            fails = "MECH-ENV-12: the sampled pull is the chain's own sum", on = "2026-12-20")
+    @Test
+    public void theEnvironmentAboutABodyNamesItsMoonsAndItsDominantStar() {
+        WiredPair pair = generatedPair();
+        DimensionProperties props = wiringPropsAbout();
+        Optional<PlanetEnvironment> environment = SatelliteLife.bodyEnvironment(props, pair.planet,
+                pair.reg);
+        assertTrue("arrangement: the body's environment derives", environment.isPresent());
+
+        Vector3dc p = new Vector3d(chartToFrame(pair.planet, pair.moon, WIRING_TICK)).mul(0.5d);
+        LocalEnvironment sample = environment.get().sample(p, WIRING_TICK);
+        assertTrue("MECH-ENV-12: a body with bulk has a gravity family", sample.gravity().isPresent());
+
+        // The mirror: the body at its own origin, then every moon of its cell, then the dominant
+        // star — the chain MECH-ENV-12 states, summed in the wiring's own order.
+        Vector3d expected = new Vector3d();
+        double mu = SatelliteOrbit.EARTH_MU_M3_S2;
+        pull(expected, mu * pair.planet.massEarths(), new Vector3d(), p);
+        SystemBody dominant = null;
+        for (SystemBody b : pair.reg.systemBodiesAt(pair.planet.name())) {
+            if (b == null || b.kind() != SystemBodyKind.MOON || !(b.massEarths() > 0d)
+                    || !Objects.equals(b.name().zone(), pair.planet.name().cellKey())) {
+                continue;
+            }
+            pull(expected, mu * b.massEarths(), chartToFrame(pair.planet, b, WIRING_TICK), p);
+        }
+        for (SystemBody b : pair.reg.systemBodiesAt(pair.planet.name())) {
+            if (b == null || b.kind() != SystemBodyKind.STAR || !(b.massEarths() > 0d)) {
+                continue;
+            }
+            if (dominant == null || b.massEarths() > dominant.massEarths()) {
+                dominant = b;
+            }
+        }
+        if (dominant != null) {
+            pull(expected, mu * dominant.massEarths(), chartToFrame(pair.planet, dominant, WIRING_TICK), p);
+        }
+
+        Vector3dc got = sample.gravity().get().acceleration();
+        double scale = Math.max(1e-30d, expected.length() * 1e-9d);
+        assertEquals("MECH-ENV-12: the sampled pull is the chain's own sum", expected.x(), got.x(),
+                scale);
+        assertEquals("MECH-ENV-12: the sampled pull is the chain's own sum", expected.y(), got.y(),
+                scale);
+        assertEquals("MECH-ENV-12: the sampled pull is the chain's own sum", expected.z(), got.z(),
+                scale);
+    }
+
+    /**
+     * The world props of a body like the fixture's planet: a day's turn, rocky, airless (an
+     * atmosphere only bounds the belts, which no assertion here reads — and announcing one opens
+     * the network channel a fast tier must not), at 1 AU of its star.
+     */
+    private static DimensionProperties wiringPropsAbout() {
+        DimensionProperties props = new DimensionProperties(6810);
+        StellarBody host = new StellarBody();
+        host.setMass(1f);
+        props.setStar(host);
+        props.setRotationalPeriod(24_000);
+        props.setGasGiant(false);
+        props.setParentOrbitalDistance(AstronomicalBodyHelper.DISTANCE_UNITS_PER_AU);
+        return props;
+    }
+
+    /**
+     * Where {@code companion} stands relative to {@code planet} at {@code tick}, metres from its
+     * centre in the frame a sample is asked in — the conversion MECH-ENV-12 states, as this test's
+     * own copy: x stays x, the cell's Y is the spin axis, its Z is −y, 250 m a chart block.
+     */
+    private static Vector3dc chartToFrame(SystemBody planet, SystemBody companion, long tick) {
+        BlockDelta apart = companion.absoluteAt(tick).minus(planet.absoluteAt(tick));
+        return new Vector3d(apart.dx(), -apart.dz(), apart.dy()).mul(250d);
+    }
+
+    /** One point mass's pull on {@code p}, added into {@code sum} — the mirror of the family's sum. */
+    private static void pull(Vector3d sum, double mu, Vector3dc where, Vector3dc p) {
+        Vector3d d = new Vector3d(p).sub(where);
+        double r2 = d.lengthSquared();
+        double r = Math.sqrt(r2);
+        sum.fma(-mu / (r2 * r), d);
     }
 }

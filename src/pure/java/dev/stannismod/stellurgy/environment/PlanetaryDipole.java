@@ -84,6 +84,30 @@ public final class PlanetaryDipole {
                 bodyRadiusM + Math.max(0d, absorbingAltitudeM), standoff);
     }
 
+    /** The dipole's magnetic moment, A·m². */
+    double momentAm2() {
+        return momentAm2;
+    }
+
+    /** The body's radius, metres. */
+    double bodyRadiusM() {
+        return bodyRadiusM;
+    }
+
+    /**
+     * The Chapman–Ferraro stand-off distance, metres — where the compressed field balances the
+     * stellar wind. The magnetotail starts here: this is its nose, read rather than recomputed so
+     * the tail and the magnetopause are one answer, not two that can drift apart.
+     */
+    double standoffM() {
+        return magnetopauseL * bodyRadiusM;
+    }
+
+    /** The dipole's axis in the body-fixed frame, unit length — the tail's sheet normal is read from it. */
+    Vector3dc axis() {
+        return new Vector3d(axis);
+    }
+
     /** Field at a body-fixed point, tesla, written into {@code out}. */
     Vector3d fieldAt(Vector3dc bodyFixed, Vector3d out) {
         Vector3d r = new Vector3d(bodyFixed).sub(offset);

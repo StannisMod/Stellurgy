@@ -385,12 +385,12 @@ public class SatelliteLawsTest {
     /** An Earth-like body's environment: one Earth mass and radius, a day's spin, rocky, with air, at 1 AU. */
     private static PlanetEnvironment earthLikeField() {
         return PlanetEnvironment.of(MagnetosphereDerivation.derive(1d, 1d, ROTATION_TICKS, false, true, 1d, FIELD_SEED),
-                ROTATION_TICKS, 0d);
+                Optional.empty(), Optional.empty(), ROTATION_TICKS, 0d);
     }
 
     /** A body that keeps no field. */
     private static PlanetEnvironment noField() {
-        return PlanetEnvironment.of(Optional.empty(), ROTATION_TICKS, 0d);
+        return PlanetEnvironment.of(Optional.empty(), Optional.empty(), Optional.empty(), ROTATION_TICKS, 0d);
     }
 
     /** A star fixed along +x of the orbit's frame. */

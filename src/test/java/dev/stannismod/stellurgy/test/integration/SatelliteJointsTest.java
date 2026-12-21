@@ -56,7 +56,7 @@ public class SatelliteJointsTest {
 
     private static PlanetEnvironment field() {
         return PlanetEnvironment.of(MagnetosphereDerivation.derive(1d, 1d, DAY_TICKS, false, true, 1d, FIELD_SEED),
-                DAY_TICKS, 0d);
+                Optional.empty(), Optional.empty(), DAY_TICKS, 0d);
     }
 
     private static SatelliteOrbit lowOrbitReleasedAt(long tick) {
@@ -203,7 +203,8 @@ public class SatelliteJointsTest {
     public void theDosimeterReadsThePlace() {
         SatelliteOrbit orbit = lowOrbitReleasedAt(0L);
         long step = SatelliteAccrual.segmentTicks(orbit);
-        PlanetEnvironment[] bodies = {field(), PlanetEnvironment.of(Optional.empty(), DAY_TICKS, 0d)};
+        PlanetEnvironment[] bodies = {field(), PlanetEnvironment.of(Optional.empty(), Optional.empty(),
+                Optional.empty(), DAY_TICKS, 0d)};
         for (int i = 0; i < 2; i++) {
             String name = i == 0 ? "field" : "no field";
             // A charged battery that carries the dosimeter through every eclipse, so each segment is read.
@@ -276,7 +277,8 @@ public class SatelliteJointsTest {
             if (!field.isPresent()) {
                 continue;
             }
-            TerminalReadout taken = flyAndTake(orbit, turn, PlanetEnvironment.of(field, CLOSING_DAY_TICKS, 0d));
+            TerminalReadout taken = flyAndTake(orbit, turn, PlanetEnvironment.of(field, Optional.empty(),
+                    Optional.empty(), CLOSING_DAY_TICKS, 0d));
             if (unevenAlongTheEquator(taken)) {
                 readout = taken;
             }
