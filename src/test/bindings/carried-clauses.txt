@@ -3,10 +3,4 @@
 # -- while its anchor is held here; pinned, ruled unpinned, retagged, retired or gone, its line is
 # deleted. This list only SHRINKS: never add a line; a [T] clause without pin evidence that is not held
 # here is BROKEN, as any other.
-STAT-14
-STAT-15
-STAT-16
-STAT-17
-STAT-18
-STAT-20
 STAT-25
