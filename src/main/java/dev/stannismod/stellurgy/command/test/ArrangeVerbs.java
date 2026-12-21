@@ -206,8 +206,28 @@ final class ArrangeVerbs {
                     ProbeShared.send(sender, "{\"ok\":true,\"dim\":" + dim + ",\"locked\":" + props.isTidallyLocked() + "}");
                     return;
                 }
+                case "planet-teach": {
+                    // What a beacon's teachOwnSystem or a deposited telescope address reaches: one
+                    // body taught one neighbour through the production setter, without standing an
+                    // instrument up.
+                    int standingDim = Integer.parseInt(args[1]);
+                    int targetDim = Integer.parseInt(args[2]);
+                    DimensionProperties standing =
+                            DimensionManager.getInstance().getDimensionPropertiesOrNull(standingDim);
+                    if (standing == null
+                            || DimensionManager.getInstance().getDimensionPropertiesOrNull(targetDim) == null) {
+                        ProbeShared.send(sender, "{\"error\":\"no body " + standingDim
+                                + " or no body " + targetDim + "\"}");
+                        return;
+                    }
+                    standing.discoverPlanet(targetDim);
+                    ProbeShared.send(sender, "{\"ok\":true,\"standing\":" + standingDim
+                            + ",\"target\":" + targetDim
+                            + ",\"local\":" + standing.isPlanetKnownHere(targetDim) + "}");
+                    return;
+                }
                 default:
-                    ProbeShared.send(sender, "{\"error\":\"usage: arrange wheel-momentum|coded-item|charged-item|held-target|core-burnup|tidal-lock …\"}");
+                    ProbeShared.send(sender, "{\"error\":\"usage: arrange wheel-momentum|coded-item|charged-item|held-target|core-burnup|gravity-field|flight-recorder|tidal-lock|planet-teach …\"}");
             }
         } catch (NumberFormatException | ArrayIndexOutOfBoundsException badArguments) {
             ProbeShared.send(sender, "{\"error\":\"arrange " + ProbeShared.escapeJson(sub) + ": bad arguments (" + ProbeShared.escapeJson(String.valueOf(badArguments)) + ")\"}");

@@ -1051,6 +1051,14 @@ public class DimensionManager implements IGalaxy {
                     detachFromParseParent(refused);
                 }
 
+                // The overworld is a body of an authored galaxy too. A pack that states no DIMID 0
+                // still has an Earth, and what Earth learns is carried by the save only while dim 0
+                // sits in the registry the save writes; a reload then registers the SAVED dim 0
+                // through the reconcile loop below, carrying that learning back in. A pack that
+                // DOES state a DIMID 0 has it registered above, this call is refused, and the
+                // authored body stays the one.
+                this.registerDimNoUpdate(overworldProperties, false);
+
                 for (StellarBody star : dimCouplingList.stars) {
                     // The pack's body count is CARRIED, not consumed. It used to be spent here by a
                     // second world-making model seeded on the wall clock, which registered its worlds
