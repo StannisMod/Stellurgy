@@ -353,7 +353,7 @@ be **non-degenerate**, since `physInvMOITensor = physMOITensor.invert(...)` runs
 (`BasicCenterOfMassProvider.java`), and why our computation must regularise equivalently or a
 stick-shaped hull yields NaN torque. Player form: a fuelled ship flies like a fuelled ship.
 
-### STAT-21 `[V]` — What the client receives, and through which channel
+### STAT-21 `[T]` — What the client receives, and through which channel
 
 Server-authoritative; the client draws. Four channels: **nothing** when nobody is looking;
 the **console/AFC GUI**, whose subscription IS the container's listener set — anyone who opens the
@@ -369,6 +369,10 @@ single-sourced. Transport is one packet of primitives to the pilot and console v
 (`PacketShipReadout`, C2), not the vanilla window-property path, which needs an open container and 16
 bits per property and therefore cannot carry the HUD channel at all. Reading a stranger's ship is
 deliberately allowed — it is intelligence, and there is no reason to forbid it.
+
+Pinned by `VSShipFlightTelemetryTest#aShipsReadoutReachesAConsoleViewerAndAScanRequesterButNobodyElse`
+(the console, the Scan and the nobody channels); the HUD's pilot-and-passenger halves are the same
+class's `aShipsReadoutReachesItsPilotAndNotAPassenger`.
 
 ### STAT-22 `[A]` — Every reaction drive CONSUMES; availability is BUDGETED
 
@@ -449,6 +453,8 @@ costs; maintainer ruling 2026-10-02). In the world the bill and the flight agree
 to read a field, an air or a surface from yet, so a TARGETED body is not billed; where there is no body below
 — no field (a space cell), no orbit line, or a pose that cannot be read — the bill says which and shows the
 Δv aboard alone (`FlightBill.NoBody`). What the bill does not model is listed at STAT-46.
+
+Pinned by `TierTwoCraftFlightModelGroupTest#aCraftToldItCannotClimbBackOutDescendsAnyway`.
 
 ## The tier-1 launch gate — STAT-26..29
 
@@ -803,7 +809,7 @@ the pressure the climb meets, step by step, never a vacuum figure.
 | STAT-18 compose, then λ | `[T]`; per-axis clip, sustained first | INV-SFM-06 |
 | STAT-19 cached recipes, revisions | `[V]` recipes cached per model; the model's revision is the one counter | MECH-SFM-07 |
 | STAT-20 mass seam | `[V][T]` | MECH-SFM-02 |
-| STAT-21 client channels | `[V]` one packet of primitives to the pilot and console viewers only (`PacketShipReadout`) | C2 |
+| STAT-21 client channels | `[T]` one packet of primitives to the pilot and console viewers only (`PacketShipReadout`); console, Scan and nobody in `VSShipFlightTelemetryTest` | C2 |
 | STAT-22..24 propulsion physics | `[A]` | made concrete by STAT-30..43 |
 | STAT-25, STAT-45..49 the bill | `[T]` Δv aboard, the three legs, the wire, the agreement with the scheme (fast tiers); the bill and the flight in the world (`TierTwoCraftFlightModelGroupTest`); body below only, the assembler's scan carries no bill | ship-flight-model MECH-SFM-12 |
 | STAT-38..43 tier-2 consumption, boost columns, pressure bands | `[T]` laws in `PropulsionLawsTest`; the survey, drain and frame in `TierTwoCraftFlightModelGroupTest`; power budgets and the boost switch not built | ship-flight-model MECH-SFM-11 |

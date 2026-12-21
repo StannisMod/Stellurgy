@@ -42,6 +42,10 @@ import static org.junit.Assert.*;
  *   <li><b>The ship's readout goes to the pilot at its helm, and to nobody else aboard.</b> Who
  *       RECEIVES is the client's fact: a test-only recorder at the readout packet's own client handler
  *       writes one record per readout that arrives, naming the flight computer it is for.</li>
+ *   <li><b>The readout's other two channels: the console and the assembler's Scan.</b> A stranger with
+ *       the computer's console open receives, the same stranger with it closed is sent nothing, and the
+ *       Scan is one snapshot to its requester with no revisions — the same recorder, the address in
+ *       each record naming which channel carried it.</li>
  * </ul>
  *
  */
@@ -1484,6 +1488,70 @@ public class VSShipFlightTelemetryTest extends AbstractSharedVsClientTest {
     private static final int DECK_ROLE_DOSE_TICKS = ROLE_DOSE_TICKS;
 
     /**
+     * The use key's code: mouse buttons enter {@code KeyBinding} as {@code -100 + button}, so the
+     * right — use — button is {@code -99}.
+     */
+    private static final int USE_KEY = -99;
+
+    /** Client ticks the use key is held for, one mouse-button press. */
+    private static final int USE_PRESS_TICKS = 5;
+
+    /** Vanilla eye height of a standing player: the raytrace starts at the eye, not the feet. */
+    private static final double EYE_HEIGHT = 1.62;
+
+    /**
+     * How close to the flight computer the stranger must observably stand, in blocks squared: the
+     * server drops a block interaction beyond reach + 3, and 8 blocks squared is that reach with the
+     * deck's own geometry inside it.
+     */
+    private static final double INTERACT_REACH_SQ = 64.0;
+
+    /**
+     * Aim attempts at the flight computer, each one re-deriving the craft's live pose: a freshly
+     * assembled ship settles for a while, and the settling is wall-clock physics work a busy box
+     * needs more game ticks to finish. Measured on this fixture family 2026-09-23 (the boarding
+     * test, at eight forks): forty attempts bounded it; the same number is kept because the physics
+     * is the same and re-deriving is cheap.
+     */
+    private static final int AIM_BUDGET_ATTEMPTS = 40;
+
+    /**
+     * Client ticks the look is given to reach the server's controller before the crosshair is read.
+     * Measured 2026-09-23 (the boarding test): one tick is not enough — the stand's own pos-look
+     * packet is the only move applied and the aim still misses; the mechanism is the controller's
+     * own step, not established further.
+     */
+    private static final int AIM_STEP_TICKS = 5;
+
+    /**
+     * A LINK budget for the scan pass the Scan button starts, in server ticks: the pass counts
+     * {@code buildSpeedMultiplier * volume} ticks of the machine's own energy-gated work, and a
+     * decked fixture's volume is in the tens of blocks — the budget bounds the pass and the send
+     * that follows it with room for a slow box.
+     */
+    private static final int SCAN_PASS_TICKS = 600;
+
+    /**
+     * EXPERIMENT dose: the ticks the scan's silence is counted over. The first snapshot arrived on
+     * this same instrument moments before, so a zero here is a silence about revisions, not about
+     * an instrument that never fires.
+     */
+    private static final int SCAN_QUIESCE_TICKS = 40;
+
+    /**
+     * EXPERIMENT dose: the ticks the open console's delivery is counted over. The subscription IS
+     * the container's listener set while it is open, and the computer pushes at most every ten
+     * ticks, so forty must hold more than one.
+     */
+    private static final int CONSOLE_OPEN_DOSE_TICKS = 40;
+
+    /**
+     * EXPERIMENT dose: the closed console's window, the same span as the open leg's so its zero is
+     * compared against the open console's count over the same ticks.
+     */
+    private static final int CONSOLE_CLOSED_DOSE_TICKS = 40;
+
+    /**
      * The pilot receives the readout; the same player, off the helm and standing on the deck, does
      * not.
      *
@@ -1590,5 +1658,283 @@ public class VSShipFlightTelemetryTest extends AbstractSharedVsClientTest {
                         + " receive none of his ship's readouts; the pilot received " + atTheHelm
                         + " in the same " + ROLE_DOSE_TICKS + " ticks. Received: " + strays,
                 0, strays.size());
+    }
+
+    /**
+     * The readout's other two channels: the console and the assembler's Scan. A stranger — not the
+     * pilot, nobody at the helm — opens the flight computer's own console by a real use-key press on
+     * the assembled craft, and receives; the same player, console closed, is sent nothing; and the
+     * Scan a player asks the pad's assembler for is answered with ONE snapshot that no revision
+     * follows. Together with {@link #aShipsReadoutReachesItsPilotAndNotAPassenger()} — the HUD's
+     * pilot and passenger halves — this closes the readout's four delivery channels.
+     *
+     * <p>One site, one craft, in the order a player meets them. The structure stands un-assembled on
+     * its pad and the player scans it: one snapshot to the requester, the ASSEMBLER's own position
+     * in the record. The craft is then assembled, and the same player — a stranger to the helm —
+     * walks its deck, aims at the flight computer and opens its console: the record names the
+     * COMPUTER's own position. He closes it, and the same instrument that just fired goes silent.
+     * The channels are told apart by the address each record carries, which is why both legs can
+     * share one recorder.</p>
+     *
+     * <p>Contract: this fails if production breaks the contract that a ship's readout is delivered
+     * to whoever holds the computer's console open and to the Scan's requester, and to nobody
+     * else.</p>
+     */
+    @dev.stannismod.stellurgy.test.contract.Pins("STAT-21")
+    @dev.stannismod.stellurgy.test.contract.RedWitness(verdict = "the console viewer receives",
+            member = "TileAdvancedFlightComputer#isReadoutAudience", at = "return true;",
+            replacedBy = "return false;",
+            fails = "with the console open, a stranger who is nobody's pilot must receive this ship's readout", on = "2026-12-21")
+    @dev.stannismod.stellurgy.test.contract.RedWitness(verdict = "nobody is sent a byte",
+            member = "TileAdvancedFlightComputer#isReadoutAudience",
+            at = "return seat != null && seat.getFlightComputer() == this;", replacedBy = "return true;",
+            fails = "with the console closed and nobody at the helm, nobody must be sent a byte", on = "2026-12-21")
+    @dev.stannismod.stellurgy.test.contract.RedWitness(verdict = "the Scan requester receives",
+            member = "TileRocketAssemblingMachine#sendTier2Readout",
+            at = "if (tier2Readout == null || scanRequester == null || world.getMinecraftServer() == null) {",
+            replacedBy = "if (Boolean.TRUE) {",
+            fails = "the Scan must deliver the readout it computed to the player who asked for it", on = "2026-12-21")
+    @Wait(shape = Wait.Shape.EXPERIMENT, at = "advanceServerAndClient(SCAN_QUIESCE_TICKS);",
+            why = "the dose the scan's silence is counted over; the first snapshot arrived on this same"
+                    + " instrument moments before, so the window's zero is a silence about revisions,"
+                    + " not about an instrument that never fires.")
+    @Wait(shape = Wait.Shape.EXPERIMENT, at = "advanceServerAndClient(CONSOLE_OPEN_DOSE_TICKS);",
+            why = "the dose the open console's delivery is counted over; the subscription persists while"
+                    + " the container is open, at most one push every ten ticks, so the count is the"
+                    + " rate the closed console's silence below is compared with.")
+    @Wait(shape = Wait.Shape.EXPERIMENT, at = "advanceServerAndClient(CONSOLE_CLOSED_DOSE_TICKS);",
+            why = "the same dose as the open leg, so the closed console's zero is compared against the"
+                    + " open console's count over the same span.")
+    @Wait(shape = Wait.Shape.STIMULUS,
+            at = "for (int attempt = 0; attempt < AIM_BUDGET_ATTEMPTS && !isTheFlightComputerUnderCrosshair(aim, afcX, afcY, afcZ); attempt++) {",
+            why = "the aim loop: each pass re-derives the craft's live pose and stands and aims against"
+                    + " it — the settling it waits out is wall-clock physics work, and the crosshair read"
+                    + " is the pass's own goal exit.")
+    @Test
+    public void aShipsReadoutReachesAConsoleViewerAndAScanRequesterButNobodyElse() throws Exception {
+        FixtureSite site = site();
+        long serverMark = serverEvents().mark();
+        site.makeRoom(c -> arrange(c).raw(), 2, 12,
+                "a decked craft with its flight computer on the deck, and the air a stranger aims through");
+        Reply fixture = Reply.of(arrange("stellurgytest fixture rocket " + site.dim + " " + site.x + " "
+                + site.y + " " + site.z + " with-pilot-deck").raw());
+        requireArranged("the decked craft must be laid: " + fixture,
+                fixture.ok() && fixture.blockPos("builderPos") != null);
+        int[] builder = fixture.blockPos("builderPos");
+        String builderPos = builder[0] + "," + builder[1] + "," + builder[2];
+
+        // ---- THE SCAN CHANNEL: the pad phase, the structure still un-assembled. ------------------
+        // The player stands within reach of the assembler, opens its GUI by a real click, and presses
+        // its Scan button: the packet is accepted only from a player whose screen is open, and the
+        // pass it starts is the machine's own energy-gated work.
+        long padStandMark = clientEvents().mark();
+        arrange("tp @a " + (builder[0] + 0.5) + " " + (builder[1] + 1) + " " + (builder[2] + 1.5) + " 0 0");
+        awaitClientPlacedNear(padStandMark, builder[0] + 0.5, builder[2] + 1.5,
+                "the player must arrive within reach of the assembler before its GUI is opened from"
+                        + " there");
+        // Two marks, one per stream: the client's recorder and the server's are two logs with two
+        // sequences of their own, so a mark taken on the wrong one reads "nothing was recorded"
+        // forever — and the interaction below produces records on both.
+        long guiMark = clientEvents().mark();
+        long guiOpenMark = serverEvents().mark();
+        bot().interactBlock(builder[0], builder[1], builder[2]);
+        clientEvents().await(guiMark, "client_gui_opened",
+                "right-clicking the assembler must open its GUI on the CLIENT — the Scan below is"
+                        + " pressed on that screen", READOUT_LINK_TICKS);
+        serverEvents().await(guiOpenMark, "container_opened",
+                "the assembler's container must be open on the SERVER — the scan packet is accepted"
+                        + " only from a player whose screen is", READOUT_LINK_TICKS);
+        arrange("stellurgytest energy inject " + site.dim + " " + builderPos.replace(',', ' ')
+                + " 100000000");
+        long scanMark = serverEvents().mark();
+        long scanOnClient = clientEvents().mark();
+        bot().clickButtonById(0);
+        serverEvents().awaitRecordWithFields(scanMark, "assembler_pass_finished",
+                "the SCAN press must start a pass the machine runs to its end — production discards a"
+                        + " press made during one, so a pass that never ends is a press that never took",
+                SCAN_PASS_TICKS, "pos", builderPos, "building", "false");
+        clientEvents().awaitMatching(scanOnClient, "client_ship_readout_received",
+                reply -> Events.anyRecordHasAll(reply, "afcX", String.valueOf(builder[0]),
+                        "afcY", String.valueOf(builder[1]), "afcZ", String.valueOf(builder[2])),
+                "for the assembler at " + builderPos,
+                "the Scan must deliver the readout it computed to the player who asked for it",
+                READOUT_LINK_TICKS);
+        long scanWindow = clientEvents().mark();
+        advanceServerAndClient(SCAN_QUIESCE_TICKS);
+        List<String> revisions = Events.recordsWhereAll(
+                clientEvents().since(scanWindow, "client_ship_readout_received"),
+                "afcX", String.valueOf(builder[0]), "afcY", String.valueOf(builder[1]),
+                "afcZ", String.valueOf(builder[2]));
+        assertEquals("the Scan is one request and one snapshot, with no revisions: nothing may follow"
+                + " the first snapshot — the assembler has no cadence and nothing to revise."
+                + " Received: " + revisions, 0, revisions.size());
+        long scanCloseMark = serverEvents().mark();
+        bot().closeScreen();
+        serverEvents().await(scanCloseMark, "container_closed",
+                "closing the assembler's screen must reach the SERVER — the console leg below opens"
+                        + " its own", READOUT_LINK_TICKS);
+
+        // ---- THE CONSOLE CHANNEL: the craft assembled, a stranger walks its deck. ----------------
+        Reply press = Reply.of(act("stellurgytest rocket assemble " + site.dim + " " + builder[0] + " "
+                + builder[1] + " " + builder[2]).raw());
+        requireArranged("the decked craft can hover and must be built on the first press: " + press,
+                press.ok() && press.bool("built"));
+        String durable = press.text("shipId");
+        disposeOfShipAtEnd(durable);
+        // ARRANGEMENT links, typed as such: the naming and the first model are the premise that
+        // gives this scenario its addresses — the computer's own subspace address, which every
+        // readout record names.
+        String named = ArrangementFailure.arranged(() -> serverEvents().awaitRecordWithFields(serverMark,
+                "ship_lifecycle", "the craft must be named once it is assembled", READOUT_LINK_TICKS,
+                "durable", durable, "edge", "named"));
+        String physicsId = Events.text(named, "ship");
+        String model = ArrangementFailure.arranged(() -> serverEvents().awaitRecordWithFields(serverMark,
+                "flight_model_changed", "the craft's flight computer must build its first flight model",
+                READOUT_LINK_TICKS, "ship", durable));
+        final int afcX = (int) Events.number(model, "afcX");
+        final int afcY = (int) Events.number(model, "afcY");
+        final int afcZ = (int) Events.number(model, "afcZ");
+        String afcPos = afcX + "," + afcY + "," + afcZ;
+
+        // An EMPTY hand: a held stack consumes the press before the block ever sees it. A freshly
+        // joined player does not start empty-handed, so the hand is cleared and verified from the
+        // client, never assumed.
+        emptyTheHandOnClient("the stranger's main hand must be EMPTY so the use press reaches the"
+                + " flight computer block rather than being consumed by a held item");
+
+        // The aim, re-derived every attempt from the craft's LIVE pose: a freshly assembled ship
+        // settles for a while, so an aim computed once against a stale pose misses by design. The
+        // order inside each pass is load-bearing — stand first, aim last — because a teleport
+        // arrives as a pos-look packet vanilla applies with setPositionAndRotation, overwriting any
+        // look set before it.
+        JsonObject aim = null;
+        PilotSeat pose = null;
+        double afcWorldX = Double.NaN, afcWorldY = Double.NaN, afcWorldZ = Double.NaN;
+        double distSq = Double.POSITIVE_INFINITY;
+        double px = Double.NaN, py = Double.NaN, pz = Double.NaN;
+        for (int attempt = 0; attempt < AIM_BUDGET_ATTEMPTS && !isTheFlightComputerUnderCrosshair(aim, afcX, afcY, afcZ); attempt++) {
+            pose = PilotSeat.byId(c -> read(c).raw(), site.dim, physicsId).requireFound(
+                    "find-seat must resolve the assembled craft's pilot seat");
+            requireArranged("the seat must be linked to this craft's flight computer, or the aim below"
+                    + " has no target: " + pose.raw(), pose.hasAfc);
+            // The flight computer's WORLD position: the seat's live world position plus the two
+            // blocks' subspace offset — the two frames move together while the craft sits unrotated,
+            // which a freshly assembled pad craft does while it settles.
+            afcWorldX = pose.shipWorldX + (pose.afcX - pose.seatX);
+            afcWorldY = pose.shipWorldY + (pose.afcY - pose.seatY);
+            afcWorldZ = pose.shipWorldZ + (pose.afcZ - pose.seatZ);
+            // The stand: the deck cell WEST of the flight computer, its centre — the decked
+            // fixture's deck is a 5x5 whose only occupant on that side is the computer itself.
+            long standMark = clientEvents().mark();
+            double standX = afcWorldX - 0.5;
+            double standZ = afcWorldZ + 0.5;
+            arrange("tp @a " + standX + " " + (afcWorldY + 1.0) + " " + standZ + " 0 0");
+            awaitClientPlacedNear(standMark, standX, standZ,
+                    "the stranger must arrive on the deck beside the flight computer before he aims"
+                            + " from there");
+            JsonObject state = bot().reportState();
+            px = state.get("playerX").getAsDouble();
+            py = state.get("playerY").getAsDouble();
+            pz = state.get("playerZ").getAsDouble();
+            // The aim target: the computer block's own centre — from the eye, where a raytrace starts.
+            double dx = (afcWorldX + 0.5) - px;
+            double dy = (afcWorldY + 0.5) - (py + EYE_HEIGHT);
+            double dz = (afcWorldZ + 0.5) - pz;
+            distSq = dx * dx + dy * dy + dz * dz;
+            double horizontal = Math.sqrt(dx * dx + dz * dz);
+            float yaw = (float) (Math.toDegrees(Math.atan2(dz, dx)) - 90.0D);
+            float pitch = (float) (-Math.toDegrees(Math.atan2(dy, horizontal)));
+            bot().setLook(yaw, pitch);
+            bot().waitWorldTicks(AIM_STEP_TICKS);
+            aim = bot().reportMouseOver();
+        }
+        String aimDiag = " observedPlayer=(" + px + "," + py + "," + pz + ")"
+                + " afcWorld=(" + afcWorldX + "," + afcWorldY + "," + afcWorldZ + ")"
+                + " afcSubspace=(" + afcX + "," + afcY + "," + afcZ + ")"
+                + " distSq=" + distSq + " mouseOver=" + aim + " findSeat=" + pose;
+        requireArranged("the stranger must OBSERVABLY stand within the server's interaction reach of"
+                + " the flight computer, or the press is discarded before the block ever sees it."
+                + aimDiag, distSq < INTERACT_REACH_SQ);
+        assertTrue("the crosshair must resolve to a BLOCK — a MISS here means the aim maths or the"
+                        + " sightline is wrong, not that the computer is unclickable." + aimDiag,
+                aim != null && aim.has("typeOfHit") && "BLOCK".equals(aim.get("typeOfHit").getAsString()));
+        assertTrue("the block under the crosshair must be the FLIGHT COMPUTER the craft's own model"
+                        + " named — the physics mod resolves the pick against the ship, so the position"
+                        + " handed to the interaction is the ship's own block address." + aimDiag,
+                aim.has("blockX") && aim.get("blockX").getAsInt() == afcX
+                        && aim.get("blockY").getAsInt() == afcY
+                        && aim.get("blockZ").getAsInt() == afcZ);
+
+        // The press, exactly as a human's right mouse button: the marks go BEFORE it, so nothing
+        // between the press and its records can be missed.
+        long pressMark = serverEvents().mark();
+        long pressOnClient = clientEvents().mark();
+        pressUseKey();
+        serverEvents().assertChain(pressMark,
+                "a real use-key press aimed at the craft's flight computer must reach the server and"
+                + " open its console — the crosshair was proven to be on that very block, so a break"
+                + " here is the interaction itself, not a missed aim." + aimDiag,
+                READOUT_LINK_TICKS, "right_click_block", "container_opened");
+
+        // THE RECORD: with the console open, a stranger — nobody at the helm — receives.
+        clientEvents().awaitMatching(pressOnClient, "client_ship_readout_received",
+                reply -> Events.anyRecordHasAll(reply, "afcX", String.valueOf(afcX),
+                        "afcY", String.valueOf(afcY), "afcZ", String.valueOf(afcZ)),
+                "for this craft's flight computer at " + afcPos,
+                "with the console open, a stranger who is nobody's pilot must receive this ship's"
+                        + " readout", READOUT_LINK_TICKS);
+        long openWindow = clientEvents().mark();
+        advanceServerAndClient(CONSOLE_OPEN_DOSE_TICKS);
+        int atTheConsole = Events.recordsWhereAll(
+                clientEvents().since(openWindow, "client_ship_readout_received"),
+                "afcX", String.valueOf(afcX), "afcY", String.valueOf(afcY),
+                "afcZ", String.valueOf(afcZ)).size();
+        requireArranged("held at the console for " + CONSOLE_OPEN_DOSE_TICKS + " ticks the stranger"
+                + " must go on receiving readouts — the subscription IS the container's listener set —"
+                + " or the closed console's silence below has no rate to be compared with",
+                atTheConsole > 0);
+
+        // NOBODY: the console closed, nobody at the helm — the same instrument, the same deck, the
+        // same stranger, and the channel's own silence.
+        long closeMark = serverEvents().mark();
+        bot().closeScreen();
+        serverEvents().await(closeMark, "container_closed",
+                "closing the console must reach the SERVER: the silence below is about the channel,"
+                        + " and the server's own container state is what the push reads",
+                READOUT_LINK_TICKS);
+        long closedWindow = clientEvents().mark();
+        advanceServerAndClient(CONSOLE_CLOSED_DOSE_TICKS);
+        List<String> strays = Events.recordsWhereAll(
+                clientEvents().since(closedWindow, "client_ship_readout_received"),
+                "afcX", String.valueOf(afcX), "afcY", String.valueOf(afcY),
+                "afcZ", String.valueOf(afcZ));
+        System.out.println("[measured] readouts in " + CONSOLE_CLOSED_DOSE_TICKS + " ticks: console open "
+                + atTheConsole + ", console closed " + strays.size());
+        assertEquals("with the console closed and nobody at the helm, nobody must be sent a byte of"
+                        + " this ship's readout; the same stranger received " + atTheConsole + " in the"
+                        + " same " + CONSOLE_CLOSED_DOSE_TICKS + " ticks with it open. Received: "
+                        + strays,
+                0, strays.size());
+    }
+
+    /** The use key pressed, held across client ticks and let go — as a mouse button is. */
+    @Wait(shape = Wait.Shape.STIMULUS, at = "bot().waitWorldTicks(USE_PRESS_TICKS);",
+            why = "the use key held across client ticks, as a mouse button is; what the press did is"
+                    + " the chain and the record above, from marks taken before it.")
+    private void pressUseKey() throws Exception {
+        bot().setKey(USE_KEY, true);
+        bot().waitWorldTicks(USE_PRESS_TICKS);
+        bot().setKey(USE_KEY, false);
+    }
+
+    /**
+     * Whether the crosshair's raytrace reports the flight computer's own SUBSPACE position — the
+     * physics mod reports a ship hit at the ship's own block address, so a world block cannot match
+     * it: the subspace sits millions of blocks out along X.
+     */
+    private static boolean isTheFlightComputerUnderCrosshair(JsonObject aim, int afcX, int afcY, int afcZ) {
+        return aim != null && aim.has("blockX") && aim.get("blockX").getAsInt() == afcX
+                && aim.has("blockY") && aim.get("blockY").getAsInt() == afcY
+                && aim.has("blockZ") && aim.get("blockZ").getAsInt() == afcZ;
     }
 }
