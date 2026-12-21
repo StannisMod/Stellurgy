@@ -48,6 +48,12 @@ registration (`DimensionManager#withdrawDimension`; dimension-planets). `PacketS
 body's picture and tint as the SERVER chose them (`BodyAppearance#of`, `CON-C14-22`): the client resolves no appearance
 of its own, because only the server knows a body nobody has landed on; and it names each belt's star in
 `parentIndex`, the centre the client draws the belt's ring around. `[V]`
+`PacketCellGravitySync` carries each loaded slot world's captured gravity law the same way — a whole
+snapshot, because the pool's bindings are server state a client cannot derive, and a client simulates
+the bodies of a slot world it is in: both sides answer a cell's law through `CellGravity#lawFor` (server:
+the pool's runtime; client: `ServerView#cellLaw`), and a slot the snapshot omits is weightless by
+absence. `readClient` refuses a garbled law rather than answering gravity for a cell
+(`PacketCellGravitySync.java:78-80`). `[V]`
 
 ## Mechanics
 
@@ -287,7 +293,9 @@ written to disk.
 
 ## Integration seams
 
-- **Packets (C2):** all 19 classes; registration `Stellurgy.java:334-352`. Note
+- **Packets (C2):** the class/direction/payload inventory is C2's consolidated table; the wire ids
+  come from the one ordered declaration list (`PacketRegistry#declared`, opened by `Stellurgy#preInit`
+  — MECH-NW-01). Note
   `PacketItemModifcation` (libVulpes) is registered in the same Stellurgy block.
 - **Config (C4):** `PacketConfigSync` ferries the entire `StellurgyConfiguration` server→client on
   login (`writeConfigToNetwork`/`readConfigFromNetwork`); `PacketAsteroidInfo` injects one
@@ -323,6 +331,10 @@ written to disk.
 - Empty-buffer safety of `readClient` for Laser/AirParticle/InvalidLocation/Fluid/BiomeID/
   DimInfo/SpaceStationInfo/StationUpdate/Asteroid/ConfigSync/Satellite/SatellitesUpdate/AtmSync/
   StellarInfo/SyncKnownPlanets → not tested (the delete-flag short-circuit tests exist, `integration/PacketSerializationTest.java:147,165`).
+- `PacketCellGravitySync` → the law each entry carries is pinned server-side by the cell group
+  (`server/SpaceCellGravityGroupTest`; the capture itself is cells-and-crossings MECH-SPC-06); the
+  packet's own send/adopt path is asserted nowhere, and its `readClient` empty-buffer safety is not
+  tested.
 
 ## Open questions
 

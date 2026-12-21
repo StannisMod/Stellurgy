@@ -129,7 +129,7 @@ keys, packets or flags: they would be a snapshot that goes stale without any gat
 | [C21](./30-contracts/C21-atmosphere-model.md) | what an atmosphere IS and what may be derived from it — one model for a compartment and a planet; zones (19-22) and rooms, the air's own thread (23-34, design stage) | `CON-C21-01..34` |
 | [C22](./30-contracts/C22-craft-motion.md) | what a craft does with momentum it did not command, manned and not | `MOTION-1..7` (MOTION-3 retired) |
 | [C23](./30-contracts/C23-deck-motion-across-the-wire.md) | what a client must be TOLD about a craft's motion, and what the server may accept back | `DECKSYNC-1..7` |
-| [C24](./30-contracts/C24-celestial-body-and-its-environment.md) | what a celestial object IS, and what the place around it offers | `BODY-1..18` |
+| [C24](./30-contracts/C24-celestial-body-and-its-environment.md) | what a celestial object IS, and what the place around it offers | `BODY-1..19` |
 | [C25](./30-contracts/C25-hyperphysics-law-and-axes.md) | the one law under shields and hyperdrive, and the axes a craft is built along | `HYPER-1..33` |
 | [C26](./30-contracts/C26-field-energy-and-orbital-actuation.md) | where a harvested joule comes from, and what taking it does | `ENERGY-1..13` |
 | [C27](./30-contracts/C27-the-shield-field-where-a-wall-exists.md) | what a shield IS before anything hits it — WHERE the wall exists, who sustains it, what shapes it may take | `FIELD-1..19` |

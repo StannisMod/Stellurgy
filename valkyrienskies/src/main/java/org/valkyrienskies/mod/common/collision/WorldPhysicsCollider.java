@@ -94,9 +94,11 @@ public class WorldPhysicsCollider {
 
     /** Once per step, before this ship's contacts are found: gravity, the threshold, the hull and its pose. */
     public void tickUpdatingTheCollisionCache() {
-        // The gravity the solver has just applied, through the same function it asked.
+        // The gravity the solver has just applied, through the same function it asked — at the
+        // ship's own position, since a cell's field is radial about the world's origin.
         if (VSConfig.doGravity) {
-            gravity.set(dev.stannismod.stellurgy.integration.vs.StellurgyWorldGravity.of(parent.getWorld()));
+            gravity.set(dev.stannismod.stellurgy.integration.vs.StellurgyWorldGravity.of(parent.getWorld(),
+                    parent.getShipTransformationManager().getCurrentPhysicsTransform().getShipPositionVec3d()));
         } else {
             gravity.zero();
         }

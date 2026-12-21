@@ -21,7 +21,12 @@ persisted state, a `WorldInfo` wrapper installed by a Mixin, and client sync.
 
 ### MECH-WGEN-16 — planet environment hooks
 `WorldProviderPlanet` overrides read `DimensionProperties` for every environmental
-quantity: gravity (`getGravitationalMultiplier`, `:505-507`), atmosphere density
+quantity: gravity (`getGravitationalMultiplier`, `:558-566` — position-aware: the stated surface
+value at a null position, falling off with altitude as the body's radius says
+(`DimensionProperties#gravityMultiplierAtAltitude:448`); `WorldProviderSpace` answers its own two
+worlds instead — a station's device gravity inside its footprint and nothing outside, a slot
+world's captured cell law radially about its origin, `WorldProviderSpace.java:124-157`),
+atmosphere density
 (`getAtmosphereDensity`, `:531-534`), average temp, rotational period
 (`calculateCelestialAngle` uses it as the day length, `:481-502`), sky/fog/sun
 colours (`:436-465`), cloud height (128 only if density>0.75, else −200000 to hide

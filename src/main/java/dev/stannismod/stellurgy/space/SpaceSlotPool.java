@@ -222,12 +222,100 @@ public final class SpaceSlotPool {
     }
 
     /**
+     * The framing body's gravity law for {@code cell}, captured at bind time (C24 BODY-19): the
+     * body's own surface gravity and radius, taken from the body's REALIZED dimension when it has
+     * one — so a craft crossing the shell reads the same numbers on both sides of it — and from the
+     * body's bulk otherwise. A cell with no framing body has no law; a framing body that is not a
+     * sphere (no radius of its own) defines none either. Null either way: weightless by absence.
+     */
+    private static dev.stannismod.stellurgy.environment.PointMassGravity cellLawOf(
+            net.minecraft.server.MinecraftServer server, GalacticCoord cell) {
+        if (cell == null) {
+            return null;
+        }
+        dev.stannismod.stellurgy.universe.UniverseRegistry registry =
+                dev.stannismod.stellurgy.universe.UniverseRegistry.get(server);
+        dev.stannismod.stellurgy.universe.SystemBody frame = SpaceSubsystem.frameBodyAt(registry, cell);
+        if (frame == null) {
+            return null;
+        }
+        double radiusEarths = frame.radiusEarths();
+        double surfacePerG;
+        // The realized dimension when the body has one: an authored gravity and an authored radius
+        // stand, and the cell agrees with the surface a descent lands on. Without one, the body's
+        // own bulk states the surface gravity, exactly as the passport derives it.
+        dev.stannismod.stellurgy.dimension.DimensionProperties realized =
+                frame.dimId() != dev.stannismod.stellurgy.api.Constants.INVALID_PLANET
+                        ? dev.stannismod.stellurgy.dimension.DimensionManager.getInstance()
+                                .getDimensionPropertiesOrNull(frame.dimId())
+                        : null;
+        if (realized != null) {
+            surfacePerG = realized.getGravitationalMultiplier();
+            radiusEarths = realized.getRadius();
+        } else {
+            surfacePerG = dev.stannismod.stellurgy.dimension.BodyPassport.derivedGravity(
+                    frame.massEarths(), radiusEarths);
+        }
+        if (!(radiusEarths > 0d)) {
+            return null;
+        }
+        return dev.stannismod.stellurgy.environment.PointMassGravity.of(surfacePerG,
+                radiusEarths * dev.stannismod.stellurgy.util.AstronomicalBodyHelper.EARTH_RADIUS_METRES);
+    }
+
+    /**
+     * Capture the cell's law into the world the slot just built, and tell every client what it is.
+     * A world this slot's EARLIER binding left a law under — the same world object, when the rebind
+     * reached an already-initialised dimension — has that law removed rather than left answering
+     * for a cell it was not captured against. The broadcast is the full snapshot, so a client
+     * clears what the server no longer holds.
+     */
+    private static void captureCellLaw(WorldServer world, GalacticCoord cell) {
+        if (world != null) {
+            dev.stannismod.stellurgy.environment.PointMassGravity law = cellLawOf(
+                    net.minecraftforge.fml.common.FMLCommonHandler.instance().getMinecraftServerInstance(), cell);
+            if (law != null) {
+                dev.stannismod.stellurgy.world.WorldRuntime.install(world,
+                        dev.stannismod.stellurgy.environment.PointMassGravity.class, law);
+            } else {
+                dev.stannismod.stellurgy.world.WorldRuntime.remove(world,
+                        dev.stannismod.stellurgy.environment.PointMassGravity.class);
+            }
+        }
+        broadcastCellLaws();
+    }
+
+    /**
+     * Send every loaded slot world's captured law to every online player, always as the whole
+     * snapshot — even empty, which is how a client comes to clear an entry whose slot was unbound.
+     * Safe no-op with no server/players.
+     */
+    public static void broadcastCellLaws() {
+        try {
+            net.minecraft.server.MinecraftServer server =
+                    net.minecraftforge.fml.common.FMLCommonHandler.instance().getMinecraftServerInstance();
+            dev.stannismod.stellurgy.network.PacketCellGravitySync sync =
+                    dev.stannismod.stellurgy.network.PacketCellGravitySync.current(server);
+            if (server == null) {
+                return;
+            }
+            for (net.minecraft.entity.player.EntityPlayerMP p : server.getPlayerList().getPlayers()) {
+                dev.stannismod.stellurgy.libvulpes.network.PacketHandler.sendToPlayer(sync, p);
+            }
+        } catch (Throwable t) {
+            Stellurgy.logger.warn("[SPACE] cell-law client sync failed", t);
+        }
+    }
+
+    /**
      * Bind slot {@code dimId} to {@code cellKey} and (re)initialise its world, so the chunk loader
      * is built against the cell's folder. Returns the world (or {@code null} if init failed).
      */
     public static WorldServer load(int dimId, GalacticCoord cell) {
         setCell(dimId, cell);
-        return initSlotWorld(dimId);
+        WorldServer world = initSlotWorld(dimId);
+        captureCellLaw(world, cell);
+        return world;
     }
 
     /**
@@ -236,7 +324,10 @@ public final class SpaceSlotPool {
      */
     public static WorldServer loadScratch(int dimId, String storeName) {
         setScratchStore(dimId, storeName);
-        return initSlotWorld(dimId);
+        WorldServer world = initSlotWorld(dimId);
+        // A scratch store names no cell: no framing body, no law — weightless by absence.
+        captureCellLaw(world, null);
+        return world;
     }
 
     private static WorldServer initSlotWorld(int dimId) {
@@ -274,6 +365,9 @@ public final class SpaceSlotPool {
         net.minecraftforge.common.MinecraftForge.EVENT_BUS.post(
                 new net.minecraftforge.event.world.WorldEvent.Unload(world));
         DimensionManager.setWorld(dimId, null, world.getMinecraftServer());
+        // The world is gone from the server's list, so the snapshot below no longer names it: every
+        // client clears the law this slot carried, rather than holding it against an empty slot.
+        broadcastCellLaws();
     }
 
     /**
@@ -295,6 +389,8 @@ public final class SpaceSlotPool {
         if (server != null && cellKey != null) {
             deleteDir(cellDir(server, cellKey));
         }
+        // The evicted cell's law leaves with its world, and the clients hear that the same way.
+        broadcastCellLaws();
     }
 
     /**

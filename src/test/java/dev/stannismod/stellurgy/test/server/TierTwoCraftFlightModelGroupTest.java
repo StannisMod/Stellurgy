@@ -1,5 +1,6 @@
 package dev.stannismod.stellurgy.test.server;
 
+import dev.stannismod.stellurgy.environment.PointMassGravity;
 import dev.stannismod.stellurgy.integration.vs.PhysicsUnits;
 import dev.stannismod.stellurgy.test.*;
 import dev.stannismod.stellurgy.test.contract.LegacyWitness;
@@ -8,6 +9,7 @@ import dev.stannismod.stellurgy.test.contract.RedWitness;
 import dev.stannismod.stellurgy.test.contract.Regions;
 import dev.stannismod.stellurgy.test.contract.Wait;
 import dev.stannismod.stellurgy.tile.TileAdvancedFlightComputer;
+import dev.stannismod.stellurgy.util.AstronomicalBodyHelper;
 import org.junit.After;
 import org.junit.Before;
 import org.junit.Test;
@@ -898,17 +900,25 @@ public class TierTwoCraftFlightModelGroupTest extends AbstractSharedServerTest {
                 Events.number(bareDrive, "colliderTicks") > 0 && Events.number(bareDrive, "contacts") == 0);
         measured("no actuators", controlDrive, bareDrive);
         double seconds = Events.number(bareDrive, "engineSeconds");
-        double gravity = bareModel.number("gravity") * PhysicsUnits.ACCELERATION;
+        // The fall answers the law at the heights it falls through, not one flat figure: the engine
+        // takes the field at the craft's own height each step, so the fall's accel over the window
+        // is the law's mean over those heights, which the law's monotony bounds by its values at
+        // the window's own top and bottom. The readout's gravity is the computer block's sample at
+        // pad level, a height the falling hull's centre of mass is never at, and it only coincided
+        // with the fall's field while the field was flat.
+        double weakestField = fieldLawAt(Events.number(bareDrive, "y0")) * seconds;
+        double strongestField = fieldLawAt(Events.number(bareDrive, "y1")) * seconds;
+        double fallenBy = Events.number(bareDrive, "v0Y") - Events.number(bareDrive, "v1Y");
         assertTrue("under a command to go forward and hold its altitude, the motorless hull must not"
-                        + " move forward or sideways, and must fall exactly as gravity takes it ("
-                        + gravity + " blocks per engine second² for " + seconds + " s) — nothing"
-                        + " aboard can push it or hold it up: " + bareDrive,
+                        + " move forward or sideways, and must fall exactly as gravity takes it —"
+                        + " between the law's " + weakestField + " and " + strongestField + " blocks"
+                        + " per engine second over " + seconds + " s — nothing aboard can push it or"
+                        + " hold it up: " + bareDrive,
                 Math.abs(Events.number(bareDrive, "v1Z") - Events.number(bareDrive, "v0Z"))
                                 <= NO_MOTION_BAND
                         && Math.abs(Events.number(bareDrive, "v1X") - Events.number(bareDrive, "v0X"))
                                 <= NO_MOTION_BAND
-                        && Math.abs(Events.number(bareDrive, "v1Y") - Events.number(bareDrive, "v0Y")
-                                + gravity * seconds) <= gravity * seconds * ACCELERATION_BAND);
+                        && fallenBy >= weakestField && fallenBy <= strongestField);
     }
 
     // ---- 4. a wheel turns, never pushes -----------------------------------------------------------
@@ -961,15 +971,19 @@ public class TierTwoCraftFlightModelGroupTest extends AbstractSharedServerTest {
                         + " the wheel-only hull must reach that rate: " + turn,
                 TURN_RATE, Events.number(turn, "w1Y"), NO_MOTION_BAND);
         double seconds = Events.number(turn, "engineSeconds");
-        double gravity = model.number("gravity") * PhysicsUnits.ACCELERATION;
+        // As in the motorless fall: the field the fall answers is the law at the heights the window
+        // spans, bounded by the law's own values at the window's top and bottom, and the readout's
+        // figure is the computer block's sample.
+        double weakestField = fieldLawAt(Events.number(turn, "y0")) * seconds;
+        double strongestField = fieldLawAt(Events.number(turn, "y1")) * seconds;
+        double fallenBy = Events.number(turn, "v0Y") - Events.number(turn, "v1Y");
         assertTrue("turning, the wheel-only hull must not translate: its velocity may change only"
-                        + " by gravity's " + gravity + " blocks per engine second² over " + seconds
-                        + " s. Window: " + turn,
+                        + " by gravity — between the law's " + weakestField + " and " + strongestField
+                        + " blocks per engine second over " + seconds + " s. Window: " + turn,
                 Math.abs(Events.number(turn, "v1X") - Events.number(turn, "v0X")) <= NO_MOTION_BAND
                         && Math.abs(Events.number(turn, "v1Z") - Events.number(turn, "v0Z"))
                                 <= NO_MOTION_BAND
-                        && Math.abs(Events.number(turn, "v1Y") - Events.number(turn, "v0Y")
-                                + gravity * seconds) <= gravity * seconds * ACCELERATION_BAND);
+                        && fallenBy >= weakestField && fallenBy <= strongestField);
     }
 
     /**
@@ -978,6 +992,23 @@ public class TierTwoCraftFlightModelGroupTest extends AbstractSharedServerTest {
      * 2026-09-30: 139 rad/s² of burst about the vertical, for 0.89 s).
      */
     private static final double TURN_RATE = 2.0;
+
+    /**
+     * The overworld body's law at a height, in the engine's own blocks per wall second squared:
+     * the engine's one standard gravity under the point-mass law of the body this world is. The
+     * physics loop's port reads this same law at the craft's own height each step, so a falling
+     * craft's window answers the law at the heights the window itself spans — never the readout's
+     * gravity figure, which is the field at the computer block's own height and only coincided
+     * with a fall's field while the field was flat. The surface and the radius are the
+     * descriptor's own answers, read the way the slot capture reads them.
+     */
+    private double fieldLawAt(double heightBlocks) throws Exception {
+        double surface = read("stellurgytest planet info " + DIM).number("gravity");
+        double radiusM = read("stellurgytest planet orbit-line " + DIM).number("radius")
+                * AstronomicalBodyHelper.EARTH_RADIUS_METRES;
+        return PhysicsUnits.ENGINE_GRAVITY * PointMassGravity.perGAt(surface, radiusM,
+                radiusM + heightBlocks);
+    }
 
     // ---- 5. a craft that cannot hold its weight sinks ---------------------------------------------
 
@@ -1028,8 +1059,7 @@ public class TierTwoCraftFlightModelGroupTest extends AbstractSharedServerTest {
         requireArranged("in the raised field the weak craft's readout must say it cannot hover and the"
                 + " strong craft's that it can: " + weakModel + " | " + strongModel,
                 !weakModel.bool("canHoverLIVE") && strongModel.bool("canHoverLIVE"));
-        double predictedSi = live(weakModel, "HEAVE_POSITIVE").number("burstAccel")
-                - weakModel.number("gravity");
+        double burstSi = live(weakModel, "HEAVE_POSITIVE").number("burstAccel");
 
         String strongHover = drive(strong, "force-vel-by-id", 0, 0, 0, DRIVE_DOSE_TICKS,
                 "the strong craft told to hover");
@@ -1038,12 +1068,22 @@ public class TierTwoCraftFlightModelGroupTest extends AbstractSharedServerTest {
         requireArranged("the weak craft must have been at its authority while told to hover: "
                 + weakHover, Events.number(weakHover, "satEngineSeconds") > 0.0);
         double measuredSi = Events.number(weakHover, "satEngineAccelY") / PhysicsUnits.ACCELERATION;
-        measured("hover in a raised field", "predictedSi=" + predictedSi, "measuredSi=" + measuredSi,
-                strongHover, weakHover);
-        assertEquals("told to hover with less heave than weight, the weak craft must sink at what its"
-                        + " readout leaves it (" + predictedSi + " m/s²); it accelerated at "
-                        + measuredSi + " m/s². Window: " + weakHover,
-                1.0, measuredSi / predictedSi, ACCELERATION_BAND);
+        // The sink's field is the law at the heights the window spans, not the readout's figure:
+        // the readout samples the field at the computer block, and a sinking craft's centre of
+        // mass is never at that height. The law's monotony bounds the field the engine took by
+        // its values at the window's own top and bottom; the burst figure is authority per mass,
+        // height-independent.
+        double gentlestSi = burstSi
+                - fieldLawAt(Events.number(weakHover, "y0")) / PhysicsUnits.ACCELERATION;
+        double hardestSi = burstSi
+                - fieldLawAt(Events.number(weakHover, "y1")) / PhysicsUnits.ACCELERATION;
+        measured("hover in a raised field", "burstSi=" + burstSi, "measuredSi=" + measuredSi,
+                "gentlestSi=" + gentlestSi, "hardestSi=" + hardestSi, strongHover, weakHover);
+        assertTrue("told to hover with less heave than weight, the weak craft must sink at what its"
+                        + " readout leaves it — between " + gentlestSi + " and " + hardestSi
+                        + " m/s², the field the law gives the heights its window spans; it"
+                        + " accelerated at " + measuredSi + " m/s². Window: " + weakHover,
+                measuredSi >= hardestSi && measuredSi <= gentlestSi);
         // Not a dose-dependent reading: a craft whose heave exceeds its weight cancels the field
         // within one physics step (the deadbeat's demand is inside its authority, TWR > 1 read above),
         // and drive() refuses a window of fewer than two steps — so the last step's vertical speed is
@@ -3593,13 +3633,13 @@ public class TierTwoCraftFlightModelGroupTest extends AbstractSharedServerTest {
             replacedBy = "survey.metered() ? java.util.Collections.singletonMap(\"hydrazine\", 1.0D) : null",
             fails = "STAT-45 on a real ship", on = "2026-10-19")
     @RedWitness(verdict = "STAT-49 reaches the line", member = "TileAdvancedFlightComputer#rebuildFlightModel",
-            at = "localGravity(world), entryCeiling());", replacedBy = "localGravity(world) / 4, entryCeiling());",
+            at = "localGravity(world, getPos()), entryCeiling());", replacedBy = "localGravity(world, getPos()) / 4, entryCeiling());",
             fails = "STAT-49 reaches the line", on = "2026-10-19")
     @RedWitness(verdict = "STAT-49 told it runs dry", member = "FlightBill#climb",
             at = "craft.dry ? Outcome.RUNS_DRY : Outcome.STALLS", replacedBy = "Outcome.STALLS",
             fails = "STAT-49 told it runs dry", on = "2026-10-19")
     @RedWitness(verdict = "STAT-49 runs dry short of it", member = "TileAdvancedFlightComputer#rebuildFlightModel",
-            at = "localGravity(world), entryCeiling());", replacedBy = "localGravity(world) * 2, entryCeiling());",
+            at = "localGravity(world, getPos()), entryCeiling());", replacedBy = "localGravity(world, getPos()) * 2, entryCeiling());",
             fails = "STAT-49 runs dry short of it", on = "2026-10-19")
     @RedWitness(member = "TileAdvancedFlightComputer#isIdle",
             at = "return isZero(vCmd) && isZero(thrustCmd) && isZero(wCmd);",
@@ -4244,7 +4284,7 @@ public class TierTwoCraftFlightModelGroupTest extends AbstractSharedServerTest {
      * the feed-forward were left on Earth's field while the solver used the body's, a held craft over a
      * quarter-gravity body would CLIMB by the difference.</p>
      */
-    @RedWitness(member = "StellurgyWorldGravity#of", at = "return VSConfig.gravity().mul(multiplier, new Vector3d());",
+    @RedWitness(member = "StellurgyWorldGravity#of(World,Vec3d)", at = "return VSConfig.gravity().mul(perG, new Vector3d());",
             replacedBy = "return VSConfig.gravity();", fails = "a craft released over a body of gravity",
             on = "2026-10-19")
     @Test
@@ -4332,7 +4372,7 @@ public class TierTwoCraftFlightModelGroupTest extends AbstractSharedServerTest {
      * a test mixin at that branch): in a cell a HELD craft is as still as a released one and cancels any
      * field it is given, so without the link a broken release would leave this verdict unable to fail.</p>
      */
-    @RedWitness(verdict = "the stillness", member = "StellurgyWorldGravity#of", at = "return WEIGHTLESS;",
+    @RedWitness(verdict = "the stillness", member = "StellurgyWorldGravity#of(World,Vec3d)", at = "return WEIGHTLESS;",
             replacedBy = "return VSConfig.gravity();", fails = "a released craft in a space cell must keep its altitude",
             on = "2026-10-19")
     @RedWitness(verdict = "the release link", member = "TileAdvancedFlightComputer#setFlightAssistEnabled",

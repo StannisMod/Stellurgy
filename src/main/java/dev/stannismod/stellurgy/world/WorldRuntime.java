@@ -58,6 +58,25 @@ public final class WorldRuntime {
         return type.cast(runtime(world).parts.get(type));
     }
 
+    /**
+     * Attach {@code part} as {@code world}'s part of {@code type}, REPLACING whatever the type held.
+     * For a part whose meaning is re-derived against a new subject of the same world — a slot world
+     * rebound to another cell — the compute-if-absent form would keep the first answer alive under
+     * the second subject; this is the writer that does not.
+     */
+    public static <T> T install(World world, Class<T> type, T part) {
+        if (part == null) {
+            throw new NullPointerException("part");
+        }
+        runtime(world).parts.put(type, part);
+        return part;
+    }
+
+    /** Detach {@code world}'s part of {@code type}: the absence a rebind can leave behind. */
+    public static <T> T remove(World world, Class<T> type) {
+        return type.cast(runtime(world).parts.remove(type));
+    }
+
     private static WorldRuntime runtime(World world) {
         WorldRuntime runtime = capability == null ? null : world.getCapability(capability, null);
         if (runtime == null) {

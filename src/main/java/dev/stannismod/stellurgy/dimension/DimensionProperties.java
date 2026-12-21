@@ -16,6 +16,7 @@ import dev.stannismod.stellurgy.atmosphere.gas.Gas;
 import dev.stannismod.stellurgy.atmosphere.gas.GasRegistry;
 import dev.stannismod.stellurgy.dimension.BodyPassport.AtmosphereTypes;
 import dev.stannismod.stellurgy.dimension.BodyPassport.Temps;
+import dev.stannismod.stellurgy.environment.PointMassGravity;
 import dev.stannismod.stellurgy.inventory.TextureResources;
 import dev.stannismod.stellurgy.libvulpes.network.PacketHandler;
 import dev.stannismod.stellurgy.libvulpes.util.HashedBlockPosition;
@@ -434,6 +435,23 @@ public class DimensionProperties implements Cloneable, IDimensionProperties {
     /** This body's radius in Earth radii, or {@link BodyPassport#BULK_UNSET}. */
     public double getRadius() {
         return passport.getRadius();
+    }
+
+    /**
+     * This body's own gravity at {@code altitudeM} metres above its surface level — world Y 0, the
+     * level the orbit line is counted from — in standard gravities: the stated surface value at and
+     * below the surface, falling off as the inverse square of the distance from the centre above it
+     * (C24 BODY-19). A body that states no radius has no falloff to derive and its stated value
+     * stands flat: the radius is what makes the law, and a world without one states a device's own
+     * gravity, not a body's.
+     */
+    public double gravityMultiplierAtAltitude(double altitudeM) {
+        double radiusEarths = getRadius();
+        if (!(radiusEarths > 0d)) {
+            return getGravitationalMultiplier();
+        }
+        double radiusM = radiusEarths * AstronomicalBodyHelper.EARTH_RADIUS_METRES;
+        return PointMassGravity.perGAt(getGravitationalMultiplier(), radiusM, radiusM + altitudeM);
     }
 
     /** The fraction of incident light this world reflects, 0..1. */

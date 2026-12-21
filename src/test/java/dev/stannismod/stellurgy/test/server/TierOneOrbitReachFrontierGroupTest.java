@@ -129,7 +129,7 @@ public class TierOneOrbitReachFrontierGroupTest extends AbstractSharedServerTest
             replacedBy = "return true;",
             fails = "STAT-29 the gate refuses exactly below", on = "2026-12-20")
     @RedWitness(member = "TileRocketAssemblingMachine#forecastFullFromHere",
-            at = "return stats.withTanksFull().forecastAscent(this.getPos().getY(), line.getAsInt(), getGravityMultiplier());",
+            at = "return stats.withTanksFull().forecastAscent(this.getPos().getY(), line.getAsInt(), this::gravityAtY);",
             replacedBy = "return null;",
             fails = "the scan must carry its ascent forecast", on = "2026-12-20")
     public void theGateAndReachFrontierAcrossTheBuildableGrid() throws Exception {
@@ -249,7 +249,7 @@ public class TierOneOrbitReachFrontierGroupTest extends AbstractSharedServerTest
     @Test
     @Pins({"INV-RKT-28", "STAT-34"})
     @RedWitness(member = "EntityRocket#onUpdate",
-            at = "this.motionY += stats.getAcceleration(DimensionManager.getInstance().getDimensionProperties(this.world.provider.getDimension()).getGravitationalMultiplier()) * deltaTime;",
+            at = "this.motionY += stats.getAcceleration(flightGravity()) * deltaTime;",
             replacedBy = "this.motionY += 0;",
             fails = "INV-RKT-28 the smallest blessed craft reaches the line", on = "2026-12-20")
     public void theSmallestForecastReachingCraftClimbsToTheLineOnItsOwnFuel() throws Exception {
@@ -343,8 +343,8 @@ public class TierOneOrbitReachFrontierGroupTest extends AbstractSharedServerTest
             at = "getUsablePropellantMass(),", replacedBy = "getUsablePropellantMass() * 2,",
             fails = "STAT-34 the forecast the scan shows the builder", on = "2026-12-20")
     @RedWitness(member = "EntityRocket#onUpdate",
-            at = "this.motionY += stats.getAcceleration(DimensionManager.getInstance().getDimensionProperties(this.world.provider.getDimension()).getGravitationalMultiplier()) * deltaTime;",
-            replacedBy = "this.motionY += 3 * stats.getAcceleration(DimensionManager.getInstance().getDimensionProperties(this.world.provider.getDimension()).getGravitationalMultiplier()) * deltaTime;",
+            at = "this.motionY += stats.getAcceleration(flightGravity()) * deltaTime;",
+            replacedBy = "this.motionY += 3 * stats.getAcceleration(flightGravity()) * deltaTime;",
             fails = "the craft the forecast refused announces no arrival", on = "2026-12-20")
     public void aCraftTheForecastRefusesBurnsOutShortOfTheLineAndFallsBack() throws Exception {
         try (ConfigFlag fuelRequired = ConfigFlag.set(commands(), "rocketRequireFuel", true);

@@ -194,7 +194,10 @@ Renderer/camera consume `getFfQuat`/`getPrevFfQuat`, `getFreeFlightRoll`,
 ## Config surface
 
 Config: see `C4-config-surface` (`rocketRequireFuel` off ⇒ thrust is always available, `hasFreeFlightThrustFuel` returns true, `EntityRocket.java:980`).
-Gravity per tick scales with the dimension `getGravitationalMultiplier`. Physics constants
+Gravity per tick is the flight's own read at the craft's position (`EntityRocket#flightGravity` /
+`#flightGravityAt`, `EntityRocket.java:999-1030`: the provider's position-aware multiplier when the
+world is one of ours, else the descriptor's stated value with its altitude falloff — C24 BODY-19).
+Physics constants
 (`MAX_*_RATE`, `FA_SETPOINT_MAX_SPEED`, `SETPOINT_RAMP`, `LIFTOFF_*`, `BRAKE_RETENTION`,
 `HOVER_RETENTION`, `MAX_THRUST_ACCEL`) are code constants marked `tunable` — not
 config, not pinned.

@@ -133,6 +133,13 @@ public final class SpaceEventHandler {
         if (!sync.isEmpty()) {
             PacketHandler.sendToDispatcher(sync, event.getManager());
         }
+        // The cell-law sync rides the same moment: a client simulates the bodies of a slot world it
+        // can be spawned straight into, and its provider answers gravity from what this carries.
+        dev.stannismod.stellurgy.network.PacketCellGravitySync laws =
+                dev.stannismod.stellurgy.network.PacketCellGravitySync.current(joining.mcServer);
+        if (!laws.isEmpty()) {
+            PacketHandler.sendToDispatcher(laws, event.getManager());
+        }
     }
 
     // --- phase 1: placement ----------------------------------------------------------------------

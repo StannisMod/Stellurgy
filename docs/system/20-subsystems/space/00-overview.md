@@ -52,7 +52,7 @@ parking a ship (`integration/vs`, `VSIntegration.crossShip`); the flight compute
 | `GalacticCoord`, `AbsolutePos`, `BlockDelta`, `CellFrames`, `CellWorldMapper` | address = zone + sector + local + lattice width; position at a tick; displacement; frame-origin seam; pose↔coordinate map |
 | `ZoneScale`, `ReferenceFrames`, `CellSeam` | zone lattice sizing; Laplace sphere of influence; cube/sphere seam arithmetic |
 | `SpaceManager`, `SlotBinder` / `PoolSlotBinder` | cell→slot bindings, refcounts, LRU eviction, store GC; the world-lifecycle seam |
-| `SpaceSlotPool`, `SlotBindings`, `WorldProviderSpaceSlot` | the registered slot dimensions, what each is bound to, the on-disk folder a slot reads |
+| `SpaceSlotPool`, `SlotBindings`, `WorldProviderSpaceSlot`, `CellGravity` | the registered slot dimensions, what each is bound to, the on-disk folder a slot reads; the framing body's gravity law a binding captures and the in-world resolver for it |
 | `ShipLedger`, `ShipLedgerData`, `TransitRecord` | durable-ship-id → (coordinate, state); its `WorldSavedData`; one in-flight jump as NBT |
 | `ShipTransitManager`, `ShipTransit`, `OfflineProgress`, `VSShipCrosser` | hyperspace jump state machine, scalar flight progress, crew-online gate, production crosser |
 | `HyperspaceWorld`, `HyperspaceTiles`, `HyperspaceVoid` | the one shared parking world, its lane allocator, the lethal-void rule |
@@ -96,7 +96,8 @@ anchor (`SpaceSubsystem.java:357-377`) [V].
   `LeftPlanet` (`ShipEntryController.java:285-289`), `EnteredPlanet` (`DescentController.java:186-190`);
   `SpaceCellEvent.CollectPre` (veto, `SpaceManager.java:461-467`).
 - **Packets**: `PacketSlotDimSync`, `PacketSpaceClockSync`, `PacketSystemBodiesSync` (its `parentIndex` is produced and
-  never read, Open question 3).
+  never read, Open question 3), `PacketCellGravitySync` (every loaded slot world's captured gravity
+  law, always the whole snapshot, so a client clears what the server no longer holds).
 - **Forge handlers** registered at `Stellurgy.java:1660-1674` (`SpaceSubsystemEvents`, `SpaceEventHandler`,
   `HyperspaceVoid`). **Mixin**: `MixinEntityCellVoid` (MECH-SPC-03).
 - **Callers from outside**: `TileAdvancedFlightComputer` (carry, descent, entry, position report), `JumpTrigger`

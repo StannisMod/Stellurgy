@@ -556,7 +556,14 @@ public class WorldProviderPlanet extends WorldProvider implements IPlanetaryProv
 
     @Override
     public double getGravitationalMultiplier(@Nullable BlockPos pos) {
-        return getDimensionProperties(pos).getGravitationalMultiplier();
+        if (pos == null) {
+            // The position-less baseline read: the dimension's own statement, the surface value.
+            return getDimensionProperties(pos).getGravitationalMultiplier();
+        }
+        // The body's own law at this altitude (C24 BODY-19): world Y 0 is surface level — the level
+        // the orbit line is counted from, the terrain standing on it noise — so the distance from
+        // the centre is the radius plus Y, one block a metre.
+        return getDimensionProperties(pos).gravityMultiplierAtAltitude(pos.getY());
     }
 
     @Override

@@ -269,6 +269,20 @@ holds (a measurement is the vocabulary of `DataType`).
   (the floor the structure leg reads against) and every signal-to-noise statement of
   `DifferentialResponseLawTest`. `GradiometerNoise.java:19-44`. FOR: C33's DIFF-4 — the window the
   anchors' signal-to-noise ratios are stated over.
+- **MECH-ENV-20 [T][SYS] One law of a body's own gravity.** `PointMassGravity` answers
+  {@code |g|(r) = surface × min(1, (R/r)²)}: the surface value in standard gravities held flat at
+  and below the surface, the inverse square of the radius over distance above it — GM/r² with the
+  cutoff at the surface. One formula in one place (`PointMassGravity#perGAt`), asked two ways: as a
+  stored law (a space cell's captured copy) or as the two numbers a dimension states
+  (`DimensionProperties#gravityMultiplierAtAltitude`). A body that is not a sphere defines no law —
+  the constructor refuses it, and the cell it frames is weightless by absence; a dimension that
+  states a gravity without a radius keeps that value flat (a device's own gravity, not a body's).
+  The family (MECH-ENV-08) sums the same GM/r² over a body and its companions for the instrument
+  chain; this law is the single body's own pull every mover reads. Pinned by
+  `PointMassGravityTest#theSurfaceValueIsHeldFlatAtAndBelowTheSurface`,
+  `PointMassGravityTest#gravityAboveTheSurfaceFallsAsTheInverseSquareOfDistance`,
+  `PointMassGravityTest#atEarthsOwnLineACraftStillWeighsMostOfItsSurfaceWeight`,
+  `PointMassGravityTest#aBodyThatIsNotASphereDefinesNoLaw`. FOR: C24's BODY-19.
 
 ## State & persistence
 
@@ -382,6 +396,7 @@ None. The calibration constants map the model onto measured units and are not kn
 INV-ENV-01..08, MECH-ENV-06..12 → `PlanetEnvironmentLawsTest`.
 MECH-ENV-13..14, INV-ENV-09 → the predicate pins of `PlanetEnvironmentLawsTest`.
 MECH-ENV-15..19, INV-ENV-10..11, C33's DIFF-1..10 → `DifferentialResponseLawTest`.
+MECH-ENV-20 → `PointMassGravityTest`.
 
 ## Open questions
 

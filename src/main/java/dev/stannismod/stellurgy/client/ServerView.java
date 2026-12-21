@@ -45,6 +45,9 @@ public final class ServerView {
     private volatile Map<Integer, List<PacketSystemBodiesSync.RenderBody>> skyBodies = Collections.emptyMap();
     private volatile Map<Integer, List<PacketSystemBodiesSync.RenderNebula>> skyNebulae = Collections.emptyMap();
     private volatile Map<Integer, dev.stannismod.stellurgy.integration.dh.LodIdentity> lodIdentities = Collections.emptyMap();
+    /** The gravity law of every loaded slot world, as the server last broadcast it. Replaced whole,
+     *  never edited: a slot the snapshot no longer names has no law. */
+    private volatile Map<Integer, dev.stannismod.stellurgy.environment.PointMassGravity> cellLaws = Collections.emptyMap();
 
     public void adoptLodIdentities(Map<Integer, dev.stannismod.stellurgy.integration.dh.LodIdentity> identities) {
         lodIdentities = Collections.unmodifiableMap(new java.util.HashMap<>(identities));
@@ -186,5 +189,16 @@ public final class ServerView {
                           Map<Integer, List<PacketSystemBodiesSync.RenderNebula>> nebulae) {
         skyBodies = Collections.unmodifiableMap(bodies);
         skyNebulae = Collections.unmodifiableMap(nebulae);
+    }
+
+    /** Take the server's whole snapshot of the slot worlds' gravity laws, replacing whatever it held. */
+    public void adoptCellLaws(Map<Integer, dev.stannismod.stellurgy.environment.PointMassGravity> laws) {
+        cellLaws = Collections.unmodifiableMap(new java.util.HashMap<>(laws));
+    }
+
+    /** The gravity law of slot dimension {@code dimensionId}, or {@code null} when the server named
+     *  none — the slot is unbound, scratch, or frames a body that is not a sphere. */
+    public dev.stannismod.stellurgy.environment.PointMassGravity cellLaw(int dimensionId) {
+        return cellLaws.get(dimensionId);
     }
 }

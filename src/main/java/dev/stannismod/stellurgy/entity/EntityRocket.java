@@ -990,6 +990,31 @@ public class EntityRocket extends EntityRocketBase implements INetworkEntity, IM
     }
 
     /**
+     * The gravity this flight reads, where the craft stands (C24 BODY-19): the provider's own
+     * position-aware answer when the world is one of ours — a planet's law at this altitude, a
+     * cell's captured law at this distance from its body — and the dimension's stated law at this
+     * height otherwise. Earth is the vanilla overworld, no provider of ours, so the fallback is
+     * the branch this tier's own launches exercise.
+     */
+    private float flightGravity() {
+        return (float) flightGravityAt(this.getPosition().getY());
+    }
+
+    /**
+     * The same law at an arbitrary world height — the per-height read the ascent forecast climbs
+     * through, taken along the column the craft stands in.
+     */
+    private double flightGravityAt(double worldY) {
+        if (this.world.provider instanceof dev.stannismod.stellurgy.api.IPlanetaryProvider) {
+            return ((dev.stannismod.stellurgy.api.IPlanetaryProvider) this.world.provider)
+                    .getGravitationalMultiplier(new BlockPos(this.posX, worldY, this.posZ));
+        }
+        return DimensionManager.getInstance()
+                .getDimensionProperties(this.world.provider.getDimension())
+                .gravityMultiplierAtAltitude(worldY);
+    }
+
+    /**
      * Shared gate for EVERY entry into {@link #startFreeFlight()}: the craft must
      * have fuel AND positive climb authority (TWR &gt; 1) to leave the pad. Without
      * this a fuel-less / underpowered FF rocket launched via {@link #prepareLaunch()}
@@ -1003,10 +1028,7 @@ public class EntityRocket extends EntityRocketBase implements INetworkEntity, IM
         if (!hasFreeFlightThrustFuel()) {
             return false;
         }
-        float gravMult = DimensionManager.getInstance()
-                .getDimensionProperties(this.world.provider.getDimension())
-                .getGravitationalMultiplier();
-        return stats.getAcceleration(gravMult) > 0;
+        return stats.getAcceleration(flightGravity()) > 0;
     }
 
     /** Harness-only ([FF-TRACE]) lifecycle log for the live FF path. Gated on the
@@ -1033,9 +1055,7 @@ public class EntityRocket extends EntityRocketBase implements INetworkEntity, IM
         boolean requireFuel = StellurgyConfiguration.getCurrentConfig().rocketRequireFuel;
         boolean canThrust = hasFreeFlightThrustFuel();
 
-        float gravMult = DimensionManager.getInstance()
-                .getDimensionProperties(this.world.provider.getDimension())
-                .getGravitationalMultiplier();
+        float gravMult = flightGravity();
         // Per-tick gravity decrement: vanilla's own, so a rocket in free flight falls at the rate a
         // player and a tier-2 ship do. It used to be 0.04 — half of vanilla — on no stated grounds
         // beyond "the existing space-flight convention".
@@ -1370,17 +1390,16 @@ public class EntityRocket extends EntityRocketBase implements INetworkEntity, IM
 
     /**
      * The climb from where the rocket stands to this flight's orbit height, run through the flight's
-     * own per-tick law with the propellant aboard (C10 STAT-34); {@code null} when there is nothing to
-     * forecast — fuel is not required, or the rocket is already in orbit.
+     * own per-tick law with the propellant aboard, the gravity read at every height the climb passes
+     * (C10 STAT-34); {@code null} when there is nothing to forecast — fuel is not required, or the
+     * rocket is already in orbit.
      */
     @Nullable
     dev.stannismod.stellurgy.api.propulsion.ClassicAscent.Forecast forecastMissionAscent() {
         if (!StellurgyConfiguration.getCurrentConfig().rocketRequireFuel || isInOrbit()) {
             return null;
         }
-        float gravity = DimensionManager.getInstance()
-                .getDimensionProperties(this.world.provider.getDimension()).getGravitationalMultiplier();
-        return stats.forecastAscent(this.posY, flightOrbitHeight(), gravity);
+        return stats.forecastAscent(this.posY, flightOrbitHeight(), this::flightGravityAt);
     }
 
     /**
@@ -2217,14 +2236,12 @@ public class EntityRocket extends EntityRocketBase implements INetworkEntity, IM
                         // an honest 9.81 scaled by a tenth of a tick for no reason anyone recorded;
                         // it now uses the one constant every falling body in the mod shares.
                         this.motionY = this.motionY - StatsRocket.GRAVITY_BLOCKS_PER_TICK_SQUARED
-                                * DimensionManager.getInstance()
-                                        .getDimensionProperties(this.world.provider.getDimension())
-                                        .getGravitationalMultiplier();
+                                * flightGravity();
                         motionY = Math.max(-2, motionY);
                         this.velocityChanged = true;
                     } else {
                         //this.motionY = Math.min(this.motionY + 0.001, 1);
-                        this.motionY += stats.getAcceleration(DimensionManager.getInstance().getDimensionProperties(this.world.provider.getDimension()).getGravitationalMultiplier()) * deltaTime;
+                        this.motionY += stats.getAcceleration(flightGravity()) * deltaTime;
                         this.velocityChanged = true;
                     }
                 }
@@ -2993,9 +3010,7 @@ public class EntityRocket extends EntityRocketBase implements INetworkEntity, IM
         }
 
 
-        if (!this.stats.canLaunch(DimensionManager.getInstance()
-                .getDimensionProperties(this.world.provider.getDimension())
-                .getGravitationalMultiplier())) {
+        if (!this.stats.canLaunch(flightGravity())) {
             setError("error.rocket.tooHeavy");
             return; // hard stop; no silent fall-through
         }

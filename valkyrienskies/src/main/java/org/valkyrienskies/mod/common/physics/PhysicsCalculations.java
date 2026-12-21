@@ -253,8 +253,10 @@ public class PhysicsCalculations {
             // alike; the only reason that was not visible is that the flight controller's
             // feed-forward cancelled exactly what this line added. The controller asks the same
             // function, because the two must agree or a hovering craft climbs or sinks by their
-            // difference.
-            Vector3dc gravity = dev.stannismod.stellurgy.integration.vs.StellurgyWorldGravity.of(getParent().getWorld());
+            // difference — and both ask at the ship's own position, because in a space cell the
+            // field is radial about the world's origin.
+            Vector3dc gravity = dev.stannismod.stellurgy.integration.vs.StellurgyWorldGravity.of(getParent().getWorld(),
+                    getParent().getShipTransformationManager().getCurrentPhysicsTransform().getShipPositionVec3d());
             addForceAtPoint(new Vector3d(), gravity.mul(physTickMass * getPhysicsTimeDeltaPerPhysTick(), new Vector3d()));
         }
     }
