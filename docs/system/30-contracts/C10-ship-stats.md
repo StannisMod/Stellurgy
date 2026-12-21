@@ -210,6 +210,9 @@ exchanging momentum, not producing it, and saturates in `t = I·ω_max / τ`. A 
 moves forward while its wheel winds up has forward authority *for N seconds*, and the readout must
 say so. Player form: "my ship cannot brake" becomes visible before flight instead of discovered in it.
 
+**Witnessed**: a burst lasts the seconds the readout promises for it, then the sustained figure holds —
+`ShipMotionLawsTest#aBurstLastsItsReadoutSecondsThenTheSustainedFigureHoldsAndAnIdleWheelBuysItBack`.
+
 ### STAT-16 `[T]` — Clean authority is a CONSTRAINED ALLOCATION, deterministic, with named tolerances
 
 For arbitrary geometry, maximising force on an axis subject to zero residual force on the others and
@@ -225,6 +228,10 @@ LINEAR — three variables per actuator instead of one. A single off-centre engi
 cleanly along its own radial line, so "turning and braking must be BUILT" survives. Player form: bad
 geometry produces low clean authority instead of silent parasitic spin.
 
+**Witnessed**: the determinism rider —
+`ShipMotionLawsTest#theAnswerDoesNotDependOnListingOrder` (INV-SFM-05 holds the same law for the flight
+model). The constraint and tolerance riders are INV-SFM-01's sweep.
+
 ### STAT-17 `[T]` — Torque authority and angular PERFORMANCE are different quantities
 
 `α = I⁻¹τ`, so equal torque on two hulls is not equal responsiveness, and if the inertia tensor is
@@ -234,6 +241,9 @@ the requested axis — `τ_target = I·α_target` at rest — and the readout se
 can produce" from "what motion that produces on this hull". The shipped controller is inertia-aware in
 exactly this shape (`tile/TileAdvancedFlightComputer.java`). The gyroscopic term `ω × Iω` is
 left to the controller's feedback loop. Player form: a heavy ship feels heavy.
+
+**Witnessed**: `ShipMotionLawsTest#rotationIsAnAccelerationOnThisHull` — the same devices turn a hull
+with twice the inertia half as fast, behind the same torque.
 
 ### STAT-18 `[T]` — Multi-axis commands compose, then saturate globally
 
@@ -249,7 +259,11 @@ percentages. A scheme that ever adds an integral term must add anti-windup — s
 the law is purely proportional. Player form: a combined command degrades in proportion instead
 of one axis eating the others.
 
-### STAT-19 `[V]` — Canonical recipes are cached derived state under a revision graph
+**Witnessed**: `ShipMotionLawsTest#aCombinedCommandIsScaledNotClipped` (INV-SFM-06 holds the same
+λ-law). The `budget_q` rider's power half is not built — STAT-22 holds that debt; the pin holds the
+λ-law over the built terms.
+
+### STAT-19 `[V]``[T]` — Canonical recipes are cached derived state under a revision graph
 
 For each signed direction the system caches not only the scalar authority but the **recipe** that
 achieves it — the per-actuator throttles and the achieved wrench. This keeps the runtime cheap (no
@@ -262,6 +276,14 @@ dirty; authority changed → performance and readout dirty. The built model coll
 on any input change" under one revision counter; consumers — GUI, HUD, controller caches — test
 staleness against it cheaply. A stale recipe is a wrong ship, so the CoM→recipe edge is load-bearing,
 not an optimisation. Player form: cargo loaded asymmetrically changes handling, not just acceleration.
+
+**Witnessed**: the graph's built edges — a load moves the centre of mass and the recipes follow it
+(`ShipMotionLawsTest#loadingOneSideMovesTheBalance`); operational state changed and the live command
+falls back to the clean recipe for the new state (`ShipMotionLawsTest#aSpentWheelFallsBackToTheCleanRecipe`);
+and a settled craft is re-measured on its own cadence with nothing happening to it, so content and crew
+reach the model with no block changing
+(`TierTwoCraftFlightModelGroupTest#aSettledShipIsMeasuredAgainWithNothingHappeningToIt`). The revision
+counter itself crosses the wire under INV-SFM-07 (`ShipReadout#write`).
 
 ### STAT-20 `[V]``[T]` — The mass seam: delta by default, authoritative recompute as the check, drift REPORTED
 
@@ -288,14 +310,16 @@ reaches this branch only by having its computer broken off, and then only on a L
 decides is invisible to a player: such a hull cannot be flown, its fall is mass-invariant, and ships do
 not collide.
 
-**Witnessed** `[T]` (`TierTwoCraftFlightModelGroupTest`): the CONTENT half for fluids — water
+**Witnessed** `[T]`: the CONTENT half for fluids — water
 poured into a tank aboard makes the flight model heavier with no block changing
-(`#aFilledTankOutweighsAnEmptyOne`; items are `#theSameShipCarryingCargoAcceleratesLessByItsMassRatio`);
+(`TierTwoCraftFlightModelGroupTest#aFilledTankOutweighsAnEmptyOne`; items are
+`TierTwoCraftFlightModelGroupTest#theSameShipCarryingCargoAcceleratesLessByItsMassRatio`);
 and the CREW half with its frame — a body seated on the pilot seat grows the physics record by exactly
 the readout's crew mass, and the record's centre of mass moves as if that mass sat inside the seat's own
 SUBSPACE block (solved from the record before and after; measured 0.30 above the block's floor, 1.5e-6
 off its middle). Placing the occupant at its world position instead moves the solved point to the world
-coordinates, which is what the test refuses (`#aSeatedOccupantIsWeighedWhereItSits`).
+coordinates, which is what the test refuses
+(`TierTwoCraftFlightModelGroupTest#aSeatedOccupantIsWeighedWhereItSits`).
 
 **Precondition on every trigger**: the ship must be NAMED. Before VS names a ship its blocks are
 already loaded and ticking while every coordinate they hold is a shipyard address (VS allocates ship
@@ -372,7 +396,7 @@ Consistent with STAT-16 (`u ≤ 1` against `F_max`; an overdrive is an explicit 
 under STAT-7a). Edge: a regime switch is a construction-revision event (STAT-19), at most one rebuild per
 `REBUILD_MIN_TICKS`.
 
-### STAT-24 `[A]` — Reaction mass is its OWN term of the mass frame, and it is never scaled
+### STAT-24 — Reaction mass is its OWN term of the mass frame, and it is never scaled
 
 The frame gains a `reaction` term beside `structural`, `content` and `crew`. It is never
 multiplied by `contentMassScale`: a drive ejects `ṁ` real kilograms, so the frame loses
@@ -386,6 +410,9 @@ drift.
 (`ship/mass/ShipMassFrame.java`; STAT-40, STAT-41). Consistent with STAT-6/20 (one mass model; the resample is
 the authority). Edge: a holder the frame cannot count (NBT contents) is not in the pool at all (STAT-22),
 so the term never sees mass it did not count.
+
+UNPINNED: pinned by STAT-41 — the same method pins both anchors, the reaction term at its real mass at
+any `contentMassScale`; the with-the-drain half is STAT-40's pinned drain.
 
 ### STAT-25 `[T][BEH]` — The readout computes and SHOWS the bill; it never refuses
 

@@ -143,7 +143,11 @@ public class ShipMotionLawsTest {
      * A hull's handling follows its cargo. Two engines abreast balance about a centred mass; load the
      * right side and the centre of mass moves toward it, the left engine's lever arm grows, and clean
      * forward thrust falls to the pair's new balance: {@code u_L · 1.5 = u_R · 0.5}, so 4/3 T.
+     *
+     * <p>Pins STAT-19 (recipes are derived state under a revision graph: a load moves the centre of
+     * mass and the recipes follow it).</p>
      */
+    @Pins("STAT-19")
     @RedWitness(verdict = "centred", member = "ShipCapability#solveOne(List,ShipMassFrame,ControlFrame,ControlDirection,boolean,boolean)", at = "java.util.Arrays.fill(upper, 1.0D);",
             replacedBy = "java.util.Arrays.fill(upper, 0.5D);", fails = "centred, both engines push fully", on = "2026-10-17")
     @RedWitness(verdict = "loaded right", member = "Actuator#wrenchOf", at = "Vector3d arm = new Vector3d(position).sub(centre);",
@@ -239,7 +243,10 @@ public class ShipMotionLawsTest {
     /**
      * Rotation is an acceleration on THIS hull: the same devices turn a hull with twice the inertia
      * half as fast, while the torque behind it is the same.
+     *
+     * <p>Pins STAT-17 (torque authority and angular performance are different quantities).</p>
      */
+    @Pins("STAT-17")
     @RedWitness(verdict = "half as fast", member = "ShipCapability#solveOne(List,ShipMassFrame,ControlFrame,ControlDirection,boolean,boolean)",
             at = "Vector3d t = mass.getInertia().transform(new Vector3d(axis));", replacedBy = "Vector3d t = new Vector3d(axis);",
             fails = "twice the inertia turns half as fast", on = "2026-10-17")
@@ -274,9 +281,11 @@ public class ShipMotionLawsTest {
      * share nothing but yaw shares everything. Asked for 80% forward, 80% right, 80% yaw, the recipes
      * sum past one and the whole command is scaled.</p>
      *
-     * Pins INV-SFM-06 (a combined command never drives a device past full and keeps the requested proportions).
+     * <p>Pins INV-SFM-06 (a combined command never drives a device past full and keeps the requested
+     * proportions) and STAT-18 (multi-axis commands compose, then saturate globally — the λ-law
+     * itself).</p>
      */
-    @Pins("INV-SFM-06")
+    @Pins({"INV-SFM-06", "STAT-18"})
     @LegacyWitness(prose = "one break per verdict, 2026-09-30 — \"no device past full\" is held by TWO"
             + " mechanisms — {@code CleanAxisScheme#allocate} at {@code if (lambda < 1.0D)}'s global factor and {@code MomentumStore#liveRange} at {@code range[i][1] = 1.0D;}'s live"
             + " range — and only both broken fail it, with 1.6; {@code CleanAxisScheme#allocate} at {@code if (lambda < 1.0D)} with the saturation"
@@ -362,9 +371,10 @@ public class ShipMotionLawsTest {
      * the list gives the identical recipes, to the last bit. Otherwise a relog, or the other side of
      * the connection, would fly a different ship.
      *
-     * Pins INV-SFM-05 (recipes are bit-identical under any listing order).
+     * <p>Pins INV-SFM-05 (recipes are bit-identical under any listing order) and STAT-16 (clean
+     * authority is a deterministic allocation: identical hull state gives identical recipes).</p>
      */
-    @Pins("INV-SFM-05")
+    @Pins({"INV-SFM-05", "STAT-16"})
     @RedWitness(member = "ShipCapability#solve", at = "sorted.sort((a, b) -> a.id().compareTo(b.id()));", replacedBy = "",
             fails = "after shuffle 0", on = "2026-10-17")
     @Test
@@ -523,7 +533,11 @@ public class ShipMotionLawsTest {
      *
      * <p>Found 2026-09-30 by the e2e pass: a laden craft commanded forward past its sustained figure
      * tumbled (ω to 1.7 rad/s) once its wheel had been spent.</p>
+     *
+     * <p>Pins STAT-19 (recipes are derived state under a revision graph: operational state changed —
+     * the wheel spent — and the live command falls back to the clean recipe for the new state).</p>
      */
+    @Pins("STAT-19")
     @RedWitness(verdict = "clean", member = "CleanAxisScheme#allocate",
             at = "recipe = burstIfItCanDeliver(capability, direction, recipe, amount, u, live);",
             replacedBy = "recipe = capability.recipe(direction, Endurance.BURST);",
@@ -923,7 +937,15 @@ public class ShipMotionLawsTest {
      * <p>Contract: this fails if the scheme stops delivering the burst for the seconds the readout
      * promises, delivers less than the sustained figure once it is spent, fails to give an idle wheel
      * back, or does not offer the burst again once it has.</p>
+     *
+     * <p>Pins STAT-15 (authority is twelve signed directions, each SUSTAINED or BURST: a burst lasts
+     * the seconds the readout promises, then the sustained figure holds).</p>
      */
+    @Pins("STAT-15")
+    @RedWitness(verdict = "the readout's seconds", member = "ShipCapability#solveOne(List,ShipMassFrame,ControlFrame,ControlDirection,boolean,boolean)",
+            at = "seconds = Math.min(seconds, act.momentumCapacity() / rate);",
+            replacedBy = "seconds = Math.min(seconds, 2.0D * act.momentumCapacity() / rate);",
+            fails = "the burst lasts the seconds the capability reports for it", on = "2026-12-21")
     @RedWitness(member = "CleanAxisScheme#burstIfItCanDeliver", at = "if (next > live[i][1] || next < live[i][0])",
             replacedBy = "if (t > 0.0D ? !(live[i][1] > 0.0D) : !(live[i][0] < 0.0D))",
             fails = "YAW was not asked for and moved anyway", on = "2026-10-17")

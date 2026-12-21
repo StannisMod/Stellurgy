@@ -718,7 +718,11 @@ public class TierTwoCraftFlightModelGroupTest extends AbstractSharedServerTest {
      *
      * <p>Contract: this fails if production breaks the contract that cargo lowers a craft's
      * acceleration and never its force.</p>
+     *
+     * <p>Pins STAT-20 (the mass seam's content half for items: cargo stowed aboard with no block
+     * changing is weighed into the flight model).</p>
      */
+    @Pins("STAT-20")
     @RedWitness(verdict = "weighs the cargo", member = "ShipHullMass#addHeld",
             at = "double cargo = table.cargoWeight(tile, ShipPropellant::isPropellant);",
             replacedBy = "double cargo = 0.0D;",
@@ -2849,7 +2853,12 @@ public class TierTwoCraftFlightModelGroupTest extends AbstractSharedServerTest {
      * to the ship. The record names its path, so the assembly's measurement can never be mistaken for
      * the round's. The consequence — that cargo makes its ship heavier — is
      * {@link #theSameShipCarryingCargoAcceleratesLessByItsMassRatio}'s.</p>
+     *
+     * <p>Pins STAT-19 (recipes are derived state under a revision graph: a load change reaches the
+     * model with no block changing, so a settled craft is re-measured on its own cadence and the
+     * recipes are rebuilt about the new mass).</p>
      */
+    @Pins("STAT-19")
     @RedWitness(member = "TileAdvancedFlightComputer#tickMassRound",
             at = "dev.stannismod.stellurgy.integration.vs.ShipMassTrigger.backgroundRound(world, uuid);",
             replacedBy = "",
@@ -2900,7 +2909,11 @@ public class TierTwoCraftFlightModelGroupTest extends AbstractSharedServerTest {
      *
      * <p>Contract: this fails if production breaks the contract that the fluid a craft carries is part
      * of its mass.</p>
+     *
+     * <p>Pins STAT-20 (the mass seam's content half for fluids: water poured into a tank aboard, with
+     * no block changing, is weighed into the flight model).</p>
      */
+    @Pins("STAT-20")
     @RedWitness(member = "WeightEngine#heldWeight(TileEntity,Predicate)",
             at = "weight += fluidMass(info.getContents().getFluid(), info.getContents().amount);",
             replacedBy = "",
@@ -3471,8 +3484,11 @@ public class TierTwoCraftFlightModelGroupTest extends AbstractSharedServerTest {
      * reaction mass and its whole mass do not move. That the scale took is read back from the running
      * config, the value the frame reads. (One craft: two of this fixture laid in one scenario stand in
      * each other's plots — measured 2026-10-17, 57 and 8 blocks.)
+     *
+     * <p>Pins STAT-41 and STAT-24 (reaction mass is its own term of the frame and is never scaled —
+     * the same falsifiable, the reaction term at its real mass at any {@code contentMassScale}).</p>
      */
-    @Pins("STAT-41")
+    @Pins({"STAT-41", "STAT-24"})
     @Regions(of = "STAT-41", value = {"scale one", "scale zero"})
     @RedWitness(verdict = "STAT-41 scale zero", member = "WeightEngine#reactionWeight",
             at = "weight += fluidMass(info.getContents().getFluid(), info.getContents().amount);",
@@ -3820,9 +3836,13 @@ public class TierTwoCraftFlightModelGroupTest extends AbstractSharedServerTest {
      * <p>Contract: this fails if production breaks the contract that a seated occupant's mass is part
      * of the craft and sits where the occupant sits aboard.</p>
      *
+     * <p>Pins STAT-20 (the mass seam's crew half: a body seated aboard, with no block changing, is
+     * weighed into the flight model where it sits).</p>
+     *
      * <p>Witnessed 2026-10-05, after a healthy run (80.0 kg added, solved at the seat block's middle,
      * 0.30 above its floor), one break per verdict:</p>
      */
+    @Pins("STAT-20")
     @RedWitness(verdict = "weighed", member = "ShipHullMass#isCarried",
             at = "if (body.isRiding())",
             replacedBy = "if (body.isRiding() && body == null)",
@@ -4243,7 +4263,13 @@ public class TierTwoCraftFlightModelGroupTest extends AbstractSharedServerTest {
      * Earth craft, once released, really falls. The hold is an ABSOLUTE drift, in both directions: if
      * the feed-forward were left on Earth's field while the solver used the body's, a held craft over a
      * quarter-gravity body would CLIMB by the difference.</p>
+     *
+     * <p>Pins STAT-14 (gravity is a per-world field supplied through one port: the craft over the
+     * quarter-gravity body falls at that body's ratio — the magnitude half;
+     * {@link #flightAssistDecidesWhetherAnUnpilotedCraftHoldsOrFalls} holds the falls-at-all control
+     * on Earth).</p>
      */
+    @Pins("STAT-14")
     @RedWitness(member = "StellurgyWorldGravity#of", at = "return VSConfig.gravity().mul(multiplier, new Vector3d());",
             replacedBy = "return VSConfig.gravity();", fails = "a craft released over a body of gravity",
             on = "2026-10-19")
