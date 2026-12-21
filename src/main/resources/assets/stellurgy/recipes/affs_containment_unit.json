@@ -27,6 +27,7 @@
     "result":
     {
         "item": "affs:containment_unit",
-        "count": 1
+        "count": 1,
+        "data": 0
     }
 }

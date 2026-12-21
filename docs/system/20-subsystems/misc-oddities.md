@@ -66,10 +66,10 @@ the packets it registers (`network-wire`); `DimensionManager`/`SpaceObjectManage
   `:671+`); packets are registered by the vendored `libvulpes/network/PacketHandler`
   (`addDiscriminator`, `PacketHandler.java:59`), not here. Blocks and items are instantiated then
   `setRegistryName`d and handed to `LibVulpesBlocks` — the plasma torch and chamber ride the same
-  phases (`:1082-1083`, `:1359-1360`), the torch's item carrying its wear ceiling through
-  `setMaxDamage` (`:989`). The physical crew entity uses the existing `EntityNetworkIds` sequence
+  phases (`:1088-1089`, `:1365-1366`), the torch's item carrying its wear ceiling through
+  `setMaxDamage` (`:995`). The physical crew entity uses the existing `EntityNetworkIds` sequence
   (`:650`), and the AI controller
-  block/tile uses the same main-mod registration phases (`Stellurgy.java:1133`, `:1384`, TE
+  block/tile uses the same main-mod registration phases (`Stellurgy.java:1139`, `:1390`, TE
   `:680`) `[V]`. Their canonical registry names are specified by C3; their physical operation is in
   [Ship drivers](ship-drivers.md).
 - **MECH-MISC-02 One-shot XML reset.** `preInit` reads `resetPlanetsFromXML`; if
@@ -83,7 +83,7 @@ the packets it registers (`network-wire`); `DimensionManager`/`SpaceObjectManage
   (`endServerLifetime`, dimension-planets MECH-DIM-23) and clears the remaining server statics.
 - **MECH-MISC-04 Config-gated registration.** `enableTerraforming`/
   `enableLaserDrill`/`enableOrbitalRegistry` gate whether the corresponding block and its item are
-  constructed and registered at all `Stellurgy.java:1052-1054,1056-1059,1333-1334,1336-1337,1401-1402`.
+  constructed and registered at all `Stellurgy.java:1058-1060,1062-1065,1339-1340,1342-1343,1407-1408`.
   No tile registration reads a flag — every machine's tile registers unconditionally, and the gravity
   machine's block, item and tile register whatever the config says `:684,743,769,781,1055,1335`.
 - **MECH-MISC-05 Sided proxy dispatch.** `@SidedProxy proxy` picks `ClientProxy` on the
@@ -124,7 +124,7 @@ sit in the raw `stellurgy.cfg`, not in world NBT.
   `SpaceObjectManager` (`endServerLifetime`) `Stellurgy.java:1634`.
 - **INV-MISC-04 [T][BEH]** The terraformer / orbital-laser / orbital-registry block+item pairs
   exist in the registries only when their feature flag is enabled
-  `Stellurgy.java:1052-1054,1056-1059,1333-1334,1336-1337,1401-1402`. Pinned by
+  `Stellurgy.java:1058-1060,1062-1065,1339-1340,1342-1343,1407-1408`. Pinned by
   `FeatureFlaggedMachinesRegistrationTest#aFlaggedMachineExistsOnlyWhenItsFlagIsOn`. The gravity
   machine sits outside the invariant: no flag gates it (MECH-MISC-04), and no flagged machine's
   tile registration reads its flag.

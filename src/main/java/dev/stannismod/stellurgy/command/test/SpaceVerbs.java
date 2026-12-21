@@ -3765,7 +3765,82 @@ final class SpaceVerbs {
                     + ",\"craftable\":" + craftable + "}");
             return;
         }
-        ProbeShared.send(sender, "{\"error\":\"unknown registry subcommand — try summary | sounds <namespace> | lookup <domain:path>\",\"sub\":\"" + args[0] + "\"}");
+        if (args.length == 3 && "recipes".equalsIgnoreCase(args[0])) {
+            // recipes <domain:path> <meta> - how many registered recipes output that metadata
+            // variant of one item, and the stack size the first of them outputs. `lookup`'s
+            // craftable is item-level, so a tier ladder several recipes deep and a lone tier-0
+            // sheet read the same there; this is the meta-aware read a tiered line needs, and
+            // the batch size is the read a bulk-priced sheet needs.
+            ResourceLocation key = new ResourceLocation(args[1]);
+            if (!ForgeRegistries.ITEMS.containsKey(key)) {
+                ProbeShared.send(sender, "{\"error\":\"no such item\",\"item\":\""
+                        + ProbeShared.escapeJson(key.toString()) + "\"}");
+                return;
+            }
+            int meta = ProbeShared.parseIntOr(args[2], Integer.MIN_VALUE);
+            if (meta < 0) {
+                ProbeShared.send(sender, "{\"error\":\"meta must be a non-negative integer\",\"meta\":\""
+                        + ProbeShared.escapeJson(args[2]) + "\"}");
+                return;
+            }
+            net.minecraft.item.Item item = ForgeRegistries.ITEMS.getValue(key);
+            int recipes = 0;
+            int outputCount = 0;
+            for (net.minecraft.item.crafting.IRecipe recipe : ForgeRegistries.RECIPES) {
+                net.minecraft.item.ItemStack out = recipe.getRecipeOutput();
+                if (!out.isEmpty() && out.getItem() == item && out.getMetadata() == meta) {
+                    if (recipes == 0) {
+                        outputCount = out.getCount();
+                    }
+                    recipes++;
+                }
+            }
+            ProbeShared.send(sender, "{\"ok\":true,\"name\":\"" + ProbeShared.escapeJson(key.toString())
+                    + "\",\"meta\":" + meta + ",\"recipes\":" + recipes
+                    + ",\"outputCount\":" + outputCount + "}");
+            return;
+        }
+        if (args.length >= 2 && "ore".equalsIgnoreCase(args[0])) {
+            // ore <name> - how many registered stacks the dictionary holds under that name;
+            // ore <name> <domain:path> <meta> - whether that exact stack is one of them. A
+            // recipe keyed on an ore name matches nothing while the name has no member, so
+            // "is this ingredient satisfiable" is a registry question, answered without
+            // simulating a craft.
+            String name = args[1];
+            if (args.length == 2) {
+                int members = net.minecraftforge.oredict.OreDictionary.getOres(name, false).size();
+                ProbeShared.send(sender, "{\"ok\":true,\"ore\":\"" + ProbeShared.escapeJson(name)
+                        + "\",\"members\":" + members + "}");
+                return;
+            }
+            if (args.length == 4) {
+                ResourceLocation key = new ResourceLocation(args[2]);
+                int meta = ProbeShared.parseIntOr(args[3], Integer.MIN_VALUE);
+                if (!ForgeRegistries.ITEMS.containsKey(key) || meta < 0) {
+                    ProbeShared.send(sender, "{\"error\":\"ore member needs a registered item and a non-negative meta\"}");
+                    return;
+                }
+                net.minecraft.item.Item item = ForgeRegistries.ITEMS.getValue(key);
+                boolean member = false;
+                for (net.minecraft.item.ItemStack stack : net.minecraftforge.oredict.OreDictionary.getOres(name, false)) {
+                    if (stack.getItem() == item
+                            && (stack.getMetadata() == net.minecraftforge.oredict.OreDictionary.WILDCARD_VALUE
+                            || stack.getMetadata() == meta)) {
+                        member = true;
+                        break;
+                    }
+                }
+                ProbeShared.send(sender, "{\"ok\":true,\"ore\":\"" + ProbeShared.escapeJson(name)
+                        + "\",\"item\":\"" + ProbeShared.escapeJson(key.toString())
+                        + "\",\"meta\":" + meta + ",\"member\":" + member + "}");
+                return;
+            }
+            ProbeShared.send(sender, "{\"error\":\"registry ore <name> [<domain:path> <meta>]\"}");
+            return;
+        }
+        ProbeShared.send(sender, "{\"error\":\"unknown registry subcommand - try summary | has block|item|tile <id>"
+                + " | sounds <namespace> | lookup <domain:path> | recipes <domain:path> <meta>"
+                + " | ore <name> [<domain:path> <meta>]\",\"sub\":\"" + args[0] + "\"}");
     }
 
 

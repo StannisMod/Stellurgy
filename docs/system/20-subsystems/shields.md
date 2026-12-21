@@ -242,6 +242,22 @@ shape) and the emitter tier law's step (MECH-SHD-05's ladder). One failed unit b
 wall: a wall is a chain. `affs/block/BlockContainmentUnit`, `affs/te/TileEntityContainmentUnit#update`
 [V] — the pure laws it runs are C32-2..C32-5 [T `ContainmentLawsTest`].
 
+- **MECH-SHD-26 — The line is survival-obtainable, and priced only where its ladder is real.**
+  Every player-facing piece has a crafting recipe that registers on a real boot: the emitter's tier
+  ladder is complete (tier 0 shaped from titanium-era stock, no dilithium; tiers 1-3 the family's
+  dilithium upgrade step), and the containment unit's likewise; the generator's and the cable's tier
+  variants carry none, because their tiles read no tier — a recipe selling those tiers would sell
+  nothing. The cable and the contour frame are batched, four per craft. The admin energy source has
+  no recipe, ever: it pushes unlimited FE to every neighbour, so a survival recipe for it would
+  collapse every mod's power economy, and its distribution stays the operator's. Every ingredient
+  resolves in-tree — ore names with registered members, and the basic circuit through the
+  `circuitBasic` entry the vendored line provides (`stellurgy:ic` data 0), the same name the turret,
+  weapon console, repair welder, beam emitter and fire-control sensor recipes key on. The sheets are
+  JSON under the mod's own scanned recipes folder (`assets/stellurgy/recipes/affs_*.json`, the
+  container's — a folder no container of this mod scans registers nothing), so a resource pack can
+  override them and JEI lists them with no code.
+  [T `AffsVendorSmokeTest#theShieldLineIsSurvivalObtainableThroughRegisteredRecipes`]
+
 ## State & persistence
 
 | key | owner | note |
@@ -400,10 +416,11 @@ the construction-derived design intent rather than a config gap.
   fractional ship coordinates, per-frame rebuild cost, and render-pose vs game-transform jitter are all
   unverified. Needs a playtest.
 - Solve cost on a large multi-emitter hull is unmeasured.
-- **No shield block is craftable, so none is repairable.** A repair is priced out of the block's own
-  crafting recipe (`structural-damage` MECH-DMG-16) and, of the `affs:` blocks, only the containment
-  unit has one — every network block (generator, cable, accumulator, console, emitter) still answers
-  `NO_RECIPE` at the welder, so a network shield damaged in a fight stays damaged, and the network
-  itself is unobtainable outside creative.
-  The shrink's own "repair restores it" law is pinned one tier down instead (INV-SHD-22).
+- **Recipe prices are landed but unreviewed.** Every network block now has a recipe
+  (MECH-SHD-26), so the welder prices its repair out of that recipe (`structural-damage`
+  MECH-DMG-16) — the earlier state, where every network block answered `NO_RECIPE` and a
+  shield damaged in a fight stayed damaged, is gone. Still owed: the balance pass over the
+  prices themselves, and the generator/cable tier-upgrade recipes, which follow the fix that
+  makes those tiers mean something (their tiles read no TIER today, so an upgrade recipe
+  would sell nothing).
 - Console **GUI** widgets for the group editor do not exist yet; the editing API and its data layer do.

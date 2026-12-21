@@ -1,0 +1,14 @@
+{
+    "type": "minecraft:crafting_shaped",
+    "pattern": [
+        "pp",
+        "pp"
+    ],
+    "key": {
+        "p": { "type": "forge:ore_dict", "ore": "plateTitaniumAluminide" }
+    },
+    "result": {
+        "item": "affs:contour_frame",
+        "count": 4
+    }
+}

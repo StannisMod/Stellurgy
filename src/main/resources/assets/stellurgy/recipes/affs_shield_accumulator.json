@@ -1,0 +1,17 @@
+{
+    "type": "minecraft:crafting_shaped",
+    "pattern": [
+        "prp",
+        "rsr",
+        "prp"
+    ],
+    "key": {
+        "p": { "type": "forge:ore_dict", "ore": "plateTitaniumAluminide" },
+        "r": { "type": "forge:ore_dict", "ore": "blockRedstone" },
+        "s": { "type": "forge:ore_dict", "ore": "stickTitaniumIridium" }
+    },
+    "result": {
+        "item": "affs:shield_accumulator",
+        "count": 1
+    }
+}

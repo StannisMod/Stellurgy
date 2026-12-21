@@ -1,0 +1,16 @@
+{
+    "type": "minecraft:crafting_shaped",
+    "pattern": [
+        "pcp",
+        "p p"
+    ],
+    "key": {
+        "p": { "type": "forge:ore_dict", "ore": "plateTitaniumAluminide" },
+        "c": { "type": "forge:ore_dict", "ore": "coilCopper" }
+    },
+    "result": {
+        "item": "affs:field_generator",
+        "count": 1,
+        "data": 0
+    }
+}

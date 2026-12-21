@@ -1,0 +1,14 @@
+{
+    "type": "minecraft:crafting_shapeless",
+    "ingredients": [
+        { "item": "affs:field_generator", "data": 0 },
+        { "type": "forge:ore_dict", "ore": "gemDilithium" },
+        { "type": "forge:ore_dict", "ore": "gemDilithium" },
+        { "type": "forge:ore_dict", "ore": "plateTitaniumAluminide" }
+    ],
+    "result": {
+        "item": "affs:field_generator",
+        "count": 1,
+        "data": 1
+    }
+}

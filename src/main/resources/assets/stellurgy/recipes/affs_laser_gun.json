@@ -1,0 +1,12 @@
+{
+    "type": "minecraft:crafting_shapeless",
+    "ingredients": [
+        { "item": "stellurgy:ic", "data": 0 },
+        { "type": "forge:ore_dict", "ore": "coilCopper" },
+        { "type": "forge:ore_dict", "ore": "plateTitaniumAluminide" }
+    ],
+    "result": {
+        "item": "affs:laser_gun",
+        "count": 1
+    }
+}
