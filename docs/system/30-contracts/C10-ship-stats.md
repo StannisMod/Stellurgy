@@ -516,7 +516,7 @@ bell and the retired knobs (2026-10-17).
   mass per millibucket equal the mass ejected to within one millibucket per tank. A tick that applies
   no force drains nothing. `rocketsRequireFuel` off drains nothing. REGIONS: `monopropellant`, `pair`,
   `less than a millibucket a tick`, `no force`. FOR: STAT-24; maintainer ruling 2026-10-17
-  ("По рекомендациям"). Pinned by `PropulsionLawsTest#theDrainTakesWhatTheBurnEjectedToWithinAMillibucket` (the law); the free flight's wiring of it — a full burn drains `F·τ/v_e` a flight tick with τ = 90.3 ms, a half-throttle burn half of that — by `FreeFlightCycleTest#aFreeFlightBurnDrainsThePropellantOfTheForceItApplied`; the classic ascent's wiring — the per-tick draw at the rated thrust, the same figure on either body — by `RocketAscentPricingGroupTest#theClassicAscentDrainsTheStatedFigurePerTickOnEitherBody`.
+  ("По рекомендациям"). Pinned by `PropulsionLawsTest#theDrainTakesWhatTheBurnEjectedToWithinAMillibucket` (the law); the free flight's wiring of it — a full burn drains `F·τ/v_e` a flight tick with τ = 90.3 ms, a half-throttle burn half of that — by `FreeFlightCycleTest#aFreeFlightBurnDrainsThePropellantOfTheForceItApplied`; the classic ascent's wiring — the per-tick draw at the rated thrust, **196.66 mB/tick within ±0.5** (the rebalance's ratified stated figure, the same on either body) — by `RocketAscentPricingGroupTest#theClassicAscentDrainsTheStatedFigurePerTickOnEitherBody`.
 - **STAT-34** `[T][BEH]` **The fuel check is the rocket equation run through the flight's own law, and
   it warns.** Before a tier-1 launch, and at the assembler, the craft's ascent is run tick by tick
   through the same per-tick climb, drain and coast as the flight, from where it stands to the
