@@ -1,5 +1,6 @@
 package dev.stannismod.stellurgy.satellite;
 
+import dev.stannismod.stellurgy.api.satellite.ReleaseWant;
 import dev.stannismod.stellurgy.api.satellite.SatelliteBase;
 import dev.stannismod.stellurgy.api.satellite.SatelliteProperties;
 import dev.stannismod.stellurgy.dimension.DimensionManager;
@@ -47,6 +48,13 @@ public class SatelliteWeatherController extends SatelliteBase {
 
     public int getMode_id() {
         return mode_id;
+    }
+
+    @Override
+    public ReleaseWant releaseWant() {
+        // It acts on the world below its target: the track must cross the target's band and revisit
+        // it, and where that band is the target's owner's to say, not the type's.
+        return ReleaseWant.of(ReleaseWant.Optimand.OVER_TARGET);
     }
     public int getFloodlevel(){
         if (floodlevel == -1){

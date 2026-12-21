@@ -2,6 +2,7 @@ package dev.stannismod.stellurgy.satellite;
 
 import dev.stannismod.stellurgy.api.DataStorage;
 import dev.stannismod.stellurgy.api.satellite.InstrumentSubject;
+import dev.stannismod.stellurgy.api.satellite.ReleaseWant;
 import dev.stannismod.stellurgy.api.satellite.SatelliteBase;
 import dev.stannismod.stellurgy.libvulpes.LibVulpes;
 import net.minecraft.entity.player.EntityPlayer;
@@ -37,6 +38,14 @@ public class SatelliteDosimeter extends SatelliteBase {
     @Override
     public Optional<InstrumentSubject> instrumentSubject() {
         return DataStorage.DataType.RADIATION_DOSE_RATE.subject();
+    }
+
+    @Override
+    public ReleaseWant releaseWant() {
+        // The dose lives in field shells tilted off the spin axis, so a reading orbit wants to cross
+        // the belt latitudes rather than ride under or over them: 51.6°, the mid inclination that
+        // reaches the belt band. This default's own number — balance review pending.
+        return ReleaseWant.of(ReleaseWant.Optimand.COVERAGE, Math.toRadians(51.6d));
     }
 
     @Override

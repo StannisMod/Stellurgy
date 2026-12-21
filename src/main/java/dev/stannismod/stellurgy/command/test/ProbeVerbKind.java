@@ -396,6 +396,7 @@ enum ProbeVerbKind {
             case "satellite list":
             case "satellite markers":
             case "satellite env-dose":
+            case "satellite hatch-holds":
             case "satellite leftovers":
             case "satellite life":
             case "satellite place":
@@ -907,6 +908,8 @@ enum ProbeVerbKind {
             case "weather set":
             case "weather set-marker":
             case "entity stamp-fluid":
+            case "satellite hatch-at":
+            case "satellite hatch-load":
             case "weight content-scale":
             case "weight reset":
             case "worldgen crater-gate":

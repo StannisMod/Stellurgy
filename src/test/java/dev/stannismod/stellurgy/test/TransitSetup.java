@@ -52,6 +52,17 @@ public final class TransitSetup {
     public final String shipId;
     /** The craft's durable Stellurgy name — the one identity a crossing preserves. {@code null} as above. */
     public final String durableId;
+    /**
+     * The subspace offset from the flight computer to the satellite hatch the setup armed aboard
+     * the craft — the {@code hatch <primaryMeta>} form — invariant under every relocation the craft
+     * undergoes, which is why the reply carries an offset and never an address. {@code
+     * Integer.MIN_VALUE} on a setup that built no hatch.
+     */
+    public final int hatchDX;
+    public final int hatchDY;
+    public final int hatchDZ;
+    /** The satellite id of the chassis the armed hatch holds; {@code -1} on a setup that built no hatch. */
+    public final long hatchSatId;
 
     private final String raw;
 
@@ -67,6 +78,12 @@ public final class TransitSetup {
         this.anchorZ = reply.integerOr("anchorZ", Integer.MIN_VALUE);
         this.shipId = emptyToNull(reply.textOr("shipId", null));
         this.durableId = emptyToNull(reply.textOr("durableId", null));
+        // The hatch tail rides only the `hatch` form; absence is the answer for it exactly as for
+        // the ids above, and the sentinel is one no offset could legitimately be.
+        this.hatchDX = reply.integerOr("hatchDX", Integer.MIN_VALUE);
+        this.hatchDY = reply.integerOr("hatchDY", Integer.MIN_VALUE);
+        this.hatchDZ = reply.integerOr("hatchDZ", Integer.MIN_VALUE);
+        this.hatchSatId = reply.has("hatchSatId") ? reply.longInteger("hatchSatId") : -1L;
     }
 
     private static String emptyToNull(String value) {
@@ -97,6 +114,16 @@ public final class TransitSetup {
     /** Run the PILOTED setup — an origin cell holding a craft — and read the answer. */
     public static TransitSetup piloted(Probe probe) throws Exception {
         return of(probe.exec("stellurgytest space transit-setup-piloted"));
+    }
+
+    /**
+     * Run the PILOTED setup with a satellite hatch aboard — {@code hatch <primaryMeta>}, the primary
+     * function's item metadata — and read the answer. The hatch rides the assembly inside the cut,
+     * holds one armed chassis of that primary function, and its offset from the computer rides the
+     * reply: the invariant a caller confirms a release against, never a coordinate it assumes.
+     */
+    public static TransitSetup pilotedWithHatch(Probe probe, int primaryMeta) throws Exception {
+        return of(probe.exec("stellurgytest space transit-setup-piloted hatch " + primaryMeta));
     }
 
     /** Run the EMPTY setup — an origin cell with no craft in it — and read the answer. */

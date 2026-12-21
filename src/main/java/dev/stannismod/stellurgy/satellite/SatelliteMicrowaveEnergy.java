@@ -1,6 +1,7 @@
 package dev.stannismod.stellurgy.satellite;
 
 import dev.stannismod.stellurgy.api.StellurgyConfiguration;
+import dev.stannismod.stellurgy.api.satellite.ReleaseWant;
 import dev.stannismod.stellurgy.api.satellite.SatelliteBase;
 import dev.stannismod.stellurgy.libvulpes.LibVulpes;
 import dev.stannismod.stellurgy.libvulpes.api.IUniversalEnergyTransmitter;
@@ -19,6 +20,14 @@ public class SatelliteMicrowaveEnergy extends SatelliteBase implements IUniversa
 
     public SatelliteMicrowaveEnergy() {
         super();
+    }
+
+    @Override
+    public ReleaseWant releaseWant() {
+        // The downlink is geometric: what it wants of the orbit is contact windows over the receiver
+        // — altitude for the window's length, inclination to reach its latitude. No fixed number:
+        // the latitude it must reach is the receiver's, which the release does not know.
+        return ReleaseWant.of(ReleaseWant.Optimand.WINDOWS);
     }
 
     @Override

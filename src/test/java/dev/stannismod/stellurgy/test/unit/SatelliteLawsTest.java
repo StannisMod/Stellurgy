@@ -2,6 +2,8 @@ package dev.stannismod.stellurgy.test.unit;
 
 import dev.stannismod.stellurgy.api.DataStorage;
 import dev.stannismod.stellurgy.api.satellite.InstrumentSubject;
+import dev.stannismod.stellurgy.api.satellite.ReleaseWant;
+import dev.stannismod.stellurgy.api.satellite.SatelliteBase;
 import dev.stannismod.stellurgy.api.satellite.SatelliteOrbit;
 import dev.stannismod.stellurgy.environment.BodyRotation;
 import dev.stannismod.stellurgy.environment.MagnetosphereDerivation;
@@ -13,13 +15,18 @@ import dev.stannismod.stellurgy.satellite.HeldModel;
 import dev.stannismod.stellurgy.satellite.RadiationWear;
 import dev.stannismod.stellurgy.satellite.SatelliteAccrual;
 import dev.stannismod.stellurgy.satellite.SatelliteAttitude;
+import dev.stannismod.stellurgy.satellite.SatelliteBiomeChanger;
 import dev.stannismod.stellurgy.satellite.SatelliteComposition;
 import dev.stannismod.stellurgy.satellite.SatelliteData;
 import dev.stannismod.stellurgy.satellite.SatelliteDensity;
+import dev.stannismod.stellurgy.satellite.SatelliteDosimeter;
 import dev.stannismod.stellurgy.satellite.SatelliteLife;
 import dev.stannismod.stellurgy.satellite.SatelliteMassScanner;
+import dev.stannismod.stellurgy.satellite.SatelliteMicrowaveEnergy;
 import dev.stannismod.stellurgy.satellite.SatelliteOptical;
+import dev.stannismod.stellurgy.satellite.SatelliteOreMapping;
 import dev.stannismod.stellurgy.satellite.SatellitePlacement;
+import dev.stannismod.stellurgy.satellite.SatelliteWeatherController;
 import dev.stannismod.stellurgy.space.AbsolutePos;
 import dev.stannismod.stellurgy.test.MinecraftBootstrap;
 import dev.stannismod.stellurgy.test.contract.Pins;
@@ -44,11 +51,14 @@ import java.util.TreeSet;
 import static org.junit.Assert.assertEquals;
 import static org.junit.Assert.assertFalse;
 import static org.junit.Assert.assertTrue;
+import static org.junit.Assert.fail;
 
 /**
  * The laws of a satellite on its orbit (`satellite`): INV-SAT-11..15, of the dose on its parts:
  * INV-SAT-21, -23..-25, -27..-31, of the quantity a data satellite collects, INV-SAT-34, of the
- * downlink: INV-SAT-35..37, and of the readout's pages: INV-SAT-40.
+ * downlink: INV-SAT-35..37, and of the readout's pages: INV-SAT-40. Of the ship-side release's own
+ * elements, C34-1..C34-6: the sixth element, the orbit through a position, the inclinations a
+ * latitude admits, the position a displacement realizes, and the per-type want.
  *
  * <p>Every orbit here is released by production ({@link SatelliteOrbit#releasedAt}) about a body the test
  * states — a gravitational parameter, a radius, a rotation — and every expected value is the test's own
@@ -96,6 +106,31 @@ public class SatelliteLawsTest {
     }
 
     /**
+     * A body-centred release position at latitude {@code latitudeDeg} (north positive, so north is
+     * −z — the frame {@code Downlink.under} measures latitude in) and longitude
+     * {@code longitudeDeg}, at the low orbit's radius — an input of the experiment.
+     */
+    private static Vector3d positionAtLatitude(double latitudeDeg, double longitudeDeg) {
+        double latitude = Math.toRadians(latitudeDeg);
+        double longitude = Math.toRadians(longitudeDeg);
+        return new Vector3d(Math.cos(latitude) * Math.cos(longitude),
+                Math.cos(latitude) * Math.sin(longitude), -Math.sin(latitude))
+                .mul(LOW_ORBIT_RADIUS_M);
+    }
+
+    /** The angle from {@code b} to {@code a} as one turn's worth of difference, in (−π, π]. */
+    private static double angleFrom(double a, double b) {
+        double difference = (a - b) % (2d * Math.PI);
+        if (difference > Math.PI) {
+            difference -= 2d * Math.PI;
+        }
+        if (difference <= -Math.PI) {
+            difference += 2d * Math.PI;
+        }
+        return difference;
+    }
+
+    /**
      * INV-SAT-11: at every tick the position lies at the orbit's radius; one Kepler period on, it is where it
      * was; at release it lies at the node under meridian 0; a quarter period after the node, at the
      * latitude of its inclination.
@@ -104,7 +139,7 @@ public class SatelliteLawsTest {
      * rounded period or quarter leaves up to half a tick of motion, which bounds those two checks.</p>
      */
     @Pins("INV-SAT-11")
-    @Regions(of = "INV-SAT-11", value = {"equatorial", "inclined", "polar", "retrograde"})
+    @Regions(of = "INV-SAT-11", value = {"equatorial", "inclined", "polar", "retrograde", "u0 ≠ 0"})
     @RedWitness(verdict = "latitude", member = "SatelliteOrbit#positionAt", at = "sinU * Math.sin(inclinationRad)",
             replacedBy = "-sinU * Math.sin(inclinationRad)", fails = "INV-SAT-11: a quarter", on = "2026-10-21")
     @RedWitness(verdict = "node", member = "SatelliteOrbit#releasedAt", at = "rotation.angleAt(tick)",
@@ -151,6 +186,21 @@ public class SatelliteLawsTest {
             assertEquals("arrangement: every inclination region visited at every release tick",
                     releases.length, visited[k]);
         }
+
+        // C34-1's law at u0 ≠ 0 (INV-SAT-11's last region): released THROUGH a position, the orbit
+        // keeps the clock's law — on its radius, back after one period — with the epoch argument
+        // the position set.
+        Vector3d throughPosition = positionAtLatitude(30d, 40d);
+        SatelliteOrbit through = SatelliteOrbit.releasedThrough(throughPosition, Math.toRadians(60d),
+                EARTH_GM, earthDay(), 7_000L);
+        for (long t = 7_000L; t < 7_000L + 2L * Math.round(period); t += 97L) {
+            assertEquals("INV-SAT-11: off its radius at " + t + " (released through a position)",
+                    r, through.positionAt(t).length(), r * 1e-12d);
+        }
+        Vector3dc backThrough = through.positionAt(7_000L + Math.round(period));
+        assertTrue("INV-SAT-11: one period on, a release through a position is "
+                + backThrough.distance(throughPosition) + " m from where it was released",
+                backThrough.distance(throughPosition) <= halfTickArc);
     }
 
     /**
@@ -216,6 +266,380 @@ public class SatelliteLawsTest {
                 assertEquals("INV-SAT-13: released at " + releases[a] + " and " + releases[b]
                                 + ", they stand " + first.distance(second) + " m apart",
                         expectedApart, first.distance(second), LOW_ORBIT_RADIUS_M * 1e-9d);
+            }
+        }
+    }
+
+    /**
+     * C34-1: the phase is the angle from the ascending node; at the epoch it is the argument of
+     * latitude the position set, it advances at √(μ/r³) — one tick standing for 3.6 s — and it is
+     * wrapped into [0, 2π). A position ON the node under meridian 0 releases onto the node-start
+     * factory's own orbit: u0 = 0 is one case of one law, not a law of its own.
+     *
+     * <p>Every expected phase is the test's own spherical arithmetic on the staged position and
+     * inclination — the ascending-branch argument of latitude of the position — never a value read
+     * back from the orbit.</p>
+     */
+    @Pins("C34-1")
+    @Regions(of = "C34-1", value = {"u0 = 0", "u0 ≠ 0", "wrap", "one period"})
+    @RedWitness(verdict = "the epoch's argument", member = "SatelliteOrbit#phaseAt",
+            at = "epochPhaseRad + meanMotionPerTick() * (tick - epochTick)",
+            replacedBy = "meanMotionPerTick() * (tick - epochTick)",
+            fails = "C34-1: at the epoch the phase is not the position's argument of latitude", on = "2026-12-21")
+    @Test
+    public void thePhaseIsTheClocksThroughItsEpochArgument() {
+        double meanMotion = 2d * Math.PI / keplerPeriodTicks(LOW_ORBIT_RADIUS_M);
+        long periodTicks = Math.round(keplerPeriodTicks(LOW_ORBIT_RADIUS_M));
+        Object[][] rows = {
+                {"north mid-latitude", 30d, 40d, 60d},
+                {"south mid-latitude", -45d, 130d, 90d},
+                {"the boundary inclination", 30d, -70d, 30d},
+                {"the pole", 90d, 0d, 90d},
+        };
+        for (Object[] row : rows) {
+            Vector3d position = positionAtLatitude((Double) row[1], (Double) row[2]);
+            double inclination = Math.toRadians((Double) row[3]);
+            // The argument of latitude the ascending branch gives the position: sin u0 is the
+            // height over the equator in units of sin i, and the rising half is the asin of it.
+            double u0 = Math.asin(position.z() / LOW_ORBIT_RADIUS_M / Math.sin(inclination));
+            for (long release : releaseTicks()) {
+                SatelliteOrbit orbit = SatelliteOrbit.releasedThrough(position, inclination, EARTH_GM,
+                        earthDay(), release);
+                String c = " (" + row[0] + ", released at " + release + ")";
+                assertEquals("C34-1: at the epoch the phase is not the position's argument of latitude" + c,
+                        0d, Math.abs(angleFrom(orbit.phaseAt(release), u0)), 1e-9d);
+                for (long delta : new long[]{1L, 97L, 1_000L}) {
+                    assertEquals("C34-1: the phase does not advance at √(μ/r³) over " + delta + " ticks" + c,
+                            0d, Math.abs(angleFrom(orbit.phaseAt(release + delta), u0 + meanMotion * delta)), 1e-9d);
+                }
+                for (long t : new long[]{release + 9_999L, release - 500L, release + 5L * periodTicks}) {
+                    double phase = orbit.phaseAt(t);
+                    assertTrue("C34-1: the phase " + phase + " is not wrapped into [0, 2π)" + c,
+                            phase >= 0d && phase < 2d * Math.PI);
+                }
+                assertEquals("C34-1: one period on, the phase has not come round" + c, 0d,
+                        Math.abs(angleFrom(orbit.phaseAt(release + periodTicks), u0)), meanMotion / 2d);
+            }
+        }
+
+        // u0 = 0: a position on the node under meridian 0 releases onto the node-start factory's
+        // own orbit — the two factories are one law.
+        for (long release : releaseTicks()) {
+            double node = meridianAt(release);
+            Vector3d atNode = new Vector3d(Math.cos(node), Math.sin(node), 0d).mul(LOW_ORBIT_RADIUS_M);
+            SatelliteOrbit through = SatelliteOrbit.releasedThrough(atNode, Math.toRadians(40d), EARTH_GM,
+                    earthDay(), release);
+            SatelliteOrbit nodeStart = SatelliteOrbit.releasedAt(LOW_ORBIT_RADIUS_M, Math.toRadians(40d),
+                    EARTH_GM, earthDay(), release);
+            for (long t = release; t < release + 2L * periodTicks; t += 97L) {
+                assertTrue("C34-1: a node-start through-release is not the node-start factory's orbit at " + t,
+                        through.positionAt(t).distance(nodeStart.positionAt(t)) <= LOW_ORBIT_RADIUS_M * 1e-9d);
+            }
+        }
+    }
+
+    /**
+     * C34-2: a release through a position is put on the plane inclined as asked that CONTAINS the
+     * position — the radius is the position's own distance, the satellite starts AT that position
+     * on the ascending branch, an equatorial inclination keeps the node-start node rule carrying
+     * the longitude in the phase, and an inclination the latitude does not admit, or one outside
+     * 0–180°, is refused naming the admissible range and the latitude.
+     */
+    @Pins("C34-2")
+    @Regions(of = "C34-2", value = {"ascending branch", "equatorial", "retrograde equatorial",
+            "boundary i = |φ|", "pole", "both hemispheres", "inadmissible", "outside 0–180"})
+    @RedWitness(verdict = "starts at that position", member = "SatelliteOrbit#releasedThrough",
+            at = "double node = Math.atan2(py, px) - Math.atan2(sinU * cosI, Math.cos(u0));",
+            replacedBy = "double node = Math.atan2(py, px);",
+            fails = "C34-2: the satellite does not start at the position (north mid-latitude", on = "2026-12-21")
+    @RedWitness(verdict = "the equatorial node rule", member = "SatelliteOrbit#releasedThrough",
+            at = "double node = rotation.angleAt(tick);", replacedBy = "double node = rotation.angleAt(tick) + 0.5d;",
+            fails = "C34-2: an equatorial through-release does not keep the node-start node rule", on = "2026-12-21")
+    @RedWitness(verdict = "the rising half", member = "SatelliteOrbit#releasedThrough",
+            at = "double u0 = Math.asin(sinU);", replacedBy = "double u0 = Math.PI - Math.asin(sinU);",
+            fails = "C34-2: the release sits on the descending half (north mid-latitude", on = "2026-12-21")
+    @Test
+    public void aReleaseThroughAPositionStartsAtThatPosition() {
+        Object[][] rows = {
+                {"north mid-latitude", 30d, 40d, 60d},
+                {"south mid-latitude", -45d, 130d, 90d},
+                {"the boundary i = |φ|, north", 30d, -70d, 30d},
+                {"the boundary i = |φ|, south", -60d, 10d, 120d},
+                {"equatorial, inclined plane", 0d, 55d, 25d},
+                {"equatorial", 0d, 55d, 0d},
+                {"retrograde equatorial", 0d, 55d, 180d},
+                {"the north pole", 90d, 0d, 90d},
+                {"the south pole", -90d, 0d, 90d},
+        };
+        for (Object[] row : rows) {
+            Vector3d position = positionAtLatitude((Double) row[1], (Double) row[2]);
+            double inclination = Math.toRadians((Double) row[3]);
+            for (long release : releaseTicks()) {
+                SatelliteOrbit orbit = SatelliteOrbit.releasedThrough(position, inclination, EARTH_GM,
+                        earthDay(), release);
+                String c = " (" + row[0] + ", released at " + release + ")";
+                Vector3dc started = orbit.positionAt(release);
+                assertTrue("C34-2: the satellite does not start at the position" + c + ": " + started
+                        + " vs " + position, started.distance(position) <= LOW_ORBIT_RADIUS_M * 1e-9d);
+                for (long t = release; t < release + 2L * Math.round(keplerPeriodTicks(LOW_ORBIT_RADIUS_M));
+                     t += 97L) {
+                    assertEquals("C34-2: off its radius at " + t + c, LOW_ORBIT_RADIUS_M,
+                            orbit.positionAt(t).length(), LOW_ORBIT_RADIUS_M * 1e-12d);
+                }
+            }
+        }
+
+        // The branch is not the caller's to choose: wherever the position admits both halves, the
+        // release sits on the rising one, its height over the equator growing.
+        for (Object[] row : new Object[][]{{"north mid-latitude", 30d, 40d, 60d},
+                {"south mid-latitude", -45d, 130d, 90d}}) {
+            Vector3d position = positionAtLatitude((Double) row[1], (Double) row[2]);
+            double inclination = Math.toRadians((Double) row[3]);
+            for (long release : releaseTicks()) {
+                SatelliteOrbit orbit = SatelliteOrbit.releasedThrough(position, inclination, EARTH_GM,
+                        earthDay(), release);
+                double climb = orbit.positionAt(release + 1L).z() - orbit.positionAt(release).z();
+                assertTrue("C34-2: the release sits on the descending half (" + row[0] + ", released at "
+                        + release + "): it climbs " + climb + " m per tick", climb > 0d);
+            }
+        }
+
+        // An equatorial plane keeps the node-start node rule and carries the position's longitude
+        // in the phase, prograde or retrograde.
+        for (Object[] row : new Object[][]{{"equatorial", 0d, 55d, 0d},
+                {"retrograde equatorial", 0d, 55d, 180d}}) {
+            Vector3d position = positionAtLatitude(0d, (Double) row[2]);
+            double inclination = Math.toRadians((Double) row[3]);
+            for (long release : releaseTicks()) {
+                SatelliteOrbit orbit = SatelliteOrbit.releasedThrough(position, inclination, EARTH_GM,
+                        earthDay(), release);
+                double longitude = Math.atan2(position.y(), position.x());
+                double node = meridianAt(release);
+                double expected = (Double) row[3] == 0d ? longitude - node : node - longitude;
+                String c = " (" + row[0] + ", released at " + release + ")";
+                assertEquals("C34-2: an equatorial through-release does not keep the node-start node rule" + c,
+                        0d, Math.abs(angleFrom(orbit.phaseAt(release), expected)), 1e-9d);
+            }
+        }
+
+        Vector3d at30North = positionAtLatitude(30d, 40d);
+        for (double inclinationDeg : new double[]{29d, 151d}) {
+            try {
+                SatelliteOrbit.releasedThrough(at30North, Math.toRadians(inclinationDeg), EARTH_GM,
+                        earthDay(), 0L);
+                fail("C34-2: an inadmissible inclination of " + inclinationDeg + "° was accepted");
+            } catch (IllegalArgumentException refused) {
+                assertTrue("C34-2: the refusal does not name the latitude and the admissible range: "
+                        + refused.getMessage(), refused.getMessage().contains("latitude 30")
+                        && refused.getMessage().contains("between 30")
+                        && refused.getMessage().contains("150"));
+            }
+        }
+        for (double inclinationDeg : new double[]{-5d, 185d}) {
+            try {
+                SatelliteOrbit.releasedThrough(at30North, Math.toRadians(inclinationDeg), EARTH_GM,
+                        earthDay(), 0L);
+                fail("C34-2: an inclination of " + inclinationDeg + "° outside 0–180° was accepted");
+            } catch (IllegalArgumentException refused) {
+                assertTrue("C34-2: the refusal does not say the inclination is outside 0–180°: "
+                        + refused.getMessage(), refused.getMessage().contains("outside the 0–180°"));
+            }
+        }
+    }
+
+    /**
+     * C34-3: a u0 of zero writes NO u0 key — every node-start release saves exactly the five keys
+     * it always did — and a u0 that is not zero is saved and survives the round trip; a compound
+     * saved before the sixth element reads back as the orbit it was, its phase at the node.
+     */
+    @Pins("C34-3")
+    @Regions(of = "C34-3", value = {"u0 = 0", "u0 ≠ 0"})
+    @RedWitness(verdict = "no key at zero", member = "SatelliteOrbit#writeToNBT",
+            at = "if (epochPhaseRad != 0d) {", replacedBy = "if (Boolean.TRUE) {",
+            fails = "C34-3: a node-start release saves more than the five keys it always had", on = "2026-12-21")
+    @Test
+    public void anOrbitSavesItsEpochArgumentOnlyWhenItHasOne() {
+        SatelliteOrbit nodeStart = SatelliteOrbit.releasedAt(LOW_ORBIT_RADIUS_M, Math.toRadians(51.6d),
+                EARTH_GM, earthDay(), 7_000L);
+        NBTTagCompound saved = new NBTTagCompound();
+        nodeStart.writeToNBT(saved);
+        assertEquals("C34-3: a node-start release saves more than the five keys it always had",
+                new TreeSet<>(Arrays.asList("radius", "inclination", "node", "mu", "epoch")),
+                new TreeSet<>(saved.getKeySet()));
+        assertFalse("C34-3: a node-start release saves a u0 key", saved.hasKey("u0"));
+        SatelliteOrbit readBack = SatelliteOrbit.readFromNBT(saved);
+        for (long t = 7_000L; t < 7_000L + 2L * Math.round(keplerPeriodTicks(LOW_ORBIT_RADIUS_M));
+             t += 97L) {
+            assertTrue("C34-3: an orbit saved with no epoch argument does not read back as itself at " + t,
+                    readBack.positionAt(t).distance(nodeStart.positionAt(t)) <= LOW_ORBIT_RADIUS_M * 1e-12d);
+        }
+
+        Vector3d position = positionAtLatitude(30d, 40d);
+        SatelliteOrbit through = SatelliteOrbit.releasedThrough(position, Math.toRadians(60d), EARTH_GM,
+                earthDay(), 7_000L);
+        NBTTagCompound savedThrough = new NBTTagCompound();
+        through.writeToNBT(savedThrough);
+        assertTrue("C34-3: a through-release does not save its epoch argument", savedThrough.hasKey("u0"));
+        SatelliteOrbit readThrough = SatelliteOrbit.readFromNBT(savedThrough);
+        for (long t = 7_000L; t < 7_000L + 2L * Math.round(keplerPeriodTicks(LOW_ORBIT_RADIUS_M));
+             t += 97L) {
+            assertTrue("C34-3: the saved epoch argument does not survive the round trip at " + t,
+                    readThrough.positionAt(t).distance(through.positionAt(t)) <= LOW_ORBIT_RADIUS_M * 1e-12d);
+        }
+    }
+
+    /**
+     * C34-4: the inclinations a latitude admits are exactly [|φ|, 180°−|φ|] — both ends the planes
+     * that graze the latitude, the sign of the latitude irrelevant — and the range the placement
+     * states is the range the factory enforces: every inclination inside it is accepted, every one
+     * outside refused.
+     */
+    @Pins("C34-4")
+    @Regions(of = "C34-4", value = {"equator", "pole", "mid-latitude", "both signs"})
+    @RedWitness(verdict = "the upper end", member = "SatellitePlacement#admissibleInclinations",
+            at = "return new double[]{abs, Math.PI - abs};", replacedBy = "return new double[]{abs, Math.PI / 2};",
+            fails = "C34-4: the upper end is not 180°−|φ|", on = "2026-12-21")
+    @Test
+    public void theInclinationsALatitudeAdmits() {
+        for (double latitudeDeg : new double[]{0d, 30d, -30d, 60d, 77d, 90d, -90d}) {
+            double latitude = Math.toRadians(latitudeDeg);
+            double abs = Math.abs(latitude);
+            double[] admitted = SatellitePlacement.admissibleInclinations(latitude);
+            String c = " (latitude " + latitudeDeg + "°)";
+            assertEquals("C34-4: the lower end is not |φ|" + c, abs, admitted[0], 1e-12d);
+            assertEquals("C34-4: the upper end is not 180°−|φ|" + c, Math.PI - abs, admitted[1], 1e-12d);
+            assertEquals("C34-4: the range is not keyed on the latitude the position measures" + c, latitude,
+                    SatellitePlacement.latitudeOf(positionAtLatitude(latitudeDeg, 40d)), 1e-12d);
+        }
+
+        // The range shown is the range the factory enforces, at a mid-latitude of each sign.
+        for (double latitudeDeg : new double[]{30d, -45d}) {
+            Vector3d position = positionAtLatitude(latitudeDeg, 40d);
+            double[] admitted = SatellitePlacement.admissibleInclinations(
+                    SatellitePlacement.latitudeOf(position));
+            double lowDeg = Math.toDegrees(admitted[0]);
+            double highDeg = Math.toDegrees(admitted[1]);
+            for (double inclinationDeg : new double[]{lowDeg, highDeg, (lowDeg + highDeg) / 2d,
+                    lowDeg - 1d, highDeg + 1d}) {
+                boolean inside = inclinationDeg >= lowDeg && inclinationDeg <= highDeg;
+                boolean refused = false;
+                try {
+                    SatelliteOrbit.releasedThrough(position, Math.toRadians(inclinationDeg), EARTH_GM,
+                            earthDay(), 0L);
+                } catch (IllegalArgumentException admissibleRefusal) {
+                    refused = true;
+                }
+                assertFalse("C34-4: an inclination outside the range shown was accepted (latitude "
+                        + latitudeDeg + "°, inclination " + inclinationDeg + "°)", inside && refused);
+                assertTrue("C34-4: an inclination inside the range shown was refused (latitude "
+                        + latitudeDeg + "°, inclination " + inclinationDeg + "°)", !inside || !refused);
+            }
+        }
+    }
+
+    /**
+     * C34-5: a displacement of (dx, dy, dz) blocks realizes the body-centred position
+     * (dx, −dz, dy) chart blocks — 250 m each, the world's Y the spin axis, the world's Z the
+     * frame's −y — the inverse of the standing-point mapping: whole blocks round-trip exactly, and
+     * a release through a pose offset in whole blocks stands at that same offset.
+     */
+    @Pins("C34-5")
+    @Regions(of = "C34-5", value = {"whole blocks", "each axis", "round trip"})
+    @RedWitness(verdict = "each axis", member = "SatellitePlacement#positionThrough",
+            at = "return new Vector3d(dx * perBlock, -dz * perBlock, dy * perBlock);",
+            replacedBy = "return new Vector3d(dx * perBlock, dz * perBlock, dy * perBlock);",
+            fails = "C34-5: +z blocks do not realize −y metres", on = "2026-12-21")
+    @Test
+    public void aDisplacementRealizesThePositionItsStandingPointReports() {
+        Vector3dc x = SatellitePlacement.positionThrough(3d, 0d, 0d);
+        assertEquals("C34-5: +x blocks do not realize +x metres", 750d, x.x(), 0d);
+        assertEquals("C34-5: +x blocks move the other axes", 0d, x.y(), 0d);
+        assertEquals("C34-5: +x blocks move the other axes", 0d, x.z(), 0d);
+        Vector3dc y = SatellitePlacement.positionThrough(0d, 3d, 0d);
+        assertEquals("C34-5: +y blocks do not realize +z metres", 750d, y.z(), 0d);
+        assertEquals("C34-5: +y blocks move the other axes", 0d, y.x(), 0d);
+        assertEquals("C34-5: +y blocks move the other axes", 0d, y.y(), 0d);
+        Vector3dc z = SatellitePlacement.positionThrough(0d, 0d, 3d);
+        assertEquals("C34-5: +z blocks do not realize −y metres", -750d, z.y(), 0d);
+        assertEquals("C34-5: +z blocks move the other axes", 0d, z.x(), 0d);
+        assertEquals("C34-5: +z blocks move the other axes", 0d, z.z(), 0d);
+
+        long[][] displacements = {{3, -2, 5}, {-10, 4, -7}, {27, 0, -14}, {0, 0, 0}, {-1, -1, -1}};
+        for (long[] d : displacements) {
+            Vector3dc metres = SatellitePlacement.positionThrough(d[0], d[1], d[2]);
+            long[] back = SatellitePlacement.cellOffsetBlocks(metres);
+            assertTrue("C34-5: the whole-block displacement (" + d[0] + ", " + d[1] + ", " + d[2]
+                            + ") does not round-trip: (" + back[0] + ", " + back[1] + ", " + back[2] + ")",
+                    back[0] == d[0] && back[1] == d[1] && back[2] == d[2]);
+        }
+        // A release through a pose offset in whole blocks stands at that same offset — 90° admits
+        // every latitude, so the offset's latitude is never the refusal's.
+        for (long[] d : new long[][]{{3, -2, 5}, {-10, 4, -7}, {27, 0, -14}, {-1, -1, -1}}) {
+            Vector3dc metres = SatellitePlacement.positionThrough(d[0], d[1], d[2]);
+            SatelliteOrbit orbit = SatelliteOrbit.releasedThrough(metres, Math.PI / 2d, EARTH_GM,
+                    earthDay(), 0L);
+            long[] stood = SatellitePlacement.cellOffsetBlocks(orbit.standingOffset());
+            assertTrue("C34-5: a release through the pose offset (" + d[0] + ", " + d[1] + ", " + d[2]
+                            + ") stands at (" + stood[0] + ", " + stood[1] + ", " + stood[2] + ")",
+                    stood[0] == d[0] && stood[1] == d[1] && stood[2] == d[2]);
+        }
+
+        // From metres: the round trip rounds each axis to whole blocks, moving no axis by more
+        // than half a block.
+        Vector3d metres = new Vector3d(1_234_567d, -89d, 10_001d);
+        long[] blocks = SatellitePlacement.cellOffsetBlocks(metres);
+        Vector3dc realized = SatellitePlacement.positionThrough(blocks[0], blocks[1], blocks[2]);
+        assertTrue("C34-5: the inverse mapping moves a position by more than half a block on an axis",
+                Math.abs(realized.x() - metres.x()) <= 125d && Math.abs(realized.y() - metres.y()) <= 125d
+                        && Math.abs(realized.z() - metres.z()) <= 125d);
+    }
+
+    /**
+     * C34-6: each satellite type states what its purpose wants of the orbit it is released on —
+     * the quantity its function optimizes and the inclination it prefers when it has one — derived
+     * from the type, never stored: the body-survey scanners a polar band, the dosimeter the belt
+     * band's mid inclination, the ore mapper power, the microwave downlink windows, the biome
+     * changer and the weather controller their target's band, and a type with no positional want
+     * says none.
+     */
+    @Pins("C34-6")
+    @Regions(of = "C34-6", value = {"coverage", "windows", "power", "over target", "none"})
+    @RedWitness(verdict = "coverage", member = "SatelliteDensity#releaseWant",
+            at = "return ReleaseWant.of(ReleaseWant.Optimand.COVERAGE, Math.toRadians(90d));",
+            replacedBy = "return ReleaseWant.of(ReleaseWant.Optimand.NONE);",
+            fails = "C34-6: the density scanner does not state its optimand", on = "2026-12-21")
+    @RedWitness(verdict = "windows", member = "SatelliteMicrowaveEnergy#releaseWant",
+            at = "return ReleaseWant.of(ReleaseWant.Optimand.WINDOWS);",
+            replacedBy = "return ReleaseWant.of(ReleaseWant.Optimand.NONE);",
+            fails = "C34-6: the microwave downlink does not state its optimand", on = "2026-12-21")
+    @RedWitness(verdict = "the preferred inclination", member = "SatelliteDosimeter#releaseWant",
+            at = "return ReleaseWant.of(ReleaseWant.Optimand.COVERAGE, Math.toRadians(51.6d));",
+            replacedBy = "return ReleaseWant.of(ReleaseWant.Optimand.COVERAGE, Math.toRadians(90d));",
+            fails = "C34-6: the dosimeter does not state the inclination its purpose prefers", on = "2026-12-21")
+    @Test
+    public void eachPurposeStatesTheOrbitItWants() {
+        Object[][] rows = {
+                {"the density scanner", new SatelliteDensity(), ReleaseWant.Optimand.COVERAGE, Math.toRadians(90d)},
+                {"the composition scanner", new SatelliteComposition(), ReleaseWant.Optimand.COVERAGE, Math.toRadians(90d)},
+                {"the mass scanner", new SatelliteMassScanner(), ReleaseWant.Optimand.COVERAGE, Math.toRadians(90d)},
+                {"the dosimeter", new SatelliteDosimeter(), ReleaseWant.Optimand.COVERAGE, Math.toRadians(51.6d)},
+                {"the ore mapper", new SatelliteOreMapping(), ReleaseWant.Optimand.POWER, null},
+                {"the microwave downlink", new SatelliteMicrowaveEnergy(), ReleaseWant.Optimand.WINDOWS, null},
+                {"the biome changer", new SatelliteBiomeChanger(), ReleaseWant.Optimand.OVER_TARGET, null},
+                {"the weather controller", new SatelliteWeatherController(), ReleaseWant.Optimand.OVER_TARGET, null},
+                {"the optical telescope", new SatelliteOptical(), ReleaseWant.Optimand.NONE, null},
+        };
+        for (Object[] row : rows) {
+            ReleaseWant want = ((SatelliteBase) row[1]).releaseWant();
+            assertEquals("C34-6: " + row[0] + " does not state its optimand", row[2], want.optimand());
+            if (row[3] == null) {
+                assertFalse("C34-6: " + row[0] + " states a preferred inclination it does not have",
+                        want.preferredInclinationRad().isPresent());
+            } else {
+                assertTrue("C34-6: " + row[0] + " states no preferred inclination",
+                        want.preferredInclinationRad().isPresent());
+                assertEquals("C34-6: " + row[0] + " does not state the inclination its purpose prefers",
+                        (Double) row[3], want.preferredInclinationRad().getAsDouble(), 1e-12d);
             }
         }
     }

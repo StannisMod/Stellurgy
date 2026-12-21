@@ -1,10 +1,10 @@
 ---
 id: satellite
 owns: [satellite/, tile/satellite/, api/satellite/, entity/EntitySatellite, client/render/entity/RenderSatellite]
-entrypoints: [SatelliteBase#bringUpToNow, SatelliteLife#bringUpTo, SatelliteWeatherController#tickEntity, TileSatelliteBuilder#assembleSatellite, TileSatelliteTerminal#performFunction, TileTerraformingTerminal#update, EntityRocket#deploySatelliteFromHatch, SatelliteMaterializer#onChunkLoad, EntitySatellite#onUpdate]
+entrypoints: [SatelliteBase#bringUpToNow, SatelliteLife#bringUpTo, SatelliteWeatherController#tickEntity, TileSatelliteBuilder#assembleSatellite, TileSatelliteTerminal#performFunction, TileTerraformingTerminal#update, EntityRocket#deploySatelliteFromHatch, SatelliteRelease#releaseAt, SatelliteMaterializer#onChunkLoad, EntitySatellite#onUpdate]
 depends-on: [api-public, dimension-planets, network-wire, items, util-core, world-gen, wirelessdata, space, universe, environment]
 depended-by: [misc-oddities, blocks, items, commands-gameplay]
-contracts: [C1, C2, C3, C4, C19]
+contracts: [C1, C2, C3, C4, C19, C34]
 confidence: high
 ---
 
@@ -56,6 +56,8 @@ packets (network-wire), `BiomeHandler`/`TerraformingHelper`/`WeightEngine`/
 | `InstrumentSubject` | what a primary function looks at: the body, or space `api/satellite/InstrumentSubject.java:7` |
 | `SatelliteAssembly` | the one sum of a chassis' parts into properties, read by assembly and by repair `satellite/SatelliteAssembly.java:13` |
 | `SatellitePlacement` | the altitudes a body admits, the orbit a release gets, the point a satellite stands at `satellite/SatellitePlacement.java:26` |
+| `SatelliteRelease` | the ship-side release: the site an acting craft's tile releases from, and the one computation both surfaces call `satellite/SatelliteRelease.java:47` |
+| `ReleaseWant` | what a type's purpose wants of its orbit — the quantity it optimizes and the inclination it prefers, derived from the type, never stored `api/satellite/ReleaseWant.java:15` |
 | `SatelliteAttitude` | which way the parts face at a tick: the nearest star, the body `satellite/SatelliteAttitude.java:26` |
 | `SatelliteMaterializer` | stands a satellite's entity up where its live cell's chunk loads, or at release `satellite/SatelliteMaterializer.java:33` |
 | `OrbitalPartsInventory` | a satellite's parts as the builder panel's seven slots, for a repair in orbit `satellite/OrbitalPartsInventory.java:24` |
@@ -131,19 +133,24 @@ packets (network-wire), `BiomeHandler`/`TerraformingHelper`/`WeightEngine`/
 
 - **MECH-SAT-14 [V][SYS] An orbit is its elements; the phase is computed.** A released satellite holds
   a circular orbit: radius from the body's centre, inclination, the longitude of the ascending node, the
-  body's gravitational parameter (Earth's, 3.986 004 418e14 m³/s², times the body's mass in Earth
-  masses) and the release tick. Its phase — the angle from the node — advances at `√(μ/r³)`, one game
+  argument of latitude at the epoch, the body's gravitational parameter (Earth's, 3.986 004 418e14 m³/s²,
+  times the body's mass in Earth masses) and the release tick. Its phase — the angle from the node —
+  starts at the epoch's argument of latitude and advances at `√(μ/r³)`, one game
   tick standing for 3.6 s, and its position is computed in the body-centred frame whose axes do not turn
-  with the body, z along the spin axis: the frame the environment is asked in. Nothing ticks. At release
-  the node lies under the body's meridian 0 and the satellite is at the node; meridian 0 is where
-  `BodyRotation` puts it — the sidereal turn the body's solar day implies (`environment` MECH-ENV-07),
-  angle zero at tick zero — the same rule the field turns by. `SatelliteOrbit.java:46-91`, `BodyRotation.java:27-30`, `SatellitePlacement.java:141-174`.
+  with the body, z along the spin axis: the frame the environment is asked in. Nothing ticks. At a
+  node-start release (u0 = 0, the rocket's path) the node lies under the body's meridian 0 and the
+  satellite is at the node; meridian 0 is where `BodyRotation` puts it — the sidereal turn the body's
+  solar day implies (`environment` MECH-ENV-07), angle zero at tick zero — the same rule the field turns
+  by. A release through a position computes node and argument to start at that position (C34-1, C34-2).
+  `SatelliteOrbit.java:63-128,151-160`, `BodyRotation.java:27-30`, `SatellitePlacement.java:142-211`.
   FOR: maintainer 2026-10-20, asked *"фазу считать по времени из элементов орбиты"*, answered *"этот"*.
 - **MECH-SAT-15 [V][BEH] Where it stands.** The cell's frame flies the orbit, so the satellite stands
-  still in its body's cell: at the body's address displaced by its place on the orbit at release, in
-  chart blocks along the cell's axes — x stays x, the spin axis is Y, y is −Z. Two satellites released at
-  different ticks stand at different points. A satellite with no orbit, a body the universe does not name,
-  or a cell with no lattice gives no point. `SatellitePlacement.java:180-207`, `SatelliteOrbit.java:92-98`.
+  still in its body's cell: at the body's address displaced by its place on the orbit at release — for a
+  node-start release the node, for a release through a position that position itself (C34-7) — in
+  chart blocks along the cell's axes — x stays x, the spin axis is Y, y is −Z. Two node-start releases
+  at different ticks stand at different points; a release through a position stands at that position
+  whatever the tick. A satellite with no orbit, a body the universe does not name,
+  or a cell with no lattice gives no point. `SatellitePlacement.java:249-277`, `SatelliteOrbit.java:162-191`.
   FOR: maintainer 2026-10-20: *"У нас и корабль "стоит" на орбите. Спутник будет так же стоять"*.
 - **MECH-SAT-16 [V][BEH] Release: the orbit is chosen on the guidance computer.** When a rocket deploys
   a hatch's satellite, the orbit is the body's at the altitude and inclination set on its guidance
@@ -153,7 +160,10 @@ packets (network-wire), `BiomeHandler`/`TerraformingHelper`/`WeightEngine`/
   to its sphere of influence (beyond it the satellite is no longer in its frame). Outside them, or about
   a body with no size, mass or sphere, no orbit exists: the satellite stays in the hatch and the pilot is
   told. The guidance computer's screen shows the range and whether the setting is inside it — the server
-  computes it, the client is told. `EntityRocket.java:2608-2650`, `SatellitePlacement.java:107-169`,
+  computes it, the client is told. A release through a craft that holds a place — the flight computer's
+  release tab or the satellite bay's own button — computes the orbit from where the craft stands instead:
+  radius, node and start phase from the place, the inclination the player's inside the admissible range
+  or the purpose's default (C34-7..C34-10, MECH-SAT-34). `EntityRocket.java:2608-2650`, `SatellitePlacement.java:114-211`,
   `TileGuidanceComputer.java` (`statedReleaseAltitudeM`, `computeReleaseStatus`). FOR: maintainer
   2026-10-20, choosing how a satellite gets its orbit: the altitude and inclination set at launch on the
   rocket's guidance computer, the planet's orbit line by default; 2026-10-21 on the bounds: *"да"*.
@@ -318,8 +328,9 @@ through `sendChanges` window props. `TileTerraformingTerminal.writeToNBT`/`readF
 re-derived each tick from redstone + chip, and `powergen`/`blockpertick` exist only as packet-22 wire fields (transient).
 `SatelliteSpyTelescope` NBT bodies are empty. [V] `TileTerraformingTerminal.java:301,349`
 
-A released satellite writes `orbit` {`radius`, `inclination`, `node`, `mu`, `epoch`} beside its other keys;
-absent means no orbit (not yet released, or a mission). Its parts are the chassis item's `inv`, inside `item`;
+A released satellite writes `orbit` {`radius`, `inclination`, `node`, `mu`, `epoch`, `u0`} beside its
+other keys — `u0`, the argument of latitude at the epoch (radians), only when it is not zero, so a
+node-start release saves exactly the keys it always did (C34-3); absent means no orbit (not yet released, or a mission). Its parts are the chassis item's `inv`, inside `item`;
 each part that has taken dose carries `radiationDose` (Gy) on its own item. Every satellite writes `life`
 {`segments`, `energyCarry`, `collectionCarry`, `journal` {`entries` [{`tick`, `phase`, `kind`, `count`,
 `slot`}], `dropped`}}; a dosimeter adds `readings` {`readings` [{`tick`, `phase`, `rate`?,
@@ -334,7 +345,8 @@ confirmed by actual contact; first-probe rows are not attributed to that satelli
 exist, `protonRate` and `electronRate` travel with their row and its total is derived from them.
 A found total-only record leaves the components unknown; it is not split.
 The guidance computer writes `releaseAltitude` (metres, only when one is set) and `releaseInclination`
-(degrees). `EntitySatellite` writes nothing: it is never saved. Its attitude rides two synced data
+(degrees); the flight computer writes `releaseInclination` (degrees, only while its release tab's box
+holds a number — a blank box is the purpose's default, C34-8). `EntitySatellite` writes nothing: it is never saved. Its attitude rides two synced data
 parameters (unit vectors as `Rotations`); its satellite id rides the spawn data.
 
 ## Invariants
@@ -388,18 +400,25 @@ parameters (unit vectors as `Rotations`); its satellite id rides the spawn data.
   two registered changers stop at the ordinary limit, then only the one acted on accepts the
   expanded queue; further requests cannot exceed either limit.
 - **INV-SAT-11 [T][SYS] The phase is the clock's.** At every tick a released satellite's position lies at
-  its orbit's radius from the body; one period of `2π√(r³/μ)` later it is where it was; at release it lies
-  at the node under the body's meridian 0; a quarter period after the node it stands at the latitude of
-  its inclination. REGIONS: `equatorial`, `inclined`, `polar`, `retrograde`. Pinned by
-  `SatelliteLawsTest#thePhaseIsTheClocks`. FOR: maintainer 2026-10-20, asked *"фазу считать по времени из
-  элементов орбиты"*, answered *"этот"*.
+  its orbit's radius from the body; one period of `2π√(r³/μ)` later it is where it was; at a node-start
+  release it lies at the node under the body's meridian 0, at a release through a position at that
+  position; a quarter period after the node it stands at the latitude of
+  its inclination. REGIONS: `equatorial`, `inclined`, `polar`, `retrograde`, `u0 ≠ 0`. Pinned by
+  `SatelliteLawsTest#thePhaseIsTheClocks` — every region, `u0 ≠ 0` through its epoch-argument legs; the
+  epoch argument's own clause is C34-1, pinned by
+  `SatelliteLawsTest#thePhaseIsTheClocksThroughItsEpochArgument`. FOR: maintainer
+  2026-10-20, asked *"фазу считать по времени из элементов орбиты"*, answered *"этот"*.
 - **INV-SAT-12 [T][SYS] Standing still is orbiting.** A satellite's standing point lies at its orbit's
   radius from the body, along its place on the orbit at release; carried onto the cell's axes, every
-  length is kept and the frame's handedness with it. Pinned by `SatelliteLawsTest#standingStillIsOrbiting`. FOR:
+  length is kept and the frame's handedness with it. A release through a position stands at that
+  position, and the position a displacement realizes round-trips this mapping (C34-5). Pinned by
+  `SatelliteLawsTest#standingStillIsOrbiting`; the round-trip half is C34-5's, pinned by
+  `SatelliteLawsTest#aDisplacementRealizesThePositionItsStandingPointReports`. FOR:
   maintainer 2026-10-20: *"Спутник будет так же стоять. Это некоторое приближение понятия "на орбите""*.
 - **INV-SAT-13 [T][SYS] Releases at different ticks stand apart.** Two satellites released onto the same
   altitude and inclination at different ticks of one rotation stand at different points; released at the
-  same tick, at the same point. Pinned by `SatelliteLawsTest#releasesAtDifferentTicksStandApart`. FOR:
+  same tick, at the same point — a node-start release; two releases through one position stand at that
+  position whatever the tick (C34-2). Pinned by `SatelliteLawsTest#releasesAtDifferentTicksStandApart`. FOR:
   maintainer 2026-10-21, on the point taken from the place on the orbit at release: *"ок"*.
 - **INV-SAT-14 [T][SYS] The attitude is computed from the tick.** The power-generation direction is the
   unit vector from the satellite's point to the NEAREST star at that tick, the dish's the unit vector to
@@ -673,6 +692,18 @@ parameters (unit vectors as `Rotations`); its satellite id rides the spawn data.
   held measurements are the model's term (*"по рекомендациям"*); 2026-10-25, a region is a cell under the
   satellite, the held readings are the terminal's, the expectation is the region's mean or the orbit's,
   shown on the reading's row (*"рекомендации принимаю"*).
+- **MECH-SAT-34 [V][BEH] Release through where the craft stands.** The flight computer's release tab
+  and the satellite bay's own button put a hatch's satellite on the orbit computed through the acting
+  craft's place: the site — the craft's pose when the tile rides one (a ship-aboard tile's own
+  coordinates being its shipyard address), its own position when it rides none, the body its world's
+  cell orbits, the clock read once — is resolved by one computation both surfaces call; the inclination
+  is the player's stated inside the admissible range, else the purpose's default; the want is shown
+  beside what the place admits; a refusal keeps what the hatch holds. The clauses are C34-7..C34-10's.
+  `satellite/SatelliteRelease.java:82-198`, `satellite/SatellitePlacement.java:176-239`
+  (`tile/TileAdvancedFlightComputer.java` `getModules`/`confirmRelease`, net ids 0–3;
+  `tile/hatch/TileSatelliteHatch.java` `useNetworkData`, net id 0). FOR: maintainer 2026-12-21, «Почему
+  нельзя выпустить там, где стоит корабль?» — the equator-pinned standing point is an upstream
+  deficiency, the fix is upstream.
 
 ## Failure modes & edge cases
 
@@ -693,7 +724,11 @@ parameters (unit vectors as `Rotations`); its satellite id rides the spawn data.
 - **Packets (C2):** `PacketMachine` id 22 (terraforming terminal power/rate sync),
   ids 100/101 (terminal connect/erase), id -1/-2 (store/load data); `PacketAirParticle` /
   `PacketFluidParticle` (weather visuals) — all owned by network-wire, consumed here.
-  `TileTerraformingTerminal.java:145`, `TileSatelliteTerminal.java:323`, `SatelliteWeatherController.java:120`
+  The ship-side release rides the same channel: the flight computer's tab ids 0 (tab switch),
+  1 (stated inclination), 2 (confirm, naming the hatch by its position), 3 (the computed plan,
+  server→client), and the satellite hatch's own release id 0 (C34-10).
+  `TileTerraformingTerminal.java:145`, `TileSatelliteTerminal.java:323`, `SatelliteWeatherController.java:120`,
+  `TileAdvancedFlightComputer.java:96-99`, `TileSatelliteHatch.java:40`
 - **GUI sync:** `SatelliteData` overrides `numberChangesToSend`/`sendChanges`/`onChangeReceived`
   to stream `lastActionTime` as four 16-bit window properties. `SatelliteData.java:156`
 - **Registry (C3):** satellite *types* keyed via `SatelliteRegistry.getKey(class)` in
@@ -746,6 +781,10 @@ another system); the terminal's client copy, MECH-SAT-32 →
 → `E1SatelliteFailureOnTheTerminalExpeditionE2ETest` (expedition E1). Not pinned: the text the pages draw from that copy (render); scanning types → `ScanningSatelliteTickContractTest`,
 `SatelliteTypeBehaviourTest`, `ScanningSatelliteContractTest`; lifecycle →
 `SatelliteLifecycleSmokeTest`, `SatelliteCoverageGapsTest`.
+The ship-side release: C34-1..C34-6 → `SatelliteLawsTest` (unit); C34-7..C34-9 →
+`ShipSideSatelliteReleaseGroupTest` (server, both surfaces driven through the real packet path);
+C34-10's wiring is read in code, its client rendering not pinned (no client leg — the panel's
+strings and layout are the screen's, and the act it confirms is pinned server-side).
 
 ## Open questions
 

@@ -407,12 +407,14 @@ engines: `engineFeed`, `exhaustVelocityFactor`, `coreThermalPower`, `coreTempera
 `maxData`, `weight`, `powerGeneration`, `powerStorage`, `satelliteId`, `satelliteName`.
 `DataStorage`: `Data`, `maxData`, `DataType`, `locked`. `SatelliteBase`: `dataType`, `item`,
 `properties`, `dimId`, `equipmentSince` (space-clock tick, only when known), and `orbit` once released — `radius` (m), `inclination` (rad), `node` (rad), `mu`
-(m³/s²), `epoch` (tick); absent means no orbit; and `life` — `segments`, `energyCarry`, `collectionCarry`,
+(m³/s²), `epoch` (tick), `u0` (rad, the argument of latitude at the epoch, only when not zero — C34-3);
+absent means no orbit; and `life` — `segments`, `energyCarry`, `collectionCarry`,
 `journal` {`entries` [{`tick`, `phase`, `kind`, `count`, `slot`}], `dropped`}. `SatelliteDosimeter`:
 `readings` {`readings` [{`tick`, `phase`, `rate`?, `protonRate`?, `electronRate`?}], `dropped`},
 with the measured-channel/absence convention stated above. A satellite part's
 item: `radiationDose` (Gy), once it has taken any. `TileGuidanceComputer`: `releaseAltitude` (m, only when
-set) and `releaseInclination` (degrees). `EntitySatellite` is never saved. `StellarBody`: `id`, `name`, `posX`/`Y`/`Z`, `size`, `temperature`,
+set) and `releaseInclination` (degrees); `TileAdvancedFlightComputer`: `releaseInclination` (degrees, only
+while its release tab's box holds a number — C34-8). `EntitySatellite` is never saved. `StellarBody`: `id`, `name`, `posX`/`Y`/`Z`, `size`, `temperature`,
 `seperation`, `diskAngle`, `isBlackHole`, `subStars`, `companionTheta`.
 
 **items** — `ItemStationChip` (stack): `name`, `dimid`, `x`/`y`/`z` (float).
