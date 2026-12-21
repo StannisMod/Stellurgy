@@ -27,8 +27,9 @@ import static org.junit.Assert.*;
  * {@code unit/XMLPlanetLoaderTest}. This class drives {@code readAllPlanets()}
  * through actual XML fixtures and verifies every parsed field (DIMID
  * resolution, atmosphere/gravity clamping, weather field preservation,
- * defaults, parent/child planet hierarchy), and the two-halves law of the
- * read itself: what a refused body consumes (INV-XML-08/-09).</p>
+ * defaults, parent/child planet hierarchy), the two-halves law of the
+ * read itself: what a refused body consumes (INV-XML-08/-09), and what a
+ * refusal releases (INV-XML-10).</p>
  */
 public class XMLPlanetLoaderTest {
 
@@ -263,16 +264,13 @@ public class XMLPlanetLoaderTest {
      * The moon's own loadability under a healthy parent is not this tier's to show — linking a moon
      * to its parent resolves the parent's star through the side's manager (MECH-XML-01's one
      * exception), which a fast tier has none of — and is pinned booted by
-     * {@code PlanetDefsAuthoringTest#aNestedPlanetIsMadeAChildOfTheBodyItIsWrittenInside}.</p>
+     * {@code PlanetDefsAuthoringTest#aNestedPlanetIsMadeAChildOfTheBodyItIsWrittenInside}. The
+     * known-set verdict is green by construction for a parse-phase fault — nothing of the subtree
+     * is written — and since INV-XML-10's release law began cleaning even deferred refusals, no
+     * single sabotage reddens it here: its red side, a mark surviving a refusal, is witnessed on
+     * INV-XML-10's pin, against the clearing itself.</p>
      */
     @Pins("INV-XML-09")
-    @RedWitness(verdict = "marks itself known", member = "PlanetFileFormat#parsePlanet",
-            at = "throw new IllegalArgumentException(\"planet '\" + decl.name + \"' lists a <\""
-                    + " + ELEMENT_GAS + \"> of its own; what can be harvested is what its air holds, so\""
-                    + " + \" state the gas inside <\" + ELEMENT_ATMOSPHERE + \"> instead\");",
-            replacedBy = "decl.mass = null; decl.radius = null;",
-            fails = "a parent's shape fault must refuse its subtree before any body in it marks itself known",
-            on = "2026-12-21")
     @RedWitness(verdict = "claims an id", member = "PlanetFileFormat#parsePlanet",
             at = "throw new IllegalArgumentException(\"planet '\" + decl.name + \"' lists a <\""
                     + " + ELEMENT_GAS + \"> of its own; what can be harvested is what its air holds, so\""
@@ -318,6 +316,65 @@ public class XMLPlanetLoaderTest {
                         + "after the fault " + bodyNamed(faulted, "After").getId() + ", with it absent "
                         + bodyNamed(bare, "After").getId(),
                 bodyNamed(bare, "After").getId(), bodyNamed(faulted, "After").getId());
+    }
+
+    /**
+     * INV-XML-10: the per-planet guard's refusal releases every initially-known mark the refused
+     * definition's subtree wrote — the body's own and its already-applied children's. The fixture
+     * is the measured shape of the ruled defect: a parent that marks itself and carries a marked
+     * moon, refused once both marks are written (the parent states no bulk, so its walk closes on
+     * a refusal — the sizeless throw in a booted tier, the moon-link ask for a side manager in
+     * this one; the guard's release is the same decision under either trigger).
+     *
+     * <p>Acceptance, stated before the run: the faulted file leaves the galaxy's initially-known
+     * set exactly what the bare file leaves it — the overworld's 0, nothing more. Liveness: a
+     * top-level body marking itself known loads and IS marked, so an equal pair is two marks
+     * released, not a mark that never lands. The moon's own loadability under a healthy parent is
+     * not this tier's to show (MECH-XML-01's one exception) and is pinned booted by
+     * {@code PlanetDefsAuthoringTest#aNestedPlanetIsMadeAChildOfTheBodyItIsWrittenInside}.</p>
+     */
+    @Pins("INV-XML-10")
+    @RedWitness(member = "XMLPlanetLoader#readAllPlanets",
+            at = "into.getInitiallyKnownPlanets().removeAll(markedKnownIds);",
+            replacedBy = ";",
+            fails = "a definition the guard refuses releases the known marks its subtree wrote",
+            on = "2026-12-21")
+    @Test
+    public void aRefusedDefinitionReleasesTheKnownMarksItWrote() throws Exception {
+        String markedMoon = unstatedBody("Led", "    <isKnown>true</isKnown>\n");
+        DimensionManager markedGalaxy = freshGalaxy();
+        XMLPlanetLoader.DimensionPropertyCoupling marked = read("release-marked.xml",
+                anchorStar(unstatedBody("Marked", "    <isKnown>true</isKnown>\n")), markedGalaxy);
+        DimensionManager faultedGalaxy = freshGalaxy();
+        XMLPlanetLoader.DimensionPropertyCoupling faulted = read("release-faulted.xml",
+                anchorStar("  <planet name=\"Carrier\">\n"
+                        + "    <isKnown>true</isKnown>\n"
+                        + markedMoon
+                        + "  </planet>\n"
+                        + unstatedBody("After", "")), faultedGalaxy);
+        DimensionManager bareGalaxy = freshGalaxy();
+        XMLPlanetLoader.DimensionPropertyCoupling bare = read("release-bare.xml",
+                anchorStar(unstatedBody("After", "")), bareGalaxy);
+
+        DimensionProperties markedBody = bodyNamed(marked, "Marked");
+        assertNotNull("LIVENESS: a body whose definition is not refused must load: "
+                + bodyNames(marked), markedBody);
+        assertTrue("LIVENESS: a body that loads marks itself known — the mark the refused "
+                        + "definition's subtree must have written and its refusal must release: known="
+                        + markedGalaxy.getInitiallyKnownPlanets(),
+                markedGalaxy.getInitiallyKnownPlanets().contains(markedBody.getId()));
+        assertNull("ARRANGED: the parent must be refused with its whole subtree: "
+                + bodyNames(faulted), bodyNamed(faulted, "Carrier"));
+        assertNull("ARRANGED: and its marked moon must be discarded with it, though the moon "
+                + "itself states bulk: " + bodyNames(faulted), bodyNamed(faulted, "Led"));
+        assertNotNull("LIVENESS: the body after the refused definition must load from the faulted "
+                + "file: " + bodyNames(faulted), bodyNamed(faulted, "After"));
+
+        assertEquals("a definition the guard refuses releases the known marks its subtree wrote — "
+                        + "the galaxy's initially-known set gains nothing from the refused subtree: with "
+                        + "the refusal " + faultedGalaxy.getInitiallyKnownPlanets() + ", without the "
+                        + "subtree " + bareGalaxy.getInitiallyKnownPlanets(),
+                bareGalaxy.getInitiallyKnownPlanets(), faultedGalaxy.getInitiallyKnownPlanets());
     }
 
     private XMLPlanetLoader.DimensionPropertyCoupling load(String name, String xml) throws Exception {

@@ -606,9 +606,15 @@ public class XMLPlanetLoader {
      * the unguarded weather and ring-angle parses still throw past this body's claimed id into the
      * per-planet guard of {@link #readAllPlanets}, the sizeless refusal still fires after a body's
      * moons are built, and the ids a dropped body burned stay burned, exactly as they did when one
-     * walk did both halves.</p>
+     * walk did both halves. The initially-known marks are the one claim that does NOT survive a
+     * refusal: the guard releases every mark the refused definition's subtree wrote, so no id is
+     * left answering "known" with no body behind it.</p>
+     *
+     * @param markedKnownIds every initially-known id this definition's subtree INTRODUCES, filled
+     *                       as the marks are written so the guard can release them on refusal
      */
-    private List<DimensionProperties> applyPlanet(PlanetDeclaration decl, StellarBody star, DimensionManager into) {
+    private List<DimensionProperties> applyPlanet(PlanetDeclaration decl, StellarBody star, DimensionManager into,
+            List<Integer> markedKnownIds) {
         List<DimensionProperties> list = new ArrayList<>();
 
         // A body that states its id takes that id below; only a body that states none is given one.
@@ -984,10 +990,15 @@ public class XMLPlanetLoader {
                 properties.getRequiredArtifacts().add(stack);
         }
         if (decl.isKnown) {
-            into.getInitiallyKnownPlanets().add(properties.getId());
+            // Recorded only when the mark is new: a body restating an id the galaxy already knows
+            // (the overworld's 0, say) must not arm its own refusal to strip a mark that
+            // pre-existed it — the refusal releases what THIS definition took, nothing else.
+            if (into.getInitiallyKnownPlanets().add(properties.getId())) {
+                markedKnownIds.add(properties.getId());
+            }
         }
         for (PlanetDeclaration childDecl : decl.children) {
-            List<DimensionProperties> childList = applyPlanet(childDecl, star, into);
+            List<DimensionProperties> childList = applyPlanet(childDecl, star, into, markedKnownIds);
             if (childList.size() > 0) {
                 DimensionProperties child = childList.get(0); // First entry in the list is the child planet
                 properties.addChildPlanet(child);
@@ -1245,9 +1256,14 @@ public class XMLPlanetLoader {
                     // Isolate each planet: a malformed definition (e.g. an ore name
                     // from a mod that isn't installed) is logged and skipped rather
                     // than aborting the whole config load. See issue #77.
+                    // The initially-known marks this definition writes, kept so the refusal below
+                    // releases exactly what it took: the discarded subtree's bodies are gone, and
+                    // a mark they leave behind would answer "known" for ids that resolve to nothing.
+                    List<Integer> markedKnownIds = new ArrayList<>();
                     try {
-                        coupling.dims.addAll(applyPlanet(PlanetFileFormat.parsePlanet(planetNode), star, into));
+                        coupling.dims.addAll(applyPlanet(PlanetFileFormat.parsePlanet(planetNode), star, into, markedKnownIds));
                     } catch (RuntimeException e) {
+                        into.getInitiallyKnownPlanets().removeAll(markedKnownIds);
                         Stellurgy.logger.warn("Skipping malformed planet definition under star '"
                                 + star.getName() + "' — check your planetDefs.xml: " + e, e);
                     }
