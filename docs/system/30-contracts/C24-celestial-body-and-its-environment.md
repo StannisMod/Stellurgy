@@ -76,12 +76,16 @@ layers **above** and **below** it are missing.
 - **BODY-14** `[PLANNED]` **A descriptor is DERIVED** from the sample or from the body's own parameters, and is
   **never stored**. Time statistics — field variability, reconnection activity — are **parameters of the
   body's model**, not accumulated history.
-- **BODY-15** `[PLANNED]` **A site is a CONJUNCTION over descriptor ranges**, never a body type. A type test is a
+- **BODY-15** `[PARTIAL — the first two site predicates are written]` **A site is a CONJUNCTION over descriptor ranges**, never a body type. A type test is a
   proxy for a conjunction nobody wrote down, and it fails the moment another object reproduces the
   conditions. The consequence is required, not incidental: **a predicate must be able to find a site nobody
-  authored.**
-- **BODY-16** `[PLANNED]` **A predicate is evaluated against TRUTH for a mechanic and against KNOWLEDGE for a
+  authored.** The saddle and magnetotail predicates (`SaddlePredicate`, `MagnetotailPredicate`, MECH-ENV-13/14)
+  hold the shape: conjunctions over one sample, time-dependent, finding unauthored sites; the descriptor
+  vocabulary BODY-18's set names is what later predicates draw from.
+- **BODY-16** `[PARTIAL — held by the first two predicates]` **A predicate is evaluated against TRUTH for a mechanic and against KNOWLEDGE for a
   readout.** One predicate, two inputs; never two predicate sets. A UI may not read the true environment.
+  The predicates take the sample and only the sample (`EnvironmentSampler` is the law layer's only view of
+  a world), so the shape is held by construction and pinned (INV-ENV-09).
 - **BODY-17** `[PLANNED]` **A measured QUANTITY and a derived DESCRIPTOR are different vocabularies and never
   merge.** A quantity is what an instrument reads and what a carrier holds (`DataStorage.DataType`, extended —
   one vocabulary, no second scanner); a descriptor is computed from the sample or from the
@@ -125,8 +129,9 @@ re-create:
 | BODY-1..7 | **not written** — there is no classification layer at all; the archetype is discarded at generation |
 | BODY-6, BODY-9 | **not written, and today's code answers differently**: `isBlackHole` is a boolean on `StellarBody` read at many call sites, and the light derivation reads it (`lightMultiplier *= 0.25`, with a comment admitting it is a substitute). Those call sites are the size of the rewrite, not a count of breaches |
 | BODY-8, BODY-10 | **held by accident** — mechanics read mass/size/temperature because nothing else exists to read. The clause must survive the arrival of axes |
-| BODY-11..13 | **the query is written for the first providers**: `PlanetEnvironment#sample` returns one bundle — field (dipole and tail together), trapped dose, gravity and the tail's plasma — all analytic, nothing voxelised, the one representation; `MagnetosphereDerivation`, `MagnetotailDerivation` and `SatelliteLife#bodyEnvironment` are its only construction sites. The descriptor layer (BODY-14..18) is what remains |
-| BODY-14..16 | **not written** |
+| BODY-11..13 | **the query is written for the first providers**: `PlanetEnvironment#sample` returns one bundle — field (dipole and tail together), trapped dose, gravity and the tail's plasma — all analytic, nothing voxelised, the one representation; `MagnetosphereDerivation`, `MagnetotailDerivation` and `SatelliteLife#bodyEnvironment` are its only construction sites |
+| BODY-14, BODY-17, BODY-18 | **not written** — no descriptor vocabulary exists yet; the predicates below read the sample's members directly |
+| BODY-15, BODY-16 | **the shape is written and pinned for the first two site predicates** — `SaddlePredicate` and `MagnetotailPredicate` (MECH-ENV-13/14, C33's DIFF-2/3): conjunctions over one sample, time-dependent, finding unauthored sites, one predicate answering truth and knowledge by the members each reports. More predicates extend the set; the descriptor vocabulary they will draw from is BODY-18's, still unwritten |
 
 **The shape this contract shares with `C21`**: C21 states what an atmosphere's EXTENT is (the holder's), so
 a reader cannot fill the silence with an assumption. BODY-11 states the query's shape and BODY-13 its

@@ -20,21 +20,25 @@ public final class LocalMagnetotail {
     private final double fieldVariability;
     private final double coherentRegionScaleM;
     private final double eventDurationS;
+    private final double sheetHalfThicknessM;
 
     private LocalMagnetotail(Vector3d field, double plasmaDensityPerCm3, double plasmaFlowKmPerS,
-                             double fieldVariability, double coherentRegionScaleM, double eventDurationS) {
+                             double fieldVariability, double coherentRegionScaleM, double eventDurationS,
+                             double sheetHalfThicknessM) {
         this.field = field;
         this.plasmaDensityPerCm3 = plasmaDensityPerCm3;
         this.plasmaFlowKmPerS = plasmaFlowKmPerS;
         this.fieldVariability = fieldVariability;
         this.coherentRegionScaleM = coherentRegionScaleM;
         this.eventDurationS = eventDurationS;
+        this.sheetHalfThicknessM = sheetHalfThicknessM;
     }
 
     static LocalMagnetotail of(Vector3dc field, double plasmaDensityPerCm3, double plasmaFlowKmPerS,
-                               double fieldVariability, double coherentRegionScaleM, double eventDurationS) {
+                               double fieldVariability, double coherentRegionScaleM, double eventDurationS,
+                               double sheetHalfThicknessM) {
         return new LocalMagnetotail(new Vector3d(field), plasmaDensityPerCm3, plasmaFlowKmPerS,
-                fieldVariability, coherentRegionScaleM, eventDurationS);
+                fieldVariability, coherentRegionScaleM, eventDurationS, sheetHalfThicknessM);
     }
 
     /** The tail's own magnetic field here, tesla — its contribution to the sample's total field. */
@@ -68,5 +72,13 @@ public final class LocalMagnetotail {
     /** The event duration {@code tau}, seconds — how long one coherent variation event lives. */
     public double eventDurationS() {
         return eventDurationS;
+    }
+
+    /**
+     * The current sheet's half-thickness {@code delta}, metres — the same kind of structure
+     * parameter as {@code L} and {@code tau}: the tail states it, the whole sheet shares it.
+     */
+    public double sheetHalfThicknessM() {
+        return sheetHalfThicknessM;
     }
 }

@@ -1,10 +1,10 @@
 ---
 id: environment
 owns: [environment/]
-entrypoints: [PlanetEnvironment#sample, PlanetEnvironment#accruedDose, MagnetosphereDerivation#derive, MagnetotailDerivation#derive]
+entrypoints: [PlanetEnvironment#sample, PlanetEnvironment#accruedDose, MagnetosphereDerivation#derive, MagnetotailDerivation#derive, DifferentialResponse#reading, SaddlePredicate#qualifies, MagnetotailPredicate#qualifies, CoefficientIdentification#identify]
 depends-on: [util-core]
 depended-by: [satellite]
-contracts: [C24]
+contracts: [C24, C33]
 confidence: high
 ---
 
@@ -15,15 +15,21 @@ traps, its gravity and the magnetotail its field drags out — asked as a query 
 moment, never stored and never ticked. The first providers are a planet's magnetosphere: a tilted,
 offset dipole whose trapped-particle belts give one low orbit a high-dose and a low-dose segment by
 geometry alone; the gravity family the body and its named companions make; and the Harris current
-sheet the wind stretches anti-sunward of the magnetopause.
+sheet the wind stretches anti-sunward of the magnetopause. Over the providers sits the law layer:
+the site predicates that name where a differential instrument's arms go, and the ONE
+differential-response law that predicts what it reads there — the same law for every site, the same
+predicate for truth and knowledge.
 
 ## Responsibility boundary
 
 Owns: the environment bundle, the planetary dipole and its belts, the dose accrued along a path, the
 derivation of a body's dipole from its bulk, spin and seed, the gravity family a body's environment
 sums (the point-mass chain, its closed two-body reference, and the bundle's gravity members), the
-magnetotail and its derivation from the dipole, and a body's turn and day (how it turns, the
-sidereal turn its solar day implies, the local solar time at a place).
+magnetotail and its derivation from the dipole, a body's turn and day (how it turns, the
+sidereal turn its solar day implies, the local solar time at a place), the site predicates, the
+differential-response law with its calibration, its controls, its apparatus systematic and its
+engineered source, the gradiometer envelope its signals are judged against, and the identifiability
+verdicts a record series earns.
 Types here that need neither registration nor the mod's bootstrap live in the mod's pure root (`src/pure/java`),
 keeping their packages; the `checkModuleBoundary` build task holds that line.
 Does NOT own: where a body's mass, radius, spin and seed come from (`universe`, `dimension-planets`),
@@ -49,6 +55,16 @@ holds (a measurement is the vocabulary of `DataType`).
 | `Magnetotail` | the tail as a query: the Harris sheet's field, plasma and scales at a point |
 | `MagnetotailDerivation` | a body's tail from its dipole and the star's position law |
 | `LocalMagnetotail` | the tail at one point: its own field contribution, its plasma, its scales |
+| `SaddlePredicate` / `MagnetotailPredicate` | the first two site predicates: conjunctions over one sample, two inputs (C24's BODY-15/16) |
+| `EnvironmentSampler` | one query into an environment model — the law layer's only view of a world |
+| `DifferentialResponse` | the differential-response law: one reading `y = A_g X_g + A_e X_e`, the algebraic and retarded regimes |
+| `DifferentialReading` | one reading: the two channels, the prediction, the systematic, the regime ratios, the control |
+| `VacuumCalibration` | the universe's explicit constants the law reads — anchors stated, world-constant |
+| `GradiometerNoise` | the benchmark gradiometer's envelope: the ASD and the floor over a window |
+| `ControlConfiguration` | the four controls: nominal, field-off, reversed current, dummy load |
+| `ApparatusMass` | one point-like apparatus mass, the matter systematic's input |
+| `EngineeredCoil` | the engineered source: exact loop field, retarded profiles, availability, and its energy ledger |
+| `CoefficientIdentification` | what a record series supports: identified, correlated, or degenerate with the null direction |
 | `Trajectory` | a path about a body over time, as the dose integration consumes it |
 | `BodyRotation` | how a body turns: meridian 0's angle at a tick — the one rule the field and a satellite's release share |
 | `SolarDay` | a body's day: the sidereal turn its solar day implies, and the local solar time at a longitude and tick |
@@ -116,8 +132,8 @@ holds (a measurement is the vocabulary of `DataType`).
   frame-independent in the Newtonian limit anyway. Each companion's position is read through its own
   law at the ASKED tick — a query, never a snapshot. Pinned by
   `PlanetEnvironmentLawsTest#theSampleAgreesWithTheSaddleItIsPinnedAgainst`. `GravityFamily.java:60-105`,
-  `LocalGravity.java:28-70`. FOR: the E2 environment checkpoint (ratified 2026-12-20), which asks for the
-  sample as the pair net-force-plus-differential, not a field magnitude alone.
+  `LocalGravity.java:28-70`. FOR: C24's BODY-15 — the saddle predicate's legs read exactly this
+  pair net-force-plus-differential, not a field magnitude alone.
 - **MECH-ENV-09 [T][SYS] The two-body saddle — the analytic reference.** Two point masses on one axis:
   the pulls cancel at `d/(1 + √(mu2/mu1))` from mass 1, a saddle of the field's magnitude and not an
   equilibrium; there the axial tidal component is `2(mu1/x³ + mu2/(d−x)³)` and the field-magnitude curve
@@ -142,7 +158,8 @@ holds (a measurement is the vocabulary of `DataType`).
   dipolarization front — |ΔB| above 4 nT at 42% of fronts — stated relative to the lobe field. Pinned by
   `PlanetEnvironmentLawsTest#theTailsReachIsTheTwoAnchoredFit`,
   `PlanetEnvironmentLawsTest#theTailsFieldAndPlasmaAreTheSheetItDrags`. `Magnetotail.java:76-126`,
-  `MagnetotailDerivation.java:30-115`. FOR: the E2 environment checkpoint (ratified 2026-12-20): the home
+  `MagnetotailDerivation.java:30-115`. FOR: C24's BODY-15/16 — the tail-site predicate reads the
+  member this derivation produces, and the home
   tail stays legal and coarse — a parametric shape, not a simulation.
 - **MECH-ENV-11 [T][SYS] The sample's field is the TOTAL.** Where the point is in the tail, the bundle's
   magnetic field is the dipole's and the tail's together; the tail's own contribution is reported as its
@@ -156,7 +173,102 @@ holds (a measurement is the vocabulary of `DataType`).
   Companion positions are the chart's block deltas carried into the sample's frame the way `starDirection`
   carries them — x stays x, the cell's Y is the spin axis, its Z is −y — at 250 m a chart block, read at
   the asked tick. Pinned by `PlanetEnvironmentLawsTest#theEnvironmentAboutABodyNamesItsMoonsAndItsDominantStar`.
-  `SatelliteLife.java:286-365`. FOR: the E2 environment checkpoint (ratified 2026-12-20).
+  `SatelliteLife.java:286-365`. FOR: C24's BODY-15 — a site predicate's sample is only as wide as
+  the chain that names a body's companions.
+- **MECH-ENV-13 [T][SYS] The saddle-site predicate.** A CONJUNCTION over one sample, in the order
+  the legs fail: the tidal gradient at least the one-hour gradiometer floor (MECH-ENV-19) — the
+  discriminator against empty space, which is low-|g| without being a saddle; the net pull |g| —
+  the INERTIAL resultant, never a rotating-frame effective potential — no larger than the
+  differential across the instrument's baseline, which ties the qualifying REGION to wherever the
+  masses have put the force-zero THIS TICK; and no magnetotail member. REGIONS: `the checkpoint saddle`,
+  `an unauthored pair`, `a moving pair`, `inside a tail`. Pinned by
+  `PlanetEnvironmentLawsTest#theSaddlePredicateQualifiesTheCheckpointSaddleAndRefusesWhatIsBesideIt`,
+  `PlanetEnvironmentLawsTest#anUnauthoredBinaryPairIsASaddleSiteByTheSameLegs`,
+  `PlanetEnvironmentLawsTest#theSaddleRegionMovesWithItsMassesAndNothingStoresIt`,
+  `PlanetEnvironmentLawsTest#onePredicateAnswersBothSidesItIsGiven`. `SaddlePredicate.java:43-63`.
+  FOR: C24's BODY-15 — a predicate must find a site nobody authored.
+- **MECH-ENV-14 [T][SYS] The magnetotail-site predicate.** A conjunction over the tail's own
+  structure descriptors: a member at all; the coherent scale L at least the baseline (the variation
+  wider than the apparatus measuring it); the event duration at least the reference window,
+  INCLUSIVE — the home tail's derived τ is exactly 3600 s and sits on the boundary by the
+  derivation's own construction, so no threshold of this predicate may round it off the qualifying
+  side; positive field variability; and the current sheet's neighbourhood — plasma at least halfway
+  up the tail's own universal Harris profile (0.275 cm⁻³, midway between the lobes' 0.05 and the
+  sheet's 0.5) — never the far lobes. REGIONS: `the home sheet column`, `the home lobes`,
+  `a flapping sheet`, `a giant's sheet column`. Pinned by
+  `PlanetEnvironmentLawsTest#theTailPredicateTakesTheSheetsNeighbourhoodNotTheLobes`,
+  `PlanetEnvironmentLawsTest#theTailSiteMovesWithTheBodysTurn`,
+  `PlanetEnvironmentLawsTest#aGiantTailQualifiesByTheSameLegs`. `MagnetotailPredicate.java:58-79`.
+  FOR: C24's BODY-15 and the ruled ranking — home coarse, a giant precise, neither failing.
+- **MECH-ENV-15 [T][SYS] The differential-response law.** `y = A_g X_g + A_e X_e` with
+  `X_g = −n n ∂²K` and `X_e = −n n ∂²I` (K the tidal contraction, I the Maxwell scalar B² − E²/c²;
+  the providers of this generation report quasi-static magnetic fields only, so E ≡ 0 — the
+  electric term is carried in the form, not yet in a provider), evaluated as central second
+  differences over a caller-stated step (10 km holds the saddle's and the sheet's discretisation
+  under 1e-6 relative). Three samples serve both terms; one more at the next tick gives the
+  temporal ratio τ/(event scale). A sample without the gravity member is REFUSED — no reading is
+  predicted where the observable's gravitational channel is not a number. The reading carries the
+  regime ratios (ℓ over the tightest source scale, with the tail member's named sheet
+  half-thickness taken before any curvature inference — the inference is a fallback where no member
+  names the scale, polluted by background components that contribute magnitude without curvature)
+  and the matter systematic of the stated apparatus masses. Pinned by
+  `DifferentialResponseLawTest#theSaddleReadingIsTheLawsArithmeticOverItsAnchors`,
+  `DifferentialResponseLawTest#theSheetsReadingSitsInsideTheInstrumentWindow`,
+  `DifferentialResponseLawTest#aSampleWithoutTheGravityMemberHasNoReadingToPredict`,
+  `DifferentialResponseLawTest#theApparatusMassesAreTheReadingsSystematic`. `DifferentialResponse.java:104-155`.
+  FOR: C33's DIFF-1.
+- **MECH-ENV-16 [T][SYS] The engineered coil — the retarded regime.** A circular coil of stated
+  radius and energy budget, read on its axis at a stand-off of at least its modelling reach (12
+  radii — outside the source region, where the on-axis reduction's transverse Yukawa relation
+  holds; inside it the law REFUSES the stand-off rather than extend the relation past its domain).
+  The loop's field is the exact elliptic-integral field (AGM, machine-exact on the axis); three
+  source shapes — the coil's own B², its B_z (the ambient's cross term, odd in the current), and
+  the uniform ambient B² over the region — are convolved with the static Green function
+  e^{−κr}/4πℓ²r into axis profiles, tabulated out to four reaches and continued by their own
+  monopole. The response includes the first nonlinear correction (a/m)·q_interior. B_available is
+  the field at which the stored energy ∫B²/2µ₀ dV hits the stated budget; B_needed is the field at
+  which the nonlinear reading clears a stated signal-to-noise over a stated floor — both computed,
+  never assumed, and decided before any strong-field question. The energy ledger states the phase
+  and interaction densities, the damping dissipation to the apparatus's thermal reservoir, and the
+  phi hill's reaction load on the platform. Pinned by
+  `DifferentialResponseLawTest#anEngineeredCoilIsReadThroughTheRetardedOperator`,
+  `DifferentialResponseLawTest#theCoilsControlsAreItsOwnIdentities`,
+  `DifferentialResponseLawTest#bAvailableIsComputedAndExceedsWhatTheSweepNeeds`,
+  `DifferentialResponseLawTest#theCoilsPhiLedgerStatesItsReciprocalObligations`.
+  `EngineeredCoil.java:111-168`, `DifferentialResponse.java:157-241`. FOR: C33's DIFF-7.
+- **MECH-ENV-17 [T][SYS] The calibration the law reads.** Every constant explicit, anchored and
+  world-constant (C33's DIFF-4): τ = 3.6 s (the environment chain's tick), ℓ = 1e6 m (one decade
+  under the home sheet's half-thickness, so the nonlocal correction at the sheet is ~1 %), c_phi =
+  ℓ/τ = v_min (HYPER-28's one-field-constant obligation, checked not retuned), γ = 0.05 (relaxation
+  e-folds in 72 s; the driven quasi-static error at the home flap is 2.1e-4), δ = 1/6 (m = 3, a = 7),
+  A_g and A_e set by the saddle's signal sitting at three times the one-hour floor and the
+  sheet's at 2.7 times (the sheet's X_e is the TOTAL field's curvature — the dipole's transverse
+  part crosses the lobe field there, a term worth 11 %), Ψ* from the 6 mT homogeneous fold anchor, ε* from the fold's phase-energy closure. The
+  weak-scale degeneracy (Ψ* → hΨ* with amplitudes fixed) leaves every linear reading unchanged and
+  is broken only by nonlinear measurement. Pinned by
+  `DifferentialResponseLawTest#theCalibrationAnchorsRoundTrip`,
+  `DifferentialResponseLawTest#theWeakScaleDegeneracyIsExactUntilNonlinearityBreaksIt`.
+  `VacuumCalibration.java:76-79,131-263`. FOR: C33's DIFF-4, DIFF-5.
+- **MECH-ENV-18 [T][SYS] Identifiability.** A record series over (X_g, X_e, y) with a constant
+  nuisance marginalised: full rank identifies both coefficients (a saddle-and-sheet series recovers
+  the anchors to six digits); |ρ| ≥ 0.99 is a correlated ridge whose marginal uncertainty is
+  inflated by 1/√(1−ρ²) — ×7.09 at the threshold — and independent variation, not more records,
+  narrows it; collinear regressors are degenerate, and the result carries the null direction — the
+  coefficient-space move the series cannot see — which is the why a dataset that reduces to nothing
+  owes. The same records with one coefficient held from elsewhere identify the other exactly (the
+  corona two-arm statement). Pinned by
+  `DifferentialResponseLawTest#identifiabilityVerdictsRankWhatASeriesSupports`,
+  `DifferentialResponseLawTest#theCoronaDatasetReducesToNothingAndSaysWhyThenReduces`.
+  `CoefficientIdentification.java:195-263,266-298`. FOR: C33's DIFF-8, DIFF-9.
+- **MECH-ENV-19 [T][SYS] The gradiometer envelope.** The benchmark instrument's noise, reduced to
+  the one number its measurements are stated over: an amplitude spectral density of 20 mE/√Hz
+  (the conservative component pair, GOCE-class), reduced to a floor σ = ASD/√T over an integration
+  window by the matched-filter form. The reference window is one hour — 3600 s, chosen so the home
+  tail's own derived event duration sits exactly on the tail predicate's inclusive boundary. Pinned
+  by `PlanetEnvironmentLawsTest#theSaddlePredicateQualifiesTheCheckpointSaddleAndRefusesWhatIsBesideIt`
+  (the floor the structure leg reads against) and every signal-to-noise statement of
+  `DifferentialResponseLawTest`. `GradiometerNoise.java:19-44`. FOR: C33's DIFF-4 — the window the
+  anchors' signal-to-noise ratios are stated over.
 
 ## State & persistence
 
@@ -216,6 +328,30 @@ None. Every value is derived on demand from its inputs; nothing reaches NBT, the
   `PlanetEnvironmentLawsTest#theTailIsAbsentOutsideItsReachAndWhereNoStarLightsIt`. `Magnetotail.java:76-105`,
   `LocalEnvironment.java:60-90`. FOR: MECH-ENV-01's empty-vs-zero rule, carried to the newer members.
 
+- **INV-ENV-09 [T][SYS] One predicate, two inputs.** A site predicate is a static function of one
+  sample: the same conjunction answers the truth environment a mechanic runs against and the
+  knowledge model a readout displays, and there are never two predicate sets. The verdicts follow
+  the members each side reports — where they disagree, the disagreement is the models', and each
+  verdict is faithful to its own input. Pinned by
+  `PlanetEnvironmentLawsTest#onePredicateAnswersBothSidesItIsGiven`. FOR: C24's BODY-16.
+
+- **INV-ENV-10 [T][SYS] The reading chain refuses what it cannot predict, never stands in.** The
+  natural placements refuse the engineered-source controls (no current to reverse, no load to
+  dummy — a control that does nothing is a label); a sample without the gravity member has no
+  reading to predict; an absent magnetic field is the fact that there is none (B = 0), never a
+  missing value; and a stand-off inside the coil's source region is refused because the on-axis
+  reduction's transverse relation does not hold there. Pinned by
+  `DifferentialResponseLawTest#theNaturalPlacementsRefuseTheEngineeredControls`,
+  `DifferentialResponseLawTest#aSampleWithoutTheGravityMemberHasNoReadingToPredict`,
+  `DifferentialResponseLawTest#anEngineeredCoilIsReadThroughTheRetardedOperator`. FOR: INV-ENV-08's
+  empty-vs-zero rule, carried into the law layer.
+
+- **INV-ENV-11 [T][SYS] A reading is a bounded point query.** The natural reading costs exactly four
+  sampler queries and the coil's five; nothing ticks, no grid exists, unobserved space costs
+  nothing, and the same question asked twice answers the same because nothing was kept. Pinned by
+  `DifferentialResponseLawTest#aReadingIsABoundedPointQuery`; the budget also runs under the query
+  cost spike. FOR: C24's BODY-12 (nothing is voxelised), one layer out.
+
 ## Failure modes & edge cases
 
 - A point inside the absorbing sphere, or exactly on the dipole's axis, has no trapped dose.
@@ -244,6 +380,8 @@ None. The calibration constants map the model onto measured units and are not kn
 ## Test coverage
 
 INV-ENV-01..08, MECH-ENV-06..12 → `PlanetEnvironmentLawsTest`.
+MECH-ENV-13..14, INV-ENV-09 → the predicate pins of `PlanetEnvironmentLawsTest`.
+MECH-ENV-15..19, INV-ENV-10..11, C33's DIFF-1..10 → `DifferentialResponseLawTest`.
 
 ## Open questions
 
@@ -254,3 +392,12 @@ INV-ENV-01..08, MECH-ENV-06..12 → `PlanetEnvironmentLawsTest`.
 - The tail's plasma values (sheet 0.5 cm⁻³, lobes 0.05, sheet flow 300 km/s), its half-thickness (0.16 of
   the nose) and its radius (twice the nose) are Earth-measured, carried to every body; only the reach `L`
   and the event duration `tau` scale with the nose.
+- The law's electric term is carried in the form (I = B² − E²/c²) but no provider reports an electric
+  field yet; the first provider that does widens `maxwellI` without touching the law's shape.
+- The retarded regime's transverse curvature uses the vacuum Yukawa relation on the coil's axis; off-axis
+  readings (a gradiometer beside the axis) are not modelled — the stand-off domain exists so the on-axis
+  reduction never needs them.
+- The surface phi-gravity question (C33's DIFF-6 domain note): nothing in the mod consumes Ψ*·q at a
+  body's surface today — surface gravity reads `LocalGravity` — so the metric coupling's consequence for
+  surface matter is an open question the calibration's anchors leave room for, not a behaviour anything
+  depends on.
