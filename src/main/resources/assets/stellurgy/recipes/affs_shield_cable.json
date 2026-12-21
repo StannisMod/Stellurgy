@@ -1,0 +1,14 @@
+{
+    "type": "minecraft:crafting_shaped",
+    "pattern": [
+        "sss"
+    ],
+    "key": {
+        "s": { "type": "forge:ore_dict", "ore": "stickTitaniumIridium" }
+    },
+    "result": {
+        "item": "affs:shield_cable",
+        "count": 4,
+        "data": 0
+    }
+}

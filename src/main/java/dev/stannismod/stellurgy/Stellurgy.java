@@ -975,6 +975,12 @@ public class Stellurgy {
 
         OreDictionary.registerOre("waferSilicon", new ItemStack(StellurgyItems.itemWafer, 1, 0));
         OreDictionary.registerOre("ingotCarbon", new ItemStack(StellurgyItems.itemMisc, 1, 1));
+        // circuitBasic is the ore-dictionary name the 1.12 tech-mod ecosystem uses for a basic
+        // circuit, and the legacy machine recipes (turret, weapon console, repair welder, beam
+        // emitter, fire-control sensor) key on it. The vendoring lost this line's provider,
+        // which left those recipes registered but forever unmatchable; the dictionary is a
+        // registry we do not namespace, so joining it restores them unchanged.
+        OreDictionary.registerOre("circuitBasic", new ItemStack(StellurgyItems.itemIC, 1, 0));
         OreDictionary.registerOre("itemLens", StellurgyItems.itemLens);
         OreDictionary.registerOre("lensPrecisionLaserEtcher", StellurgyItems.itemLens);
         OreDictionary.registerOre("itemSilicon", MaterialRegistry.getItemStackFromMaterialAndType("Silicon", AllowedProducts.getProductByName("INGOT")));

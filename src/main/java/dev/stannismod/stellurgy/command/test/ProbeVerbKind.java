@@ -369,6 +369,8 @@ enum ProbeVerbKind {
             // Whether one block, item or tile-entity class is in the live registry.
             case "registry has":
             case "registry lookup":
+            case "registry ore":
+            case "registry recipes":
             case "registry sounds":
             case "registry summary":
             case "repairbay read":

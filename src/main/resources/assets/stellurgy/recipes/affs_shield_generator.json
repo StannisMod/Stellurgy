@@ -1,0 +1,19 @@
+{
+    "type": "minecraft:crafting_shaped",
+    "pattern": [
+        "ppp",
+        "crc",
+        "iii"
+    ],
+    "key": {
+        "p": { "type": "forge:ore_dict", "ore": "plateTitaniumAluminide" },
+        "r": { "type": "forge:ore_dict", "ore": "blockRedstone" },
+        "c": { "type": "forge:ore_dict", "ore": "coilCopper" },
+        "i": { "type": "forge:ore_dict", "ore": "ingotTitaniumIridium" }
+    },
+    "result": {
+        "item": "affs:shield_generator",
+        "count": 1,
+        "data": 0
+    }
+}
