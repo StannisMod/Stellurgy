@@ -1,6 +1,10 @@
 package dev.stannismod.stellurgy.test.integration;
 
+import dev.stannismod.stellurgy.api.Constants;
+import dev.stannismod.stellurgy.dimension.DimensionManager;
+import dev.stannismod.stellurgy.dimension.DimensionProperties;
 import dev.stannismod.stellurgy.test.MinecraftBootstrap;
+import dev.stannismod.stellurgy.test.contract.Pins;
 import dev.stannismod.stellurgy.test.contract.RedWitness;
 import dev.stannismod.stellurgy.universe.GalaxyGenConfig;
 import dev.stannismod.stellurgy.util.XMLPlanetLoader;
@@ -23,7 +27,8 @@ import static org.junit.Assert.*;
  * {@code unit/XMLPlanetLoaderTest}. This class drives {@code readAllPlanets()}
  * through actual XML fixtures and verifies every parsed field (DIMID
  * resolution, atmosphere/gravity clamping, weather field preservation,
- * defaults, parent/child planet hierarchy).</p>
+ * defaults, parent/child planet hierarchy), and the two-halves law of the
+ * read itself: what a refused body consumes (INV-XML-08/-09).</p>
  */
 public class XMLPlanetLoaderTest {
 
@@ -193,6 +198,128 @@ public class XMLPlanetLoaderTest {
         }
     }
 
+    // ---- the two halves of one <planet>: what a refusal consumes ----------------------------
+
+    /**
+     * INV-XML-08: a body the parse half refuses consumes no id. The refused body states no DIMID —
+     * the region where the question lives, because a stated id is reserved by the pre-pass whatever
+     * later happens to its body — and its fault is one the format law refuses at parse (an
+     * {@code <atmosphere>} stated twice). The body after it states none either.
+     *
+     * <p>Acceptance, stated before the run: the id the later body receives from the star WITH the
+     * refused body in the file equals the id it receives from the same star with the refused body
+     * deleted. The contract is relative on purpose — the absolute id depends on the galaxy's offset
+     * and on whatever Forge has registered, both identical across the two loads, which is exactly
+     * what must cancel. Liveness, the twin the safety half needs: the later body loads in both files
+     * and holds a real id, so an equal pair is two loaded bodies and not two refusals.</p>
+     */
+    @Pins("INV-XML-08")
+    @RedWitness(member = "PlanetFileFormat#parsePlanet",
+            at = "throw new IllegalArgumentException(\"planet '\" + decl.name + \"' states <\""
+                    + " + ELEMENT_ATMOSPHERE + \"> twice\");",
+            replacedBy = "decl.dimIdInvalid = true;",
+            fails = "a body refused by its shape must consume no dimension id", on = "2026-12-21")
+    @Test
+    public void aBodyRefusedByItsShapeConsumesNoDimensionId() throws Exception {
+        String twiceStated = "    <atmosphere><gas name=\"nitrogen\" ppm=\"900000\"/></atmosphere>\n";
+        DimensionManager withTheRefused = freshGalaxy();
+        XMLPlanetLoader.DimensionPropertyCoupling faulted = read("shape-refused.xml",
+                anchorStar(unstatedBody("TwiceAir", twiceStated + twiceStated)
+                        + unstatedBody("After", "")), withTheRefused);
+        DimensionManager withoutIt = freshGalaxy();
+        XMLPlanetLoader.DimensionPropertyCoupling bare = read("shape-refused-bare.xml",
+                anchorStar(unstatedBody("After", "")), withoutIt);
+
+        assertNull("ARRANGED: the twice-stated atmosphere must refuse its body — otherwise this "
+                        + "experiment says nothing about what a REFUSAL consumes: " + bodyNames(faulted),
+                bodyNamed(faulted, "TwiceAir"));
+        DimensionProperties afterTheRefused = bodyNamed(faulted, "After");
+        DimensionProperties afterNothing = bodyNamed(bare, "After");
+        assertNotNull("LIVENESS: the body after the refused one must load from the same file: "
+                + bodyNames(faulted), afterTheRefused);
+        assertNotNull("LIVENESS: the same body must load from the file without the refused one: "
+                + bodyNames(bare), afterNothing);
+        assertTrue("LIVENESS: both ids must be real ids, not the refusal sentinel",
+                afterTheRefused.getId() != Constants.INVALID_PLANET
+                        && afterNothing.getId() != Constants.INVALID_PLANET);
+        assertEquals("a body refused by its shape must consume no dimension id — the id the next body"
+                        + " receives is the id it receives with the refused body absent: after the refusal "
+                        + afterTheRefused.getId() + ", with it absent " + afterNothing.getId(),
+                afterNothing.getId(), afterTheRefused.getId());
+    }
+
+    /**
+     * INV-XML-09: a parent's shape fault refuses its whole subtree before any body in it claims an
+     * id or marks itself known — a moon written AHEAD of the fault included, which is the position
+     * where an element walk would have reached the moon first. The parent and its moon state no
+     * DIMID; the moon marks itself known, because a known-mark is state a half-applied subtree would
+     * leave in the galaxy the file is read into.
+     *
+     * <p>Acceptance, stated before the run: from the faulted file the galaxy's initially-known set
+     * is exactly what the bare file leaves it (the overworld's 0, nothing more), and the id the body
+     * after the subtree receives is the id it receives with the subtree absent — both relative, both
+     * cancelling the manager's construction the same way. Liveness: a top-level body marking itself
+     * known loads and IS marked, so an empty gain is the fault at work, not a mark that never lands.
+     * The moon's own loadability under a healthy parent is not this tier's to show — linking a moon
+     * to its parent resolves the parent's star through the side's manager (MECH-XML-01's one
+     * exception), which a fast tier has none of — and is pinned booted by
+     * {@code PlanetDefsAuthoringTest#aNestedPlanetIsMadeAChildOfTheBodyItIsWrittenInside}.</p>
+     */
+    @Pins("INV-XML-09")
+    @RedWitness(verdict = "marks itself known", member = "PlanetFileFormat#parsePlanet",
+            at = "throw new IllegalArgumentException(\"planet '\" + decl.name + \"' lists a <\""
+                    + " + ELEMENT_GAS + \"> of its own; what can be harvested is what its air holds, so\""
+                    + " + \" state the gas inside <\" + ELEMENT_ATMOSPHERE + \"> instead\");",
+            replacedBy = "decl.mass = null; decl.radius = null;",
+            fails = "a parent's shape fault must refuse its subtree before any body in it marks itself known",
+            on = "2026-12-21")
+    @RedWitness(verdict = "claims an id", member = "PlanetFileFormat#parsePlanet",
+            at = "throw new IllegalArgumentException(\"planet '\" + decl.name + \"' lists a <\""
+                    + " + ELEMENT_GAS + \"> of its own; what can be harvested is what its air holds, so\""
+                    + " + \" state the gas inside <\" + ELEMENT_ATMOSPHERE + \"> instead\");",
+            replacedBy = "decl.dimIdInvalid = true;",
+            fails = "a parent's shape fault must refuse its subtree before any body in it claims an id",
+            on = "2026-12-21")
+    @Test
+    public void aShapeFaultAfterTheMoonRefusesTheMoonBeforeItClaims() throws Exception {
+        String moonAheadOfTheFault = unstatedBody("Led", "    <isKnown>true</isKnown>\n");
+        DimensionManager markedGalaxy = freshGalaxy();
+        XMLPlanetLoader.DimensionPropertyCoupling marked = read("moon-marked.xml",
+                anchorStar(unstatedBody("Marked", "    <isKnown>true</isKnown>\n")
+                        + unstatedBody("After", "")), markedGalaxy);
+        DimensionManager faultedGalaxy = freshGalaxy();
+        XMLPlanetLoader.DimensionPropertyCoupling faulted = read("moon-faulted.xml",
+                anchorStar(unstatedBody("Carrier", moonAheadOfTheFault
+                        + "    <gas>hydrogen</gas>\n") + unstatedBody("After", "")), faultedGalaxy);
+        DimensionManager bareGalaxy = freshGalaxy();
+        XMLPlanetLoader.DimensionPropertyCoupling bare = read("moon-bare.xml",
+                anchorStar(unstatedBody("After", "")), bareGalaxy);
+
+        DimensionProperties knownBody = bodyNamed(marked, "Marked");
+        assertNotNull("LIVENESS: a body that is not refused must load: " + bodyNames(marked),
+                knownBody);
+        assertTrue("LIVENESS: a body that loads marks itself known — the mark the faulted load must"
+                        + " not leave: known=" + markedGalaxy.getInitiallyKnownPlanets(),
+                markedGalaxy.getInitiallyKnownPlanets().contains(knownBody.getId()));
+        assertNull("ARRANGED: the parent's fault must refuse the parent: " + bodyNames(faulted),
+                bodyNamed(faulted, "Carrier"));
+        assertNull("ARRANGED: and refuse its moon with it, though the moon is written ahead of the "
+                + "fault and is itself well-formed: " + bodyNames(faulted), bodyNamed(faulted, "Led"));
+        assertNotNull("LIVENESS: the body after the subtree must load from the faulted file: "
+                + bodyNames(faulted), bodyNamed(faulted, "After"));
+
+        assertEquals("a parent's shape fault must refuse its subtree before any body in it marks "
+                        + "itself known — the galaxy's initially-known set gains nothing from the subtree:"
+                        + " with the fault " + faultedGalaxy.getInitiallyKnownPlanets() + ", without it "
+                        + bareGalaxy.getInitiallyKnownPlanets(),
+                bareGalaxy.getInitiallyKnownPlanets(), faultedGalaxy.getInitiallyKnownPlanets());
+        assertEquals("a parent's shape fault must refuse its subtree before any body in it claims an "
+                        + "id — the id the next body receives is the id it receives with the subtree absent: "
+                        + "after the fault " + bodyNamed(faulted, "After").getId() + ", with it absent "
+                        + bodyNamed(bare, "After").getId(),
+                bodyNamed(bare, "After").getId(), bodyNamed(faulted, "After").getId());
+    }
+
     private XMLPlanetLoader.DimensionPropertyCoupling load(String name, String xml) throws Exception {
         File file = tempFolder.newFile(name);
         Files.write(file.toPath(), xml.getBytes(StandardCharsets.UTF_8));
@@ -203,4 +330,76 @@ public class XMLPlanetLoaderTest {
 
     // ---- helpers -------------------------------------------------------------
 
+    /**
+     * One load of the two-halves experiments: the file through the production loader into a galaxy
+     * this test owns, the manager kept so what the load writes into it — its initially-known set —
+     * can be read back. Each load gets a fresh manager built the same way, so no body of one load is
+     * visible to another and the ids they hand a body are comparable.
+     */
+    private XMLPlanetLoader.DimensionPropertyCoupling read(String name, String star,
+            DimensionManager into) throws Exception {
+        File file = tempFolder.newFile(name);
+        Files.write(file.toPath(), galaxy(star).getBytes(StandardCharsets.UTF_8));
+        return new XMLPlanetLoader().loadPlanetsOrThrow(file, into);
+    }
+
+    /** A galaxy of the test's own, built the way the server builds its: from the shipped
+     *  configuration's lowest id. */
+    private static DimensionManager freshGalaxy() {
+        return new DimensionManager(
+                new dev.stannismod.stellurgy.api.StellurgyConfiguration().minDimension);
+    }
+
+    /**
+     * The star every load of the two-halves experiments reads: authored bodies only, nothing
+     * procedural asked of it, so every id in play is one an authored body takes or does not.
+     */
+    private static String anchorStar(String bodies) {
+        return "<star name=\"Anchor\" temp=\"100\" x=\"0\" y=\"0\" size=\"1.0\""
+                + " numPlanets=\"0\" numGasGiants=\"0\">\n" + bodies + "</star>\n";
+    }
+
+    /**
+     * A body that states no DIMID — the region the refusal-consumption question lives in, for a
+     * stated id is reserved by the pre-pass whatever later happens to its body. Bulk is stated so
+     * the body would load but for the fault the experiment adds; {@code elements} is inserted after
+     * the bulk, the position a fault-after-the-moon experiment writes its moon and fault into.
+     */
+    private static String unstatedBody(String name, String elements) {
+        return "  <planet name=\"" + name + "\">\n"
+                + "    <mass>1</mass>\n"
+                + "    <radius>1</radius>\n"
+                + elements
+                + "  </planet>\n";
+    }
+
+    /**
+     * The one body of a load carrying this name, or null when none does. More than one is a broken
+     * fixture and fails loudly — a verdict must not read through a duplicate.
+     */
+    private static DimensionProperties bodyNamed(XMLPlanetLoader.DimensionPropertyCoupling read,
+            String name) {
+        DimensionProperties found = null;
+        for (DimensionProperties body : read.dims) {
+            if (name.equals(body.getName())) {
+                if (found != null) {
+                    throw new IllegalStateException("two bodies named " + name + " in one load");
+                }
+                found = body;
+            }
+        }
+        return found;
+    }
+
+    /** Every body a load returned, as {@code name#id} — failure messages that name what loaded. */
+    private static String bodyNames(XMLPlanetLoader.DimensionPropertyCoupling read) {
+        StringBuilder names = new StringBuilder();
+        for (DimensionProperties body : read.dims) {
+            if (names.length() > 0) {
+                names.append(", ");
+            }
+            names.append(body.getName()).append('#').append(body.getId());
+        }
+        return names.toString();
+    }
 }
