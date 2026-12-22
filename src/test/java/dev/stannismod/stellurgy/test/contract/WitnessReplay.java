@@ -846,9 +846,20 @@ public final class WitnessReplay {
 
     /** The first line of a compiler's output that names an error, else the output's start. */
     private static String firstError(String output) {
-        for (String line : output.split("\\R")) {
-            if (line.contains("error:")) {
-                return line.trim();
+        String[] lines = output.split("\\R");
+        for (int i = 0; i < lines.length; i++) {
+            if (lines[i].contains("error:")) {
+                // javac continues an error by indented lines -- the symbol and location a bare
+                // "cannot find symbol" hides -- and ends the group with a blank line, so the
+                // continuation is exactly the indented run that follows.
+                StringBuilder one = new StringBuilder(lines[i].trim());
+                for (int j = i + 1; j < lines.length; j++) {
+                    if (lines[j].isEmpty() || !(lines[j].startsWith(" ") || lines[j].startsWith("\t"))) {
+                        break;
+                    }
+                    one.append("\n").append(lines[j].trim());
+                }
+                return one.toString();
             }
         }
         return output.substring(0, Math.min(300, output.length())).trim();

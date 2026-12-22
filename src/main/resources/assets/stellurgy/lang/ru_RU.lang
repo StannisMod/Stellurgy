@@ -1038,3 +1038,4 @@ msg.measurement.from=от
 msg.measurement.under=при условиях
 msg.measurement.noneHere=отсутствует
 msg.measurement.more=...и ещё %s
+msg.gate.refused=Не хватает улик — сборка отклонена:

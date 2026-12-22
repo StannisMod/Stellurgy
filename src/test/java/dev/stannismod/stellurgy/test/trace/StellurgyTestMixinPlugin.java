@@ -141,6 +141,7 @@ public class StellurgyTestMixinPlugin implements IMixinConfigPlugin {
             "MixinPacketThreadUtilRespawnWindow", "MixinTestClientMuteEvents", "MixinMinecraftSideTrace",
             "MixinEntityRocketClientGateEvents",
             "MixinTileMultiBlockFormationEvents", "MixinTileMultiblockMachineRecipeEvents",
+            "MixinPrecisionAssemblerEvidenceGate",
             "MixinDataNetworkTickEvents", "MixinTileOxygenVentScrubEvents", "MixinAcidRainHandlerEvents",
             "MixinWorldClientShipManagerPickable", "MixinNetHandlerChunkDataPickable",
             "MixinPacketSatelliteEvents", "MixinSealedZoneSealCheckEvents", "MixinPacketConfigSyncEvents",

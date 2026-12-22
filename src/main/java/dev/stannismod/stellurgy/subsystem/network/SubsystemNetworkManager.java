@@ -223,6 +223,10 @@ public final class SubsystemNetworkManager {
             Map<BlockPos, ISubsystemSource> sources = new HashMap<>();
             Map<BlockPos, ISubsystemSink> sinks = new HashMap<>();
             Map<BlockPos, ISubsystemNetworkController> controllers = new HashMap<>();
+            // A reachability domain's components span every registered node; a flow domain's span
+            // only its roles, so a registered block with no role stays beside the graph there.
+            boolean spanRegistered = domain.componentsSpanRegisteredNodes();
+            Map<BlockPos, ISubsystemNetworkNode> nodesByPos = new HashMap<>();
             int skippedNull = 0;
             int skippedWorld = 0;
 
@@ -239,6 +243,9 @@ public final class SubsystemNetworkManager {
                 // Roles are not exclusive: a store is both a source and a sink, so it must land in
                 // both maps. A block that is a cable is only a cable (transport, not a store).
                 BlockPos nodePos = node.getNodePos();
+                if (spanRegistered) {
+                    nodesByPos.put(nodePos, node);
+                }
                 if (node instanceof ISubsystemCable) {
                     cables.put(nodePos, (ISubsystemCable) node);
                 }
@@ -273,6 +280,7 @@ public final class SubsystemNetworkManager {
             allPositions.addAll(sources.keySet());
             allPositions.addAll(sinks.keySet());
             allPositions.addAll(controllers.keySet());
+            allPositions.addAll(nodesByPos.keySet());
 
             Set<BlockPos> visited = new HashSet<>();
             for (BlockPos startPos : allPositions) {
@@ -304,6 +312,10 @@ public final class SubsystemNetworkManager {
                 // one block.
                 Set<ISubsystemNetworkNode> componentMembers = new LinkedHashSet<>();
                 for (BlockPos pos : component) {
+                    ISubsystemNetworkNode spanMember = nodesByPos.get(pos);
+                    if (spanMember != null) {
+                        componentMembers.add(spanMember);
+                    }
                     ISubsystemCable cable = cables.get(pos);
                     if (cable != null) {
                         componentCables.add(new CableNode(pos, cable));

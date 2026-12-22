@@ -76,6 +76,7 @@ registers **no** Stellurgy-owned packets.
 | MECH-MBM-27 | Area gravity block — a field source: per-side pull, radius, slider | [transport-and-field](./transport-and-field.md) |
 | MECH-MBM-28 | Beacon — register/unregister landing location | [transport-and-field](./transport-and-field.md) |
 | MECH-MBM-29 | Observatory region survey — aim in star territories, sweep, write a crystal | [planetary-data](./planetary-data.md) |
+| MECH-MBM-30 | Precision assembler evidence gate — the first drive's making admitted by reachable measurements, refused visibly with nothing consumed | [hyperdrive](../hyperdrive.md) |
 
 ### MECH-MBM-01 — Multiblock formation
 

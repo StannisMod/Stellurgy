@@ -26,6 +26,10 @@ uses its existing modular container, and the two annotated integer settings
 of PacketConfigSync (C4). The configured `fireControlSensorSurfaceRays` is also annotated for that
 copy/synchronization path. No additional BasePacket discriminator is required by these hosts.
 
+The `subsystem/network/` max-flow solver is NOT wire: its files sit under a `network/` path but
+carry no packet, no codec and no registration — their surface is owned by `subsystem-network.md`
+(MECH-NET-*), and a change there moves no clause of this contract.
+
 An outbound `PacketMachine` may capture explicit payload bytes with `withPayload`.
 It copies them at construction; later tile/selection changes cannot rewrite them.
 The wire remains dimension + block x/y/z + machine byte id + machine payload, with

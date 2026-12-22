@@ -559,10 +559,21 @@ public abstract class TileMultiblockMachine extends TileMultiPowerConsumer {
 	}*/
 
 
-	//Must be overridden or an NPE will occur
+		//Must be overridden or an NPE will occur
 	public List<IRecipe> getMachineRecipeList() {
 		List<IRecipe> list = RecipesMachine.getInstance().getRecipes(this.getClass());
 		return (list != null) ? list : new LinkedList<>();
+	}
+
+	/**
+	 * Whether the evidence this machine's site can reach admits making {@code recipe} — the seam a
+	 * technology gate hangs on. Asked AFTER the recipe has resolved and its ingredients have been
+	 * found, and BEFORE anything is consumed, so a refusal names what is missing rather than
+	 * making the recipe silently not exist; an override that refuses owes the player the reason in
+	 * its own UI. Default: admitted — a machine with no gate behaves exactly as before.
+	 */
+	protected boolean evidenceAdmitted(IRecipe recipe) {
+		return true;
 	}
 
 	//Called by inventory blocks that are part of the structure
@@ -574,7 +585,8 @@ public abstract class TileMultiblockMachine extends TileMultiPowerConsumer {
 		if(!invCheckFlag && outputItemStacks == null && (outputFluidStacks == null || outputFluidStacks.isEmpty())) {
 			IRecipe recipe;
 
-			if(enabled && (recipe = getRecipe(getMachineRecipeList())) != null && canProcessRecipe(recipe)) {
+			if(enabled && (recipe = getRecipe(getMachineRecipeList())) != null && canProcessRecipe(recipe)
+					&& evidenceAdmitted(recipe)) {
 				consumeItems(recipe);
 				powerPerTick = (int)Math.ceil((getPowerMultiplierForRecipe(recipe)*recipe.getPower()));
 				completionTime = Math.max((int)(getTimeMultiplierForRecipe(recipe)*recipe.getTime()), 1);

@@ -1,0 +1,27 @@
+{
+    "type": "stellurgy:precisionassembler",
+    "itemingredients":
+    [
+        {
+            "type": "forge:ore_dict",
+            "ore": "coilCopper",
+            "count": 4
+        },
+        {
+            "type": "forge:ore_dict",
+            "ore": "sheetSteel",
+            "count": 2
+        },
+        {
+            "item": "stellurgy:ic",
+            "data": 3
+        }
+    ],
+    "time": 600,
+    "energy": 150,
+    "itemresults":
+    {
+        "item": "stellurgy:hyperdriveCoil",
+        "data": 0
+    }
+}

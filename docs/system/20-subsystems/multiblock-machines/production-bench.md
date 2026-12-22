@@ -24,7 +24,9 @@ code-generated recipes.
 `onInventoryUpdated` finds a matching recipe, sets `powerPerTick`/`completionTime`, flips the
 machine running; the libVulpes running-powered tick draws power and increments `currentTime`
 until `completionTime`, then `processComplete()` emits outputs. Machines are pure functions of
-their hatch contents; they persist no bespoke gameplay NBT beyond libVulpes base state. [V]
+their hatch contents; they persist no bespoke gameplay NBT beyond libVulpes base state — the one
+exception is the precision assembler's evidence-gate refusals (`gateEvidenceRefusals`, C36), the
+synced state its screen reads. [V]
 `TileChemicalReactor.java:122-148`, `TileCentrifuge.java:63-66`.
 
 ## Catalogue
@@ -55,7 +57,7 @@ Pinned by `ProbeManufacturingGroupTest#nativeMachinesProduceTheDosimeterAndShiel
 | `TileElectricArcFurnace` | 98 | blockArcFurnace | — | plain bench |
 | `TileElectrolyser` | 64 | blockElectrolyser | — | plain bench |
 | `TileLathe` | 66 | blockLathe | — | plain bench |
-| `TilePrecisionAssembler` | 136 | blockPrecisionAssembler | — | `IProgressBar`; adds progress module |
+| `TilePrecisionAssembler` | 136 | blockPrecisionAssembler | - | `IProgressBar`; adds progress module; overrides the machine's `evidenceAdmitted` seam — the first drive's construction gates here (C36) |
 | `TilePrecisionLaserEtcher` | 120 | blockPrecisionLaserEngraver | — | plain bench |
 | `TileRollingMachine` | 72 | blockRollingMachine | rollingMachine | plain bench |
 

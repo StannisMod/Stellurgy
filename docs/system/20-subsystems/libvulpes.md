@@ -46,7 +46,7 @@ recipe *data* and the Stellurgy `Recipe*` factories (→ [recipe](./recipe.md));
 | `LibVulpes` | lifecycle shim: `preInit`/`init`/`postInit` are driven by the host; creates and registers blocks/items/tiles, the `P/p/I/O/L/l` mappings, the missing-mapping remap, `libvulpes.cfg` |
 | `tile/multiblock/TileMultiBlock` | controller base: structure scan, assimilation, deconstruction, port lists, `charMapping` |
 | `tile/multiblock/TileMultiPowerConsumer` | controller with a power gate, progress counters, speed multiplier, toggle, GUI modules |
-| `tile/multiblock/TileMultiblockMachine` | consumer + recipe engine (`onInventoryUpdated` → consume → run → `dumpOutputToInventory`) |
+| `tile/multiblock/TileMultiblockMachine` | consumer + recipe engine (`onInventoryUpdated` → resolve → the protected `evidenceAdmitted` seam → consume → run → `dumpOutputToInventory`) |
 | `tile/multiblock/TileMultiPowerProducer` | controller that pushes generated power into `p` plugs |
 | `tile/TilePointer` / `tile/multiblock/TilePlaceholder` | block that forwards to a master / block that stands in for a replaced block and its tile |
 | `block/multiblock/Block{MultiblockStructure,Hatch,MultiMachineBattery,MultiblockPlaceHolder,MultiblockMachine}` | the structure-block roles (variant-bit "formed" state, hatches, plugs, placeholder, controller block) |
@@ -171,10 +171,12 @@ advances `currentTime` on both sides, and calls `processComplete` at `currentTim
 ### MECH-LVP-07 — the recipe cycle
 
 `TileMultiblockMachine.onInventoryUpdated` is the single trigger (hatch change, toggle, formation, the jam poke). If nothing is
-pending it picks the **first recipe in the tile class's list that `canProcessRecipe`** (list order is priority), **consumes the
+pending it picks the **first recipe in the tile class's list that `canProcessRecipe`** (list order is priority), then asks the
+protected `evidenceAdmitted(recipe)` seam — default true; the precision assembler overrides it to price the first drive's evidence,
+and a refusal consumes nothing and is visible on the machine's screen — and only on admission **consumes the
 ingredients immediately**, fixes `powerPerTick` and `completionTime` (time = recipe time × structure multiplier, min 1), stores the
 recipe's outputs, and turns the controller block's `STATE` on; otherwise it turns `STATE` off
-[V] `TileMultiblockMachine.java:548-590`. At `processComplete` the stored outputs are written to the output hatches (item
+[V] `TileMultiblockMachine.java:548-590` (the seam itself: `:575,589`). At `processComplete` the stored outputs are written to the output hatches (item
 slots from the **end** of each hatch, merging equal stacks) and the fluid outputs `fillInternal`ed into the out-ports, then
 `onInventoryUpdated` runs again [V] `:182-224`. `canProcessRecipe` re-entrancy is blocked by a flag. Item ingredients are matched to
 input slots by ONE claim (`claimIngredientSlots` / `claimFrom`): each ingredient takes a slot holding a matching stack of at least the

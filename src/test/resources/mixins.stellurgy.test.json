@@ -43,6 +43,7 @@
     "MixinTileMultiBlockFormationEvents",
     "MixinSleepClockWriteEvents",
     "MixinTileMultiblockMachineRecipeEvents",
+    "MixinPrecisionAssemblerEvidenceGate",
     "MixinDataNetworkTickEvents",
     "MixinAcidRainHandlerEvents",
     "MixinWorldBodyMoveEvents",

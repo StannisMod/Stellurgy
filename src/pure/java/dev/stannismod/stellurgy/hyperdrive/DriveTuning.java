@@ -182,4 +182,29 @@ public final class DriveTuning {
      * confirmation is deliberate, long enough that reading the warning does not run it out.
      */
     public static final int ADVISORY_CONFIRM_TICKS = 100;
+
+    // ─── Certification (the evidence gate's consumer calculation) ─────────────
+
+    /**
+     * The first generation's rated operating margin to the vacuum's homogeneous fold, as a fraction
+     * of the commanded drive: the certified generator commands its source at (1 + this) times the
+     * critical drive its window solution is certified against, so this is the smallest physical
+     * margin the construction has before losing the solution. The gate's coefficient-precision
+     * requirement is COMPUTED from this number (margin divided by the confidence below) and exists
+     * nowhere else as a constant.
+     *
+     * <p>A design rating in this file's tradition: the closure candidate's worked threshold example
+     * (commanded source 1.2× critical, a 1/6 margin of the commanded drive), adopted as the first
+     * generation's rating. Rebalanceable like every number here, never pinned by number — what the
+     * tests pin is the SHAPE (a tighter margin tightens the required precision).</p>
+     */
+    public static final double FOLD_MARGIN_FRACTION = 1.0D / 6.0D;
+
+    /**
+     * The one-sided acceptance confidence a certified coefficient's uncertainty is held to, in
+     * standard deviations: the engineering acceptance choice of the consumer calculation, stated
+     * here rather than silently made. 3 is one-sided 99.87 %: the certified margin must stay
+     * positive at three sigma of the propagated coefficient uncertainty.
+     */
+    public static final int CERTIFICATION_CONFIDENCE_SIGMA = 3;
 }

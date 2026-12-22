@@ -1193,6 +1193,54 @@ final class TelescopeDriveNavVerbs {
             return;
         }
 
+        if ("evidence".equalsIgnoreCase(verb) && args.length >= 6) {
+            int slot = ProbeShared.parseIntOr(args[5], 0);
+            if (slot < 0 || slot >= nav.getSizeInventory()) {
+                ProbeShared.send(sender, "{\"error\":\"no crystal slot " + slot + "\"}");
+                return;
+            }
+            // fine: both couplings held at exactly the required precision — the satisfying crystal.
+            // coarse: five times too imprecise — the refused one. The VALUES are the universe
+            // calibration's own couplings and the precision is the requirement's own derived
+            // number, so this probe states nothing a second time; it records through the carrier
+            // API a real production object, never a hand-built NBT stand-in.
+            boolean fine = args.length < 7 || "fine".equalsIgnoreCase(args[6]);
+            double required = dev.stannismod.stellurgy.hyperdrive.DriveEvidenceRequirement
+                    .requiredFractionalUncertainty();
+            double factor = fine ? required : required * 5d;
+            double tidal = dev.stannismod.stellurgy.environment.VacuumCalibration.UNIVERSE.aGM2S2();
+            double electromagnetic = dev.stannismod.stellurgy.environment.VacuumCalibration.UNIVERSE.aEM2S2T2();
+            long observed = world.getTotalWorldTime();
+            net.minecraft.item.ItemStack stack = new net.minecraft.item.ItemStack(
+                    dev.stannismod.stellurgy.api.StellurgyItems.itemMemoryCrystal);
+            dev.stannismod.stellurgy.item.IMeasurementCarrier carrier =
+                    (dev.stannismod.stellurgy.item.IMeasurementCarrier) stack.getItem();
+            carrier.recordMeasurement(stack, new dev.stannismod.stellurgy.measurement.MeasurementRecord(
+                    dev.stannismod.stellurgy.measurement.HyperphysicsQuantities.RESPONSE_COUPLING_TIDAL,
+                    dev.stannismod.stellurgy.measurement.MeasurementRecord.Kind.DERIVED_COEFFICIENT,
+                    tidal, tidal * factor, observed, "probe-reduction",
+                    java.util.Collections.<dev.stannismod.stellurgy.measurement.MeasurementCondition>emptyList()));
+            carrier.recordMeasurement(stack, new dev.stannismod.stellurgy.measurement.MeasurementRecord(
+                    dev.stannismod.stellurgy.measurement.HyperphysicsQuantities.RESPONSE_COUPLING_ELECTROMAGNETIC,
+                    dev.stannismod.stellurgy.measurement.MeasurementRecord.Kind.DERIVED_COEFFICIENT,
+                    electromagnetic, electromagnetic * factor, observed, "probe-reduction",
+                    java.util.Collections.<dev.stannismod.stellurgy.measurement.MeasurementCondition>emptyList()));
+            nav.setInventorySlotContents(slot, stack);
+            ProbeShared.send(sender, "{\"ok\":true,\"slot\":" + slot + ",\"precision\":\""
+                    + (fine ? "fine" : "coarse") + "\"}");
+            return;
+        }
+        if ("evidence-clear".equalsIgnoreCase(verb) && args.length >= 6) {
+            int slot = ProbeShared.parseIntOr(args[5], 0);
+            if (slot < 0 || slot >= nav.getSizeInventory()) {
+                ProbeShared.send(sender, "{\"error\":\"no crystal slot " + slot + "\"}");
+                return;
+            }
+            nav.setInventorySlotContents(slot, net.minecraft.item.ItemStack.EMPTY);
+            ProbeShared.send(sender, "{\"ok\":true,\"slot\":" + slot + ",\"cleared\":true}");
+            return;
+        }
+
         if ("flight-computer".equalsIgnoreCase(verb) && args.length == 8) {
             BlockPos afcPos = new BlockPos(Integer.parseInt(args[5]), Integer.parseInt(args[6]), Integer.parseInt(args[7]));
             world.getChunkProvider().provideChunk(afcPos.getX() >> 4, afcPos.getZ() >> 4);

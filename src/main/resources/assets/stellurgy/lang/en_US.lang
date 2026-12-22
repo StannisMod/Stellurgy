@@ -2273,3 +2273,4 @@ msg.measurement.from=from
 msg.measurement.under=under
 msg.measurement.noneHere=none here
 msg.measurement.more=...and %s more
+msg.gate.refused=Evidence missing — this making is refused:

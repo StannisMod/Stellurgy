@@ -1,0 +1,27 @@
+{
+    "type": "stellurgy:precisionassembler",
+    "itemingredients":
+    [
+        {
+            "type": "forge:ore_dict",
+            "ore": "sheetTitanium",
+            "count": 2
+        },
+        {
+            "type": "forge:ore_dict",
+            "ore": "dustRedstone",
+            "count": 2
+        },
+        {
+            "item": "stellurgy:ic",
+            "data": 2
+        }
+    ],
+    "time": 400,
+    "energy": 100,
+    "itemresults":
+    {
+        "item": "stellurgy:jumpCapacitorCell",
+        "data": 0
+    }
+}

@@ -29,6 +29,18 @@ public abstract class SubsystemNetworkDomain {
     }
 
     /**
+     * Whether a component of this domain is built over every registered node, not only over the
+     * nodes that hold a flow role. A domain that distributes a commodity answers false — its
+     * components are its supply and demand, and a registered block with no role in the flow stays
+     * beside the graph. A domain whose whole mechanic is reachability — membership is the question
+     * it asks, and nothing flows — answers true, so a plain node joins the component its position
+     * reaches.
+     */
+    public boolean componentsSpanRegisteredNodes() {
+        return false;
+    }
+
+    /**
      * A fresh state object. Override to attach domain settings a console can edit — the state is
      * where they belong, because it is the thing that survives a topology rebuild.
      */

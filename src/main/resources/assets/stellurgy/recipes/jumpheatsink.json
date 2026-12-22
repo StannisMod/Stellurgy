@@ -1,0 +1,26 @@
+{
+    "type": "stellurgy:precisionassembler",
+    "itemingredients":
+    [
+        {
+            "type": "forge:ore_dict",
+            "ore": "sheetAluminum",
+            "count": 4
+        },
+        {
+            "type": "forge:ore_dict",
+            "ore": "plateCopper"
+        },
+        {
+            "item": "stellurgy:ic",
+            "data": 1
+        }
+    ],
+    "time": 300,
+    "energy": 80,
+    "itemresults":
+    {
+        "item": "stellurgy:jumpHeatSink",
+        "data": 0
+    }
+}

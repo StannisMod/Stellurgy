@@ -68,6 +68,8 @@ machine ids also carry — a satellite-subsystem surface on this same tile, owne
 | `ShipMassProvider` | the drive's read of hull mass, in kg, through the ship mass port; absent when the hull cannot be weighed |
 | `JumpSpool` | wind-up state + the "read the warning before you answer it" rule |
 | `JumpTrigger` | press / commit; owns where the free part ends and the paid part begins |
+| `DriveEvidenceRequirement` | what the first construction's making is admitted by: both response couplings as DERIVED_COEFFICIENT records, precision derived from the device's ratings (C36) |
+| `KnowledgeNetworkDomain` | the site's knowledge network — navigation computers and precision assemblers as plain nodes (no flow role; the domain opts its components into spanning every registered node), each marking the topology dirty when it joins or leaves |
 | `ShipDrive` | one real ship's machines: finds them, sums them, fires the burst |
 | `TileHyperdriveGenerator` | scans its coils; `stats()` is computed, never stored |
 | `TileJumpCapacitor` | a real Forge Energy buffer; the stored charge in NBT |
@@ -258,6 +260,27 @@ on the JUMP leg, including before a wind-up begins or after the gate declines. T
 ordinary manual drive action, and any wind-up it starts remains the pilot's; the order asks again for
 nothing (C9 SHIPCTL-24). [V] `tile/TileAdvancedFlightComputer.java:1860-1879`.
 
+### MECH-HYP-21 — The construction is made through the evidence gate, and the refusal names what is missing
+Making any block of the first hyperdrive construction — generator, coil, field emitter, capacitor,
+capacitor cell, heat sink, gravity dampener — on the precision assembler is admitted only by the
+evidence the operator and the crafting site can reach (C36). The gate runs AFTER the recipe resolves
+(`TileMultiblockMachine#onInventoryUpdated` asks `evidenceAdmitted` between finding the ingredients
+and consuming them), so a refusal leaves everything where it was and is VISIBLE: the machine's own
+screen carries one compact line per missing measurement, refreshed from the tile's synced state
+(`gateEvidenceRefusals` in the controller's NBT), and
+the log the full statement. What is reachable is a UNION — the pocket of every player whose open
+screen is that machine, together with every crystal every navigation computer in the machine's
+knowledge network holds (`hyperdrive/KnowledgeNetworkDomain` over the shipped subsystem-network
+primitive: the domain's components span every registered node — a database and a machine hold no
+flow role — so a machine standing beside a database reads it by asking the component they share,
+and each node marks the topology dirty when it joins or leaves). The precision demanded — σ/|A| ≤
+`DriveTuning.FOLD_MARGIN_FRACTION / CERTIFICATION_CONFIDENCE_SIGMA` for BOTH response couplings, as
+DERIVED_COEFFICIENT records — is COMPUTED from the device's own ratings on every ask
+(`hyperdrive/DriveEvidenceRequirement`), never asserted as a research percentage. Ungated recipes of
+the same machine are untouched, and the gated ones stay visible in the recipe view with their
+requirement rows beside them. [T] `test/unit/MeasurementRequirementTest.java`,
+`test/server/PrecisionAssemblerEvidenceGateGroupTest.java`.
+
 ### MECH-HYP-14 — Dampeners: tier absorbs, coverage decides who
 `DampenerField.residualSpeed` protects a body only if a powered dampener is within radius, then
 subtracts what that dampener's tier absorbs; the best covering dampener applies, so a wall of cheap
@@ -375,9 +398,14 @@ Generator`, `ARjumpFieldEmitter`, `ARjumpCapacitor`, `ARgravityDampener`.
 
 ## Test coverage
 
-Unit: `HyperdriveStatsTest`, `CapacitorChargeTest`, `JumpWindowTest`, `JumpSpoolTest`, `JumpGateTest`.
-Server e2e: `HyperdriveTest` (14 contracts through `/stellurgytest drive`), `NavigationComputerTest`
-(the gate's drive clauses against a real ship).
+Unit: `HyperdriveStatsTest`, `CapacitorChargeTest`, `JumpWindowTest`, `JumpSpoolTest`, `JumpGateTest`,
+`MeasurementRequirementTest` (the gate's requirement verdicts — C36 EVID-2/3/4/5). Server e2e:
+`HyperdriveTest` (14 contracts through `/stellurgytest drive`), `NavigationComputerTest`
+(the gate's drive clauses against a real ship), `PrecisionAssemblerEvidenceGateGroupTest` (the
+making gate on a booted server — C36 EVID-1/3/5/6/7: refuse bare, admit when the site's database
+holds the couplings, refuse coarse, leave ungated recipes alone). The player-path e2e through the
+REAL evidence chain is deferred to that chain's producers: no producer of DERIVED_COEFFICIENT
+records exists yet, the same written reason the gradiometer chain's own e2e was deferred.
 
 ## Open questions
 

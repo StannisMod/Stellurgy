@@ -356,9 +356,9 @@ final class MachineRecipeEndToEndKit {
 
     private static final String INV_SIZE = "size";
 
-    private static void fillItemIngredients(TestClient c, String fixtureKey,
-                                            FixturePositions p,
-                                            List<String[]> items) throws Exception {
+    static void fillItemIngredients(TestClient c, String fixtureKey,
+                                    FixturePositions p,
+                                    List<String[]> items) throws Exception {
         if (items.isEmpty()) return;
         assertTrue("recipe needs item inputs but fixture " + fixtureKey
                         + " has no inputPos ('I' in structure): " + p.fullResp,

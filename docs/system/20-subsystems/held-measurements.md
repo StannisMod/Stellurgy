@@ -60,16 +60,21 @@ reinterpreted as another: a record is not a count of data, not a descriptor, and
   observation tick, provenance, kind and conditions when shift is held, up to `LISTED_RECORDS = 8`
   (`MeasurementTooltips.java:31`) — a bound on tooltip rows, not on storage — and past it an
   "...and N more" line announces the rest (`MeasurementTooltips.java:60`).
-- **MECH-MSR-04 [V][SYS] One quantity identity is declared; the coefficients are deliberately not.**
-  The gradiometer's primary observable — differential acceleration of separated test masses, stated
-  as a gravity-gradient component — is `HyperphysicsQuantities.GRAVITY_GRADIENT`
-  (`HyperphysicsQuantities.java:7-24`): key `gravityGradient`, unit s⁻² (the dimension BODY-18
-  ratified for the tidal gradient), staleness STOCHASTIC, so a holder retains the sample series
-  rather than one best reading. FOR: maintainer 2026-11-26, «Да, берём градиометр» (yes — take the
-  gradiometer). The coupling coefficients of the field's source law have NO declared identity here:
-  their units follow from a response law that is not yet ratified, and declaring one now would
-  hard-code an unratified unit — a producer measures one by declaring it with
-  `MeasuredQuantity.of`, no change to this subsystem.
+- **MECH-MSR-04 [V][SYS] One quantity identity is declared; the coefficients' identities follow the
+  response law that is now ratified.** The gradiometer's primary observable — differential
+  acceleration of separated test masses, stated as a gravity-gradient component — is
+  `HyperphysicsQuantities.GRAVITY_GRADIENT` (`HyperphysicsQuantities.java`): key `gravityGradient`,
+  unit s⁻² (the dimension BODY-18 ratified for the tidal gradient), staleness STOCHASTIC, so a
+  holder retains the sample series rather than one best reading. FOR: maintainer 2026-11-26, «Да,
+  берём градиометр» (yes — take the gradiometer). The two response couplings of the field's source
+  law — `RESPONSE_COUPLING_TIDAL` (key `responseCouplingTidal`, unit m² s²) and
+  `RESPONSE_COUPLING_ELECTROMAGNETIC` (key `responseCouplingElectromagnetic`, unit m² s⁻² T⁻²) —
+  are declared here since the differential-response law was ratified (C33 DIFF-1/4 fixes their
+  units), both GEOMETRIC: a world constant of the vacuum, held once at its best precision. No
+  instrument reads a coupling directly — it is recovered by reducing a record series, so the records
+  that carry one are DERIVED_COEFFICIENT ones, and the reduction is the producer owed by that chain.
+  The gate that consumes them — the first construction's making gate (C36) — reads them through this
+  subsystem's carriers and asks nothing else to store them.
 
 ## State & persistence
 
@@ -174,7 +179,8 @@ exists, so no player action can write a record — the first producer's task owe
 
 ## Open questions
 
-- The coefficient quantities' identities (units) wait on the response law's ratification; until then
-  a producer MUST NOT hard-code one (MECH-MSR-04).
-- Whether a reduction writes DERIVED_COEFFICIENT records back onto the same carrier, and what gate
-  reads them, is unwritten and belongs to the chain's later links.
+- The reduction that produces DERIVED_COEFFICIENT records does not exist yet: no player action can
+  write one, so the records the making gate reads are synthesised by the test probe through the
+  carrier API and the first producer's task still owes the player-path e2e (MECH-MSR-04).
+- Whether a reduction writes its records back onto the same carrier it read, or onto the site's
+  database through the knowledge network, is unwritten and belongs to the chain's later links.

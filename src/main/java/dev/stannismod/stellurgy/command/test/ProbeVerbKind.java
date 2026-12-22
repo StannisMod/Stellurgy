@@ -685,6 +685,10 @@ enum ProbeVerbKind {
             case "nav cleartarget":
             case "nav crystal":
             case "nav crystal-records":
+            // A crystal carrying synthesised derived-coefficient records, recorded through the
+            // carrier API: held measurements no player path reaches while no reduction exists.
+            case "nav evidence":
+            case "nav evidence-clear":
             case "nav flight-computer":
             case "nav gate":
             case "nav link":

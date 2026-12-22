@@ -805,7 +805,21 @@ final class MachineVerbs {
                     if (i > 0) builder.append(',');
                     ProbeShared.appendItemStackJson(builder, stack, i);
                 }
-                builder.append("],\"fluidIngredients\":[");
+                // Whether the machine's evidence gate prices this recipe, asked of the gate's own
+                // public fact so no second family list is ever kept in step with it; a machine
+                // with no gate is never priced.
+                boolean gated = false;
+                if (machineClass == dev.stannismod.stellurgy.tile.multiblock.machine.TilePrecisionAssembler.class) {
+                    for (Object out : outputs) {
+                        if (out instanceof net.minecraft.item.ItemStack
+                                && dev.stannismod.stellurgy.tile.multiblock.machine.TilePrecisionAssembler
+                                .isHyperdriveConstructionOutput((net.minecraft.item.ItemStack) out)) {
+                            gated = true;
+                            break;
+                        }
+                    }
+                }
+                builder.append("],\"gated\":").append(gated).append(",\"fluidIngredients\":[");
                 {
                     int emitted = 0;
                     for (Object fObj : fluidIngredients) {

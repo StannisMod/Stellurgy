@@ -812,9 +812,11 @@ final class EnvironmentVerbs {
             domain = dev.stannismod.stellurgy.affs.world.shield.ShieldNetworkManager.DOMAIN;
         } else if ("heat".equals(domainName)) {
             domain = dev.stannismod.stellurgy.subsystem.heat.HeatNetwork.DOMAIN;
+        } else if ("knowledge".equals(domainName)) {
+            domain = dev.stannismod.stellurgy.hyperdrive.KnowledgeNetworkDomain.INSTANCE;
         } else {
             ProbeShared.send(sender, "{\"error\":\"unknown domain\",\"domain\":\"" + ProbeShared.escapeJson(domainName)
-                    + "\",\"known\":[\"lifesupport\",\"shield\",\"heat\",\"all\"]}");
+                    + "\",\"known\":[\"lifesupport\",\"shield\",\"heat\",\"knowledge\",\"all\"]}");
             return;
         }
         if (everyDomain && !"solve".equalsIgnoreCase(args[0])) {

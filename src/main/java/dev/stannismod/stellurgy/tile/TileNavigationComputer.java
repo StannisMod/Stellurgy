@@ -2,6 +2,7 @@ package dev.stannismod.stellurgy.tile;
 
 import dev.stannismod.stellurgy.api.Constants;
 import dev.stannismod.stellurgy.api.StellurgyBlocks;
+import dev.stannismod.stellurgy.hyperdrive.KnowledgeNetworkDomain;
 import dev.stannismod.stellurgy.item.ItemMemoryCrystal;
 import dev.stannismod.stellurgy.libvulpes.LibVulpes;
 import dev.stannismod.stellurgy.libvulpes.inventory.modules.*;
@@ -15,6 +16,9 @@ import dev.stannismod.stellurgy.network.PacketNavBodyInfo;
 import dev.stannismod.stellurgy.space.GalacticCoord;
 import dev.stannismod.stellurgy.space.ShipLedger;
 import dev.stannismod.stellurgy.space.SpaceSubsystem;
+import dev.stannismod.stellurgy.subsystem.network.ISubsystemNetworkNode;
+import dev.stannismod.stellurgy.subsystem.network.SubsystemNetworkDomain;
+import dev.stannismod.stellurgy.subsystem.network.SubsystemNetworkManager;
 import dev.stannismod.stellurgy.universe.InfoTier;
 import dev.stannismod.stellurgy.universe.SystemBody;
 import dev.stannismod.stellurgy.universe.UniverseRegistry;
@@ -23,6 +27,7 @@ import net.minecraft.entity.player.EntityPlayer;
 import net.minecraft.item.ItemStack;
 import net.minecraft.nbt.NBTTagCompound;
 import net.minecraft.util.math.BlockPos;
+import net.minecraft.world.World;
 import net.minecraftforge.fml.relauncher.Side;
 
 import javax.annotation.Nonnull;
@@ -47,7 +52,7 @@ import java.util.List;
  */
 public class TileNavigationComputer extends TileInventoryHatch
         implements IModularInventory, IButtonInventory, INetworkMachine, IGuiCallback,
-        net.minecraft.util.ITickable {
+        net.minecraft.util.ITickable, ISubsystemNetworkNode {
 
     /** The crystal being read FROM during a copy. */
     public static final int SLOT_SOURCE = 0;
@@ -798,6 +803,78 @@ public class TileNavigationComputer extends TileInventoryHatch
     /** Whether this console currently asks for body labels in the sky. */
     public boolean skyLabelsEnabled() {
         return skyLabels;
+    }
+
+    // ─── The site's knowledge network ─────────────────────────────────────────
+
+    /**
+     * The computer is the installed database of the knowledge network: whatever measurements its
+     * crystals hold are what a crafting site standing in the same network reaches. Membership is
+     * all this establishes — the evidence gate asks what the shared component holds, never what
+     * flows over it, so the domain's components span every registered node and this computer
+     * joins the site its position reaches.
+     */
+    @Override
+    public SubsystemNetworkDomain getNetworkDomain() {
+        return KnowledgeNetworkDomain.INSTANCE;
+    }
+
+    @Override
+    public World getNodeWorld() {
+        return world;
+    }
+
+    @Override
+    public BlockPos getNodePos() {
+        return pos;
+    }
+
+    @Override
+    public void onLoad() {
+        super.onLoad();
+        if (world != null && !world.isRemote) {
+            SubsystemNetworkManager networks = SubsystemNetworkManager.of(world);
+            networks.register(this);
+            networks.markDirty(KnowledgeNetworkDomain.INSTANCE, world);
+        }
+    }
+
+    @Override
+    public void invalidate() {
+        if (world != null && !world.isRemote) {
+            SubsystemNetworkManager networks = SubsystemNetworkManager.of(world);
+            networks.unregister(this);
+            networks.markDirty(KnowledgeNetworkDomain.INSTANCE, world);
+        }
+        super.invalidate();
+    }
+
+    @Override
+    public void onChunkUnload() {
+        if (world != null && !world.isRemote) {
+            SubsystemNetworkManager networks = SubsystemNetworkManager.of(world);
+            networks.unregister(this);
+            networks.markDirty(KnowledgeNetworkDomain.INSTANCE, world);
+        }
+        super.onChunkUnload();
+    }
+
+    /**
+     * The measurements every crystal in this computer carries — both slots, because a crystal
+     * being copied from is held by the site exactly as long as it is inserted. An empty slot, or
+     * a stack that carries no measurements, contributes nothing; evidence is never manufactured
+     * here, only read off what is physically inserted.
+     */
+    public List<dev.stannismod.stellurgy.measurement.MeasurementLog> heldMeasurements() {
+        List<dev.stannismod.stellurgy.measurement.MeasurementLog> held =
+                new LinkedList<>();
+        for (int slot = 0; slot < getSizeInventory(); slot++) {
+            ItemStack stack = getStackInSlot(slot);
+            if (stack.getItem() instanceof dev.stannismod.stellurgy.item.IMeasurementCarrier) {
+                held.add(((dev.stannismod.stellurgy.item.IMeasurementCarrier) stack.getItem()).measurementsOf(stack));
+            }
+        }
+        return held;
     }
 
     // ─── Network ───────────────────────────────────────────────────────────────

@@ -3,7 +3,7 @@ id: subsystem-network
 owns: [subsystem/network/]
 entrypoints: [SubsystemNetworkEvents#onWorldTick, SubsystemNetworkEvents#onWorldUnload, SubsystemNetworkManager#of, SubsystemNetworkManager#getState, SubsystemNetworkManager#markDirty, SubsystemNetworkManager#register]
 depends-on: [api-public]
-depended-by: [shields, atmosphere-oxygen, ship-heat, weapons, fire-control-sensor]
+depended-by: [shields, atmosphere-oxygen, ship-heat, weapons, fire-control-sensor, hyperdrive]
 contracts: [C5]
 confidence: high
 ---
@@ -41,7 +41,7 @@ Observer memory and event semantics belong to `fire-control-sensor`; they are no
 
 | type | role |
 |------|------|
-| `SubsystemNetworkDomain` | one commodity and its identity; hooks for a custom state and controller seeding. Domains never merge graphs. |
+| `SubsystemNetworkDomain` | one commodity and its identity; hooks for a custom state, controller seeding, and whether components span every registered node or only the flow roles. Domains never merge graphs. |
 | `ISubsystemNetworkNode` | membership: world, position, and the domain the node names for ITSELF. |
 | `ISubsystemSource` | `getAvailable` / `extract`, plus `getGenerationPerTick` (what it MAKES, not what it holds). |
 | `ISubsystemSink` | `getRequested` / `getFreeCapacity` / `receive`, plus `getPriority` and `getConsumptionPerTick`. |
@@ -58,6 +58,14 @@ Observer memory and event semantics belong to `fire-control-sensor`; they are no
 - **MECH-NET-01 adjacency is the network** — a component is a BFS over the six neighbours of that
   domain's node positions. Two touching nodes are one network with no cable between them, so cables
   are a reach-and-capacity tool, never a requirement. `SubsystemNetworkManager.java:169-196`.
+  *WHOSE positions the BFS spans is the domain's to say* (`componentsSpanRegisteredNodes`,
+  `SubsystemNetworkDomain.java:31-39`): the default is the flow roles only — supply, demand,
+  transport, consoles — so a registered block with no role stays beside the graph; a domain whose
+  whole mechanic is reachability answers true, and its components span every registered node,
+  because a database or a machine with no flow role is still a member of the site. The span is
+  collected beside the role maps and joins the component's membership the same way
+  (`SubsystemNetworkManager.java:228,247,315-317`). Pinned, through the knowledge domain, by
+  `PrecisionAssemblerEvidenceGateGroupTest#familyRecipeRefusesBareThenCraftsWhenTheSiteHoldsTheCouplings`. `[T]`
 - **MECH-NET-02 the unified port model** — every node gets a supply port and/or a demand port;
   adjacent supply→demand links are opened at INF, and a cable's own in→out edge carries its finite
   throughput. That is what makes a cable the ONLY throttled link in the graph. `:305-330`.
@@ -130,6 +138,7 @@ Observer memory and event semantics belong to `fire-control-sensor`; they are no
 | the solve driven deterministically | `/stellurgytest subnet solve <domain> <dim> <ticks>` runs the same tick the event handler calls. Needed because a probe holds the server thread: waiting on wall-clock buys no world ticks, and 300 requested ticks of waiting once produced FOUR solves |
 | reconstruction, across a real restart | `test/server/SubsystemNetworkRestartTest` — two boots on one world: the ventilation graph comes back with the same cables/sources/sinks/members having been saved NOWHERE. The settings half is `[V]` only: the vent's zone priority and the console's resistance bias are persisted by their own tiles (`TileVentilationPort.java:294,301`, `TileEntityShieldConsole.java:448,476-477`). |
 | the domain hooks, through heat | `test/server/HeatLoopTest` — the heat domain is the only user of MECH-NET-08, and its three scenarios are what pins that the per-tick hook runs on the DISCONNECTED path too: a coolant loop has neither source nor sink, so every one of its ticks takes that exit |
+| the span hook, through the knowledge domain | `test/server/PrecisionAssemblerEvidenceGateGroupTest.familyRecipeRefusesBareThenCraftsWhenTheSiteHoldsTheCouplings` — the gate's union reads a navigation computer's crystals through the component both nodes joined by adjacency, neither holding a flow role |
 | **not pinned** | more than one source or sink per network; what a node does when its chunk unloads while the rest of the network stays loaded; a node playing two roles at one position — not merely untested but currently broken |
 
 ## Open questions
@@ -201,7 +210,10 @@ by the server session. [V]
   guns) that writes an acquired contact into the shared state. Deliberately NOT a controller — the
   domain clears a battery's target when the last CONTROLLER goes (MECH-GUN-15), and a sensor counting
   as one would quietly weaken that.
+- **hyperdrive** — the knowledge domain: navigation computers and precision assemblers as plain
+  nodes, no flow roles — the domain whose question made the span hook of MECH-NET-01 necessary,
+  because what it asks of a component is membership alone, never flow.
 - **api-public** — `Constants` for the mod id on the event subscriber.
 
-Four domains now share this solver and none of them can see another's graph; that is INV-NET-01, and
+Five domains now share this solver and none of them can see another's graph; that is INV-NET-01, and
 this is the first build with enough domains for the claim to be worth anything.

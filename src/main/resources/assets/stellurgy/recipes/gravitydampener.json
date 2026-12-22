@@ -1,0 +1,31 @@
+{
+    "type": "stellurgy:precisionassembler",
+    "itemingredients":
+    [
+        {
+            "type": "forge:ore_dict",
+            "ore": "plateTitanium",
+            "count": 2
+        },
+        {
+            "type": "forge:ore_dict",
+            "ore": "coilCopper",
+            "count": 2
+        },
+        {
+            "type": "forge:ore_dict",
+            "ore": "gemDilithium"
+        },
+        {
+            "item": "stellurgy:ic",
+            "data": 4
+        }
+    ],
+    "time": 900,
+    "energy": 250,
+    "itemresults":
+    {
+        "item": "stellurgy:gravityDampener",
+        "data": 0
+    }
+}

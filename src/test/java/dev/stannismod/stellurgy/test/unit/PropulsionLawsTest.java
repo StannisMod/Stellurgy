@@ -464,7 +464,7 @@ public class PropulsionLawsTest {
     @RedWitness(member = "dev.stannismod.stellurgy.api.propulsion.ClassicAscent#run(double,double,double,double,double,double,double,double)",
             at = "y -> weightGravity, y -> fallGravity);",
             replacedBy = "y -> weightGravity * 2, y -> fallGravity);",
-            fails = "the constant form is the per-height form under constants", on = "2026-12-21")
+            fails = "reaches expected:<false> but was:<true>", on = "2026-12-21")
     @Test
     public void theConstantFormIsThePerHeightFormUnderAWorldThatStatesOneGravity() {
         double dry = 4_000, propellant = 1_500, ve = 2_500;
@@ -495,7 +495,7 @@ public class PropulsionLawsTest {
     @RedWitness(member = "dev.stannismod.stellurgy.api.propulsion.ClassicAscent#run(double,double,double,double,double,double,DoubleUnaryOperator,DoubleUnaryOperator)",
             at = "double fall = RocketPhysics.GRAVITY_BLOCKS_PER_TICK_SQUARED * fallGravityAtY.applyAsDouble(y);",
             replacedBy = "double fall = RocketPhysics.GRAVITY_BLOCKS_PER_TICK_SQUARED * fallGravityAtY.applyAsDouble(0d);",
-            fails = "the coast falls at the height it is at", on = "2026-12-21")
+            fails = "the falling law's coast buys the line: apex", on = "2026-12-21")
     @Test
     public void theCoastFallsAtTheHeightItIsAtNotTheHeightItLeft() {
         double radius = 2_000;
@@ -528,7 +528,7 @@ public class PropulsionLawsTest {
     @RedWitness(member = "dev.stannismod.stellurgy.api.propulsion.ClassicAscent#run(double,double,double,double,double,double,DoubleUnaryOperator,DoubleUnaryOperator)",
             at = "motion += climbPerTick(thrust, mass, weightGravityAtY.applyAsDouble(y));",
             replacedBy = "motion += climbPerTick(thrust, mass, weightGravityAtY.applyAsDouble(0d));",
-            fails = "the weight is taken at the height the burn is then", on = "2026-12-21")
+            fails = "the weight read per height buys the line: apex", on = "2026-12-21")
     @Test
     public void theWeightIsTakenAtTheHeightTheBurnIsThen() {
         double radius = 2_000;

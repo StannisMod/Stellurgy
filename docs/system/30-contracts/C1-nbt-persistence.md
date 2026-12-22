@@ -610,6 +610,12 @@ traded between players, so this is a same-version wire contract as well as a sav
 | `conditions` | record tag | `NBTTagList` of condition tags, written only when non-empty |
 | `key` / `unit` / `value` / `uncertainty` | condition tag | the condition's identity and stated value; `value`/`uncertainty` are written ONLY when present, so an absent `value` is the none-here fact and an absent `uncertainty` is unstated — never zero (read through `hasKey`) |
 
+The precision assembler's controller carries **`gateEvidenceRefusals`** (`NBTTagList` in the tile's
+ROOT compound): the evidence gate's last refusal as compact display lines, one tag per missing row
+holding a single `line` string, written only while a refusal stands and dropped entirely when an
+ask is admitted, so a missing key is an admitted machine (C36). It is the synced state the
+machine's screen reads — never a cache the gate consults.
+
 ## Ship thermal keys
 
 - **`stellurgyHeatCharge`** (`long`, ITEM stack NBT) — how much heat a charged slug is carrying, written by

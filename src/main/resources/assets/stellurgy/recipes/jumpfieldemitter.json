@@ -1,0 +1,27 @@
+{
+    "type": "stellurgy:precisionassembler",
+    "itemingredients":
+    [
+        {
+            "item": "stellurgy:lens",
+            "data": 0,
+            "count": 2
+        },
+        {
+            "type": "forge:ore_dict",
+            "ore": "stickTitanium",
+            "count": 4
+        },
+        {
+            "item": "stellurgy:ic",
+            "data": 4
+        }
+    ],
+    "time": 800,
+    "energy": 200,
+    "itemresults":
+    {
+        "item": "stellurgy:jumpFieldEmitter",
+        "data": 0
+    }
+}
