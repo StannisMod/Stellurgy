@@ -2,6 +2,7 @@ package dev.stannismod.stellurgy.test.client;
 
 import com.github.stannismod.forge.testing.TestArtefacts;
 import com.google.gson.JsonObject;
+import com.google.gson.JsonParser;
 import dev.stannismod.stellurgy.test.Events;
 import dev.stannismod.stellurgy.test.FixtureSite;
 import dev.stannismod.stellurgy.test.Reply;
@@ -44,13 +45,15 @@ import static org.junit.Assert.assertTrue;
  * moment. Both are read through the framebuffer path with the HUD hidden, and kept outside the
  * throwaway game directory for design review.</p>
  *
- * <p><b>The palette pair.</b> The same two views taken again under arranged light — noon sky (the
- * site is in the open-air band, so daylight reaches every face) plus a glowstone ring flush with
- * the floor around the machine. That pair exists because the model now carries palette-swatch UVs
- * and a generated swatch PNG: a capture that shows the palette must first show the machine lit.
- * The ring replaces floor stones OUTSIDE the structure's cells — the lathe's cells are x
- * site.x..site.x+3 on the single z column site.z+3, and every ring line keeps two blocks of
- * clearance — so the fixture is untouched and nothing stands between the camera and its subject.</p>
+ * <p><b>The palette pair.</b> A closer 3/4 view of the same machine under white block light —
+ * sea-lantern strips flush with the floor around the structure and an overhead sea-lantern
+ * slab four blocks above the site, which lights every face white without depending on the
+ * body's time of day and without standing between the camera and the machine. That pair
+ * exists because the model carries palette-swatch UVs and a generated swatch PNG: a capture
+ * that shows the palette must first show the machine lit and large enough to read its
+ * facets. The floor strips sit BELOW the structure's lower layer and outside its cells (the
+ * lathe's cells are x site.x..site.x+3 on the single z column site.z+3), and the overhead slab
+ * is above the model's highest vertex — so the fixture is untouched.</p>
  *
  * <p><b>What this class deliberately does NOT pin</b>: the drawn pose's values (INV-CLR-18 stays
  * with the animation group), and any colour or pixel content — a regression in the model's looks
@@ -89,6 +92,28 @@ public class LatheModelCaptureGroupTest extends AbstractSharedClientTest {
         arrange("stellurgytest fill 0 " + (site.x - 6) + " " + (site.y - 1) + " " + (site.z - 6) + " "
                 + (site.x + 6) + " " + (site.y - 1) + " " + (site.z + 6) + " minecraft:stone")
                 .requireOk("the camera floor");
+        // White sea-lantern light is placed BEFORE the structure is built so the formation,
+        // readiness and first-capture round trips carry the light propagation onto the client's
+        // chunks before either capture pair is taken. Floor strips sit below the structure's
+        // lower layer and outside its cells; the overhead slab at site.y + 4 is above both the
+        // model and the cameras' sightlines.
+        int floorY = site.y - 1;
+        int ceilingY = site.y + 4;
+        for (String line : new String[]{
+                "stellurgytest fill 0 " + (site.x - 2) + " " + floorY + " " + (site.z + 2) + " "
+                        + (site.x + 4) + " " + floorY + " " + (site.z + 2) + " minecraft:sea_lantern",
+                "stellurgytest fill 0 " + (site.x - 2) + " " + floorY + " " + (site.z + 4) + " "
+                        + (site.x + 4) + " " + floorY + " " + (site.z + 4) + " minecraft:sea_lantern",
+                "stellurgytest fill 0 " + (site.x - 2) + " " + floorY + " " + (site.z + 3) + " "
+                        + (site.x - 1) + " " + floorY + " " + (site.z + 3) + " minecraft:sea_lantern",
+                "stellurgytest fill 0 " + (site.x + 4) + " " + floorY + " " + (site.z + 3) + " "
+                        + (site.x + 5) + " " + floorY + " " + (site.z + 3) + " minecraft:sea_lantern",
+                "stellurgytest fill 0 " + (site.x - 1) + " " + ceilingY + " " + (site.z + 1) + " "
+                        + (site.x + 4) + " " + ceilingY + " " + (site.z + 4) + " minecraft:sea_lantern",
+        }) {
+            arrange(line).requireOk("the sea-lantern light around and above the machine: " + line);
+        }
+
         int x = site.x + 3, y = site.y + 1, z = site.z + 3;
         Reply built = arrange("stellurgytest fixture machine lathe 0 " + x + " " + y + " " + z)
                 .requireOk("the lathe structure");
@@ -164,31 +189,10 @@ public class LatheModelCaptureGroupTest extends AbstractSharedClientTest {
                 Paths.get(working.get("path").getAsString()));
         scenario().record("picture", keptWorking);
 
-        // ── the palette pair: the same two views under arranged light ──────────────
-        // `time set` answers vanilla command TEXT (this mod's own clock moves every world's
-        // time of day with its planet's turn and says so in prose), not a probe object, so it
-        // is sent the way the sky-capture class sends it: bare, its refusal channel intact.
-        arrange("time set 6000");
-        int floorY = site.y - 1;
-        for (String line : new String[]{
-                "stellurgytest fill 0 " + (site.x - 2) + " " + floorY + " " + (site.z + 1) + " "
-                        + (site.x - 2) + " " + floorY + " " + (site.z + 5) + " minecraft:glowstone",
-                "stellurgytest fill 0 " + (site.x + 5) + " " + floorY + " " + (site.z + 1) + " "
-                        + (site.x + 5) + " " + floorY + " " + (site.z + 5) + " minecraft:glowstone",
-                "stellurgytest fill 0 " + (site.x - 1) + " " + floorY + " " + (site.z + 1) + " "
-                        + (site.x + 4) + " " + floorY + " " + (site.z + 1) + " minecraft:glowstone",
-                "stellurgytest fill 0 " + (site.x - 1) + " " + floorY + " " + (site.z + 5) + " "
-                        + (site.x + 4) + " " + floorY + " " + (site.z + 5) + " minecraft:glowstone",
-        }) {
-            arrange(line).requireOk("the glowstone ring around the machine: " + line);
-        }
-        // No settle is spent here, and that is the established form (the sky-capture class does the
-        // same after its own `time set`): the aim read and the HUD hide below are client round
-        // trips, and each one takes at least a client tick -- by the captured frame the time packet
-        // and the glowstone's chunk updates have landed, the same absorption those round trips give
-        // every capture that follows an arrangement.
-
-        aimFromThePlayersEyeAt(x - 1.0D, y - 0.075D, z + 0.5D);
+        // ── the palette pair: a close 3/4 view under the pre-arranged sea-lantern light ──
+        standOnFloorTheClientHolds(x - 2.2D, site.y, z - 2.8D, 0.0F, 0.0F,
+                "the close camera north-west of the lathe");
+        aimFromThePlayersEyeAt(x - 1.05D, site.y + 0.88D, z + 0.5D);
         JsonObject paletteHud = bot().setHudHidden(true);
         JsonObject paletteIdle = bot().screenshot("lathe_palette_idle");
 
@@ -197,14 +201,20 @@ public class LatheModelCaptureGroupTest extends AbstractSharedClientTest {
                 LathePoseArming.class.getName(), "open", 0, x, y, z, 50, 100)
                 .get("returned").getAsString());
         JsonObject paletteWorking;
+        String palettePoseRecord;
         try {
             paletteWorking = bot().screenshot("lathe_palette_working");
-            clientEvents().awaitRecordWithFields(palettePoseMark, "lathe_pose",
+            palettePoseRecord = clientEvents().awaitRecordWithFields(palettePoseMark, "lathe_pose",
                     "the armed working-pose render must complete", LINK_TICKS,
                     "handle", String.valueOf(palettePoseHandle));
         } finally {
             bot().invokeStaticInt(LathePoseArming.class.getName(), "close", palettePoseHandle);
         }
+        JsonObject palettePose = new JsonParser().parse(palettePoseRecord).getAsJsonObject();
+        requireArranged("the armed working render must spin the shaft and draw the rod: "
+                        + palettePoseRecord,
+                palettePose.has("rodDegrees") && !palettePose.get("rodDegrees").isJsonNull()
+                        && palettePose.has("shaftDegrees") && !palettePose.get("shaftDegrees").isJsonNull());
         bot().setHudHidden(paletteHud != null && paletteHud.has("previous")
                 && paletteHud.get("previous").getAsBoolean());
 
