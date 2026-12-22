@@ -890,6 +890,13 @@ public class SatelliteClientGroupTest extends AbstractSharedClientTest {
         // The player stands two blocks along +Z from the satellite, which stands with its feet at its point.
         final double standOff = 2d;
         final double eyeHeight = 1.62d;
+        // The floor is laid ON the point plane and the player stands on it, one block above the
+        // satellite's feet. Under the point plane is not a place a floor can go: this scenario's point
+        // sits at world y 0 (the orbit's standing offset has no spin-axis component - the cell Y of the
+        // point is 0 in every run), the build height starts at y 0, and a fill below it is refused
+        // position by position while the fill verb still answers ok - an arrangement with no floor,
+        // weightless until the cell's captured law (C24 BODY-19) asks the player to stand on one.
+        final int standAbovePoint = 1;
 
         scenario().arranging("a satellite released and standing in its live cell, the player beside it");
         dev.stannismod.stellurgy.test.FixtureSite site = site();
@@ -914,15 +921,15 @@ public class SatelliteClientGroupTest extends AbstractSharedClientTest {
                 + point.longInteger("sy") + " " + point.longInteger("sz")).requireOk("holding the cell live");
         int slotDim = occupied.integer("slotDim");
         try {
-            arrange("stellurgytest fill " + slotDim + " " + (x - 1) + " " + (y - 1) + " " + (z + 1) + " " + x + " "
-                    + (y - 1) + " " + (z + 2) + " minecraft:stone").requireOk("a block for the player to stand on");
+            arrange("stellurgytest fill " + slotDim + " " + (x - 1) + " " + y + " " + (z + 1) + " " + x + " "
+                    + y + " " + (z + 2) + " minecraft:stone").requireOk("a block for the player to stand on");
             emptyTheHandOnClient("the hand must hold only the part about to be given");
             String bot = PlayerState.botName(c -> read(c).raw());
             Events server = serverEvents();
             long serverMark = server.mark();
             long clientMark = clientEvents().mark();
-            arrange("stellurgytest space enter " + bot + " " + slotDim + " " + x + " " + y + " " + (z + standOff))
-                    .requireOk("putting the player beside the satellite");
+            arrange("stellurgytest space enter " + bot + " " + slotDim + " " + x + " " + (y + standAbovePoint) + " "
+                    + (z + standOff)).requireOk("putting the player beside the satellite");
             awaitClientDim(clientMark, slotDim, "the player must arrive in the satellite's cell");
             // The placement packet sets the look as well as the position: aiming before the client has
             // applied it lets it overwrite the aim.
@@ -938,9 +945,9 @@ public class SatelliteClientGroupTest extends AbstractSharedClientTest {
 
             // Aimed by the server's own position-look write: a correction the server sends later carries the
             // rotation it holds, which is this one, where a look set on the client alone would be overwritten.
-            float pitch = (float) Math.toDegrees(Math.atan2(eyeHeight - 0.5d, standOff));
+            float pitch = (float) Math.toDegrees(Math.atan2(standAbovePoint + eyeHeight - 0.5d, standOff));
             long beforeAim = clientEvents().mark();
-            arrange("tp " + bot + " " + x + " " + y + " " + (z + standOff) + " 180 " + pitch);
+            arrange("tp " + bot + " " + x + " " + (y + standAbovePoint) + " " + (z + standOff) + " 180 " + pitch);
             awaitClientLookApplied(beforeAim, "the client must apply the aim at the satellite");
             // The client picks what its crosshair is on at the start of each of its own ticks, so the
             // look applied just now is picked one client tick later and not before.
