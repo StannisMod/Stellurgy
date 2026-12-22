@@ -134,6 +134,12 @@ Detail (with `file:line` citations) lives in the cluster docs.
   [ship-heat](../ship-heat.md)'s, the containment unit [shields](../shields.md)'s (the AFFS family's
   component form); the key is catalogued in [C4](../../30-contracts/C4-config-surface.md), and the
   unit's own knobs live in the AFFS balance file C4 also catalogues.
+- **Comparator handles.** `StellurgyBlocks` carries the four comparator block holders
+  (`blockComparatorController` / `blockComparatorArm` / `blockComparatorIsolation` /
+  `blockComparatorRange`) and `StellurgyConfiguration` eight keys under `Comparator Instrument`
+  (all `needsSync=false`). This doc owns only the CONTAINERS: the instrument's mechanics belong to
+  [comparator](../multiblock-machines/comparator.md) (MECH-MBM-31…35) and [environment](../environment.md)
+  (MECH-ENV-21), and every key is catalogued in [C4](../../30-contracts/C4-config-surface.md).
 
 ## Dependency edges
 

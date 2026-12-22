@@ -75,7 +75,7 @@ Config: see `C4-config-surface` (controllers only tick when `world.provider inst
   (StationControllersTickContractTest:217-261). Pinned by `StationControllersTickContractTest#orientationControllerWalksStationRotationTowardTarget`.
 - **INV-STN-13 [T][BEH]** Each of the three controller blocks places with its own tile entity class
   (`Stellurgy#registerBlocks`; StationControllersSmokeTest). The orientation and gravity controllers'
-  classes are `[V]` only (`Stellurgy.java:1134-1135`). That their `update` is a no-op off a
+  classes are `[V]` only (`Stellurgy.java:1135-1136`). That their `update` is a no-op off a
   space world is `[V]` (first line of each `update`), so the smoke test's ticks in dim 0 observe
   nothing about ticking on a station. Pinned by `StationControllersSmokeTest#altitudeControllerPlacesAndTicksWithoutCrash`.
 - **INV-STN-14 [V][BEH]** Convergence steps are bounded per tick (altitude `0.02`, gravity `0.001`,

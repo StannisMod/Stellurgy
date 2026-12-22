@@ -1,0 +1,17 @@
+{
+    "type": "minecraft:crafting_shaped",
+    "pattern": [
+        "pap",
+        "opo",
+        "pap"
+    ],
+    "key": {
+        "a": { "item": "stellurgy:ic", "data": 0 },
+        "p": { "type": "forge:ore_dict", "ore": "plateAluminum" },
+        "o": { "type": "forge:ore_dict", "ore": "coilCopper" }
+    },
+    "result": {
+        "item": "stellurgy:comparatorarm",
+        "count": 2
+    }
+}

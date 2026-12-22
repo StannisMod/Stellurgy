@@ -58,32 +58,32 @@ the packets it registers (`network-wire`); `DimensionManager`/`SpaceObjectManage
 ## Mechanics
 
 - **MECH-MISC-01 Registration pipeline.** The `@Mod` class registers *everything* the mod owns
-  across Forge `RegistryEvent` handlers (`registerEnchants` `:834`, `registerItems` `:842`,
-  `registerBlocks` `:997`, `registerRecipes` `:1496`) and `@EventHandler` phases (`preInit`
-  `:563` → `load`/init `:1504` → `postInit` `:1614`). Inside `preInit`: satellite types
+  across Forge `RegistryEvent` handlers (`registerEnchants` `:835`, `registerItems` `:843`,
+  `registerBlocks` `:998`, `registerRecipes` `:1506`) and `@EventHandler` phases (`preInit`
+  `:563` → `load`/init `:1514` → `postInit` `:1624`). Inside `preInit`: satellite types
   (`SatelliteRegistry.registerSatellite` `:630-640`), entities through the shared packet-id space
   (`EntityNetworkIds.register` `:649-668`), and tile entities (`GameRegistry.registerTileEntity`
   `:671+`); packets are registered by the vendored `libvulpes/network/PacketHandler`
   (`addDiscriminator`, `PacketHandler.java:59`), not here. Blocks and items are instantiated then
   `setRegistryName`d and handed to `LibVulpesBlocks` — the plasma torch and chamber ride the same
-  phases (`:1088-1089`, `:1365-1366`), the torch's item carrying its wear ceiling through
-  `setMaxDamage` (`:995`). The physical crew entity uses the existing `EntityNetworkIds` sequence
+  phases (`:1089-1090`, `:1371-1372`), the torch's item carrying its wear ceiling through
+  `setMaxDamage` (`:996`). The physical crew entity uses the existing `EntityNetworkIds` sequence
   (`:650`), and the AI controller
-  block/tile uses the same main-mod registration phases (`Stellurgy.java:1139`, `:1390`, TE
+  block/tile uses the same main-mod registration phases (`Stellurgy.java:1140`, `:1396`, TE
   `:680`) `[V]`. Their canonical registry names are specified by C3; their physical operation is in
   [Ship drivers](ship-drivers.md).
 - **MECH-MISC-02 One-shot XML reset.** `preInit` reads `resetPlanetsFromXML`; if
   `ResetOnlyOnce` is true it immediately writes the flag back to false and saves, so an XML
   reload happens exactly once per toggle `Stellurgy.java:308-324`.
 - **MECH-MISC-03 Server lifecycle bootstrap/teardown.** `serverAboutToStart` builds
-  dimensions from XML (`createAndLoadDimensions(resetFromXml)`) `:1199`; `serverStarting`
+  dimensions from XML (`createAndLoadDimensions(resetFromXml)`) `:1205`; `serverStarting`
   registers commands, reloads special recipes, and generates+loads `asteroidConfig.xml`/
-  `oreConfig.xml` `:1203-1300`; `serverStarted` marks the Moon native when GC absent
-  `:1187-1194`; `serverStopped` releases the server's galaxy and stations
+  `oreConfig.xml` `:1209-1306`; `serverStarted` marks the Moon native when GC absent
+  `:1193-1200`; `serverStopped` releases the server's galaxy and stations
   (`endServerLifetime`, dimension-planets MECH-DIM-23) and clears the remaining server statics.
 - **MECH-MISC-04 Config-gated registration.** `enableTerraforming`/
   `enableLaserDrill`/`enableOrbitalRegistry` gate whether the corresponding block and its item are
-  constructed and registered at all `Stellurgy.java:1058-1060,1062-1065,1339-1340,1342-1343,1407-1408`.
+  constructed and registered at all `Stellurgy.java:1059-1061,1063-1066,1345-1346,1348-1349,1417-1418`.
   No tile registration reads a flag — every machine's tile registers unconditionally, and the gravity
   machine's block, item and tile register whatever the config says `:684,743,769,781,1055,1335`.
 - **MECH-MISC-05 Sided proxy dispatch.** `@SidedProxy proxy` picks `ClientProxy` on the
@@ -103,7 +103,7 @@ the packets it registers (`network-wire`); `DimensionManager`/`SpaceObjectManage
   being walked `IngameTestOrchestrator.java:24-88`, `BuildRocketTest.java:47-104`.
 - **MECH-MISC-10 Login planet resync.** `onPlayerLogin` pushes `PacketSyncKnownPlanets` for
   every space station to the joining player — an admittedly-redundant belt-and-braces sync
-  `Stellurgy.java:1330-1342`.
+  `Stellurgy.java:1336-1348`.
 
 ## State & persistence
 
@@ -121,10 +121,10 @@ sit in the raw `stellurgy.cfg`, not in world NBT.
   `PlanetResetFromXmlOnceTest#aReloadAskedForOnceIsSpentByTheStartThatHonoursIt`.
 - **INV-MISC-03 [V][BEH]** `serverStopped` clears wirelessdata `NetworkRegistry`, `AtmosphereHandler`,
   the pipe-seal map, saves `WeightEngine`, and last RELEASES the server's `DimensionManager` and
-  `SpaceObjectManager` (`endServerLifetime`) `Stellurgy.java:1634`.
+  `SpaceObjectManager` (`endServerLifetime`) `Stellurgy.java:1644`.
 - **INV-MISC-04 [T][BEH]** The terraformer / orbital-laser / orbital-registry block+item pairs
   exist in the registries only when their feature flag is enabled
-  `Stellurgy.java:1058-1060,1062-1065,1339-1340,1342-1343,1407-1408`. Pinned by
+  `Stellurgy.java:1059-1061,1063-1066,1345-1346,1348-1349,1417-1418`. Pinned by
   `FeatureFlaggedMachinesRegistrationTest#aFlaggedMachineExistsOnlyWhenItsFlagIsOn`. The gravity
   machine sits outside the invariant: no flag gates it (MECH-MISC-04), and no flagged machine's
   tile registration reads its flag.
@@ -144,9 +144,9 @@ sit in the raw `stellurgy.cfg`, not in world NBT.
   unregistered → vanilla drops it on load (INV-MISC-04).
 - `serverStopped` re-reads `minDimension`→`DimensionManager.dimOffset` and
   `spaceStationId`→`spaceDimId` from config *at shutdown*, so a mid-session edit only takes
-  effect next launch `Stellurgy.java:1311-1312`.
+  effect next launch `Stellurgy.java:1317-1318`.
 - The asteroid/ore XML files are auto-created with hardcoded defaults on first
-  `serverStarting`; a malformed edit is caught and logged, not fatal `:1247-1298`.
+  `serverStarting`; a malformed edit is caught and logged, not fatal `:1253-1304`.
 
 ## Integration seams
 
@@ -156,17 +156,22 @@ sit in the raw `stellurgy.cfg`, not in world NBT.
   its precision-assembler recipe supplies the existing part rather than a new item.
 
 - **Capabilities registered at pre-init** : `CapabilityDamageAware`, `CapabilityHeatEmitter` / `HeatPump` /
-  `HeatSink`, `Stellurgy.java:1561-1564`. Line ranges cited elsewhere in this doc may have moved.
+  `HeatSink`, `Stellurgy.java:1571-1574`. Line ranges cited elsewhere in this doc may have moved.
+- **Comparator registration (C3/C37):** `Stellurgy.java` also registers the comparator's controller
+  tile `StellurgyComparatorController` (`Stellurgy.java:709`) and constructs and registers its four
+  blocks unconditionally (`Stellurgy.java:1160-1163`, `Stellurgy.java:1407-1410` — `comparatorcontroller`,
+  `comparatorarm`, `comparatorisolation`, `comparatorrange`), none behind a config flag; their mechanics
+  are owned by [comparator](./multiblock-machines/comparator.md) and C37.
 - **Registry (C3):** this file is the single registration site for ~11 entities `:371-386`,
-  ~60 tile entities `:389-455`, 5 fluids `:780-813`, 12 biomes `:204-229`, 10 satellite
+  ~60 tile entities `:389-455`, 5 fluids `:781-814`, 12 biomes `:204-229`, 10 satellite
   types `:358-367`, 1 space-object type `:481`, and (via `LibVulpesBlocks`) the full
   block/item name set. The concrete block/item names are catalogued in `blocks`/`items`/C3;
   the entity/TE/fluid/biome/satellite names roll up into **C3** from here.
 - **Packets (C2):** registers all 19 discriminators `Stellurgy.java:334-352`;
   `CommonProxy` sends `PacketLaserGun` `:120` and `PacketStationUpdate` `:95`; `onPlayerLogin`
-  sends `PacketSyncKnownPlanets` `:1339`.
+  sends `PacketSyncKnownPlanets` `:1345`.
 - **Capabilities & events (C5):** registers `CapabilityProtectiveArmor` `:331`,
-  `CapabilitySpaceArmor`/`CapabilityWear` `:1084-1085`, and a swarm of `EVENT_BUS` handlers in
+  `CapabilitySpaceArmor`/`CapabilityWear` `:1085-1086`, and a swarm of `EVENT_BUS` handlers in
   `postInit` `:1128-1164` (planet, weather, acid-rain, wireless, input-sync, lander,
   space-object-manager, chunk-load callback).
 - **Proxy:** `CommonProxy`/`ClientProxy` via `@SidedProxy` (MECH-MISC-05).
@@ -180,7 +185,7 @@ Keys read directly through the raw `Configuration` object and NOT in C4:
 |-----|----------|---------|----------|
 | `resetPlanetsFromXML` | Planet | false | MECH-MISC-02 (one-shot XML reload) |
 | `ResetOnlyOnce` | Planet | true | MECH-MISC-02 (gates the auto-reset) |
-| `BlacklistedBiomes`/`HighPressureBiomes`/`SingleBiomes` | Planet | — | biome classification for terraforming `:1001-1010` |
+| `BlacklistedBiomes`/`HighPressureBiomes`/`SingleBiomes` | Planet | — | biome classification for terraforming `:1002-1011` |
 
 `minDimension` is `StellurgyConfiguration.minDimension`, read once at pre-init; it seeds each new manager's `dimOffset`.
 

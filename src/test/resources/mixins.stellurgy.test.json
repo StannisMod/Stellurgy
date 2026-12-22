@@ -236,7 +236,10 @@
     "MixinTileSatelliteBuilderEvents",
     "MixinProbePreparationEvents",
     "MixinProbeFallEvents",
-    "MixinProbeImpactEvents"
+    "MixinProbeImpactEvents",
+    "MixinComparatorWindowDecision",
+    "MixinComparatorStatusEdge",
+    "MixinComparatorRecordHandoff"
   ],
   "client": [
     "MixinRemoteSlotReleaseEvents",

@@ -1,10 +1,10 @@
 ---
 id: environment
 owns: [environment/]
-entrypoints: [PlanetEnvironment#sample, PlanetEnvironment#accruedDose, MagnetosphereDerivation#derive, MagnetotailDerivation#derive, DifferentialResponse#reading, SaddlePredicate#qualifies, MagnetotailPredicate#qualifies, CoefficientIdentification#identify]
+entrypoints: [PlanetEnvironment#sample, PlanetEnvironment#accruedDose, MagnetosphereDerivation#derive, MagnetotailDerivation#derive, DifferentialResponse#reading, SaddlePredicate#qualifies, MagnetotailPredicate#qualifies, CoefficientIdentification#identify, ComparatorModel#read]
 depends-on: [util-core]
 depended-by: [satellite]
-contracts: [C24, C33]
+contracts: [C24, C33, C37]
 confidence: high
 ---
 
@@ -61,6 +61,7 @@ holds (a measurement is the vocabulary of `DataType`).
 | `DifferentialReading` | one reading: the two channels, the prediction, the systematic, the regime ratios, the control |
 | `VacuumCalibration` | the universe's explicit constants the law reads — anchors stated, world-constant |
 | `GradiometerNoise` | the benchmark gradiometer's envelope: the ASD and the floor over a window |
+| `ComparatorModel` | the comparator instrument's pure reading model over a caller's `EnvironmentSampler`: floors, target-window solver, range limit and `read` outcome (C37 `CMP-13`…`CMP-23`) |
 | `ControlConfiguration` | the four controls: nominal, field-off, reversed current, dummy load |
 | `ApparatusMass` | one point-like apparatus mass, the matter systematic's input |
 | `EngineeredCoil` | the engineered source: exact loop field, retarded profiles, availability, and its energy ledger |
@@ -366,6 +367,18 @@ None. Every value is derived on demand from its inputs; nothing reaches NBT, the
   `DifferentialResponseLawTest#aReadingIsABoundedPointQuery`; the budget also runs under the query
   cost spike. FOR: C24's BODY-12 (nothing is voxelised), one layer out.
 
+- **MECH-ENV-21 [V][SYS] The comparator model wraps the one differential law, never a second law.**
+  `ComparatorModel.read` takes an `EnvironmentSampler` and the baseline midpoint and arm axis in that
+  sampler's frame, samples the three discretisation points at ±10 km along the axis, evaluates
+  `DifferentialResponse` under `VacuumCalibration.UNIVERSE` and returns an immutable `Outcome` — its
+  value is `yPhi` (`A_g X_g + A_e X_e`), and its six conditions state regressors, the self-tide budget
+  and exact baseline/dwell (`ComparatorModel.java:228-295`). Before sampling it refuses unsupported
+  controls (`UNSUPPORTED_CONTROL`), and afterwards an over-range residual (`OVER_RANGE`); neither
+  refusal nor a missing-gravity refusal produces a `MeasurementRecord` (`ComparatorModel.java:239-242,251-256,276-280`). It holds
+  no state, reads no config and never touches a carrier — the caller (`TileComparatorController` under
+  `multiblock-machines`, C37) supplies baseline, isolation, window length, range limit, leak fraction
+  and arm mass. Clauses `CMP-13`…`CMP-23` in [C37](../30-contracts/C37-the-comparator-instrument.md).
+
 ## Failure modes & edge cases
 
 - A point inside the absorbing sphere, or exactly on the dipole's axis, has no trapped dose.
@@ -388,8 +401,10 @@ took and its journal, never a sample.
 
 ## Config surface
 
-None. The calibration constants map the model onto measured units and are not knobs
-(`RadiationBelts`); the derivation's ranges are bounded by measured planets.
+None inside `environment` itself: the calibration constants map the model onto measured units and are
+not knobs (`RadiationBelts`); the derivation's ranges are bounded by measured planets, and
+`ComparatorModel` reads no `StellurgyConfiguration` field (its numeric inputs arrive as arguments from
+the comparator controller's C4 knobs).
 
 ## Test coverage
 
@@ -397,6 +412,7 @@ INV-ENV-01..08, MECH-ENV-06..12 → `PlanetEnvironmentLawsTest`.
 MECH-ENV-13..14, INV-ENV-09 → the predicate pins of `PlanetEnvironmentLawsTest`.
 MECH-ENV-15..19, INV-ENV-10..11, C33's DIFF-1..10 → `DifferentialResponseLawTest`.
 MECH-ENV-20 → `PointMassGravityTest`.
+MECH-ENV-21 and C37 `CMP-13`…`CMP-23` → `ComparatorModelTest` (method list in C37).
 
 ## Open questions
 

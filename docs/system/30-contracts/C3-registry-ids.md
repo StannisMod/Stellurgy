@@ -24,13 +24,15 @@ owned here.
 **Namespace rule [V].** No `setRegistryName(String)` / `setUnlocalizedName` call carries an explicit
 modid; ids are auto-namespaced to `stellurgy:` by the active mod container during the `RegistryEvent`.
 The only explicitly-namespaced id is the enchantment `stellurgy:spacebreathing`
-(`Stellurgy.java:828`). So **no id is missing its namespace at runtime** — but several
+(`Stellurgy.java:829`). So **no id is missing its namespace at runtime** — but several
 `setUnlocalizedName("stellurgy:…")` calls bake the modid into the *translation key* instead, a C7 lang
 oddity, not a C3 defect.
 
 **Registry paths are lowercased by Forge** [V]: the item registered as `carbonDust`
-(`Stellurgy.java:946`) is stored as `stellurgy:carbondust` (a server test asserting the camelCase form
-failed). It is also registered in the ore dictionary as `dustCarbon` (`:950`) — an un-namespaced
+(`Stellurgy.java:947`) is stored as `stellurgy:carbondust` (a server test asserting the camelCase form
+failed) — `ResourceLocation` lowercases both domain and path, so `dataUnit` and `memoryCrystal`
+(`Stellurgy.java:933-934`) are stored as `stellurgy:dataunit` and `stellurgy:memorycrystal`. It is
+also registered in the ore dictionary as `dustCarbon` (`:950`) — an un-namespaced
 registry joined ON PURPOSE so tech-mod carbon and ours unify.
 
 **Fluid ids.** The fluid-block registry names (`oxygenFluid`, `hydrogenFluid`, `nitrogenFluid`,
@@ -56,7 +58,7 @@ not introduce another item id. SHIELD is assigned through satellite part propert
   `AR…` for the rest; a tile id is the string in `registerTileEntity`, written as the tile's NBT `"id"`
   into every saved chunk and into packed rockets and stations (`StorageChunk`). A mismatch drops the
   tile silently on load: the block survives, its state does not. The wireless transceiver's tile id is
-  `StellurgyTransciever` and its block registry name `wirelessTransciever` (`Stellurgy.java:759`,
+  `StellurgyTransciever` and its block registry name `wirelessTransciever` (`Stellurgy.java:760`,
   `:1263`) — both spelt `Transciever`; a rename is a save break that must also reach every packed
   `StorageChunk`.
 - **Item id ≠ block id for the same object is intentional in places** (R3, R4).
@@ -70,7 +72,7 @@ not introduce another item id. SHIELD is assigned through satellite part propert
 ## Collisions & risks
 
 - **R1 — config-gated ids drop out when the flag is off [V].** `biomeChanger` / `weatherController`
-  items (gated on `enableTerraforming`, `Stellurgy.java:933`), `terraformer` (`enableTerraforming`,
+  items (gated on `enableTerraforming`, `Stellurgy.java:934`), `terraformer` (`enableTerraforming`,
   `:1291`), `spaceLaser` (`enableLaserDrill`,
   `:1295`) and `orbitalRegistry` (`enableOrbitalRegistry`, `:1349`) are registered only when their flag
   is on. With the flag off the id is never registered and any world with that block / item placed loses
@@ -83,11 +85,11 @@ not introduce another item id. SHIELD is assigned through satellite part propert
   (block); `sawBladeIron` (item) vs `sawBlade` (block); `smallAirlockDoor` (item) vs `airlock_door`
   (block). Recipes / JEI / pick-block must use the correct per-registry id. LOW.
 - **R4 — `quartzcrucible` block has no matching ItemBlock; the item id is `iquartzcrucible` [V].** The
-  block is registered with a suppressed ItemBlock (`Stellurgy.java:1246`, `null, false`) and a
+  block is registered with a suppressed ItemBlock (`Stellurgy.java:1252`, `null, false`) and a
   *separate* item is minted under `iquartzcrucible` (`:942`). Pick-block and any recipe referencing the
   crucible **item** must use `stellurgy:iquartzcrucible`, not the block id. MED.
 - **R5 — `orbitalRegistry` in two registries [V].** Block id and TileEntity id share the string
-  (`Stellurgy.java:765`, `:1350`). Separate registries; intentional (a block sharing its TE id). LOW.
+  (`Stellurgy.java:766`, `:1350`). Separate registries; intentional (a block sharing its TE id). LOW.
 - **R6 — no remap handler for any Stellurgy id [V].** The tree has exactly one
   `RegistryEvent.MissingMappings` handler, libVulpes' item remap of `libvulpes:productcrystal`
   (`libvulpes/LibVulpes.java:285`). Any Stellurgy id that is renamed, or that R1 disables, is silently
@@ -98,7 +100,7 @@ not introduce another item id. SHIELD is assigned through satellite part propert
   for registry names alone misses them, and they are contract-relevant for save compatibility.
 - **R8 — registry id vs unlocalized-name skew [V].** Several blocks carry an unlocalized name that
   differs from their registry id: engine `rocket` → `rocketmotor`, `chemreactor` → `chemicalReactor`
-  (`Stellurgy.java:1016`), `scrubber` → `oxygenScrubber` (`:1146`), `atmosphereDetector` →
+  (`Stellurgy.java:1017`), `scrubber` → `oxygenScrubber` (`:1146`), `atmosphereDetector` →
   `oxygenDetection` (`:1160`), `stationmonitor` → `warpMonitor` (`:1139`), `satelliteMonitor` →
   `satelliteControlCenter` (`:1133`), `pad` → `launchpad`, `dockingPad` → `landingPad` (`:1048`). The
   registry id is the save contract, so the skew breaks no save by itself. LOW.
@@ -106,7 +108,7 @@ not introduce another item id. SHIELD is assigned through satellite part propert
   path with a divergent legacy name string `hovercraft` (`Stellurgy.java:670`), while `mountDummy` /
   `rocket` / `laserNode` / `deployedRocket` use camelCase without the prefix. Cosmetic. LOW.
 - **R10 — `hullTransponder` is registered with no recipe, on purpose [V].** The block
-  (`Stellurgy.java:1322`) and its tile id `StellurgyHullTransponder` (`:766-767`) exist; a survival player
+  (`Stellurgy.java:1328`) and its tile id `StellurgyHullTransponder` (`:766-767`) exist; a survival player
   cannot craft it until its price is set (maintainer, 2026-10-07: *«Да, рецепта пока не будет»* — no
   recipe for now). Creative and commands reach it. Not a defect: an id with no recipe is a decision.
 
@@ -119,7 +121,32 @@ its tile mapping. The block holder is written during `Stellurgy.registerBlocks`;
 its own tile and energy state. These registrations add no recipes or natural-spawn rule.
 
 The containment line lands in both namespaces: `stellurgy:plasmatorchmotor` and
-`stellurgy:plasmachamber` (blocks, `Stellurgy.java:1359-1360`) with the string-form tile ids
+`stellurgy:plasmachamber` (blocks, `Stellurgy.java:1365-1366`) with the string-form tile ids
 `ARplasmaTorchPart` / `ARplasmaChamber` (`:673-674` — R7's easy-to-miss form), and
 `affs:containment_unit` (block and tile, `AdvancedForceFieldSystem.java:155,196`) — the first
 craftable `affs:` block. Their mechanics are C32's.
+
+## Comparator instrument registrations
+
+The differential comparator mints four block ids and one string-form tile-entity id. None is gated by
+a config flag (no R1 dropout). Unprefixed `setRegistryName` literals are prefixed by
+`GameData.checkPrefix` with the active mod's id `stellurgy` and lowercased by `ResourceLocation`:
+
+- Blocks (`LibVulpesBlocks.registerBlock(...setRegistryName(...))`, `Stellurgy.java:1407-1410`, holders
+  `StellurgyBlocks.java:18-25`): literal `"comparatorcontroller"` → `stellurgy:comparatorcontroller`
+  (`BlockComparatorController`, TE `TileComparatorController`); `"comparatorarm"` →
+  `stellurgy:comparatorarm`; `"comparatorisolation"` → `stellurgy:comparatorisolation`;
+  `"comparatorrange"` → `stellurgy:comparatorrange` (the last three plain `Block`s, each with its own
+  `ItemBlock` via `LibVulpesBlocks.registerBlock`). Their unlocalized names are camelCase
+  (`comparatorController`, `comparatorArm`, `comparatorIsolation`, `comparatorRange`,
+  `Stellurgy.java:1160-1163`) — an R8 unlocalized-name vs registry-id skew, and their blockstate JSONs
+  live under `assets/stellurgy/blockstates/` under the lowercase registry path names.
+- Tile entity: `GameRegistry.registerTileEntity(TileComparatorController.class,
+  "StellurgyComparatorController")` (`Stellurgy.java:709`) — R7 string-form tile id in the
+  `Stellurgy…` prefix group; a rename drops tile state on load (R6, no remap handler).
+
+Ids the comparator *consumes* but does not mint (owned by their own registries/mods, named here so
+builds and recipes address them unambiguously): beam `libvulpes:structuremachine`; item ports
+`libvulpes:hatch` (metadata `0` input hatch, `1` output hatch); measurement carriers
+`stellurgy:dataunit` and `stellurgy:memorycrystal` (see the lowercase rule above — camelCase
+`dataUnit`/`memoryCrystal` registry strings never match a case-sensitive lookup of the runtime id).

@@ -1,0 +1,16 @@
+{
+    "type": "minecraft:crafting_shaped",
+    "pattern": [
+        "ppp",
+        "pap",
+        "ppp"
+    ],
+    "key": {
+        "p": { "type": "forge:ore_dict", "ore": "plateSteel" },
+        "a": { "type": "forge:ore_dict", "ore": "plateAluminum" }
+    },
+    "result": {
+        "item": "stellurgy:comparatorisolation",
+        "count": 2
+    }
+}

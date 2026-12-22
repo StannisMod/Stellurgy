@@ -706,6 +706,7 @@ public class Stellurgy {
         GameRegistry.registerTileEntity(dev.stannismod.stellurgy.tile.hyperdrive.TileJumpFieldEmitter.class, "ARjumpFieldEmitter");
         GameRegistry.registerTileEntity(dev.stannismod.stellurgy.tile.hyperdrive.TileJumpCapacitor.class, "ARjumpCapacitor");
         GameRegistry.registerTileEntity(dev.stannismod.stellurgy.tile.hyperdrive.TileGravityDampener.class, "ARgravityDampener");
+        GameRegistry.registerTileEntity(dev.stannismod.stellurgy.tile.multiblock.machine.TileComparatorController.class, "StellurgyComparatorController");
         GameRegistry.registerTileEntity(TileElectricArcFurnace.class, "ARelectricArcFurnace");
         GameRegistry.registerTileEntity(TilePlanetSelector.class, "StellurgyTilePlanetSelector");
         //GameRegistry.registerTileEntity(TileModelRenderRotatable.class, "StellurgyTileModelRenderRotatable");
@@ -1155,6 +1156,11 @@ public class Stellurgy {
         StellurgyBlocks.blockReactionWheel = new dev.stannismod.stellurgy.block.BlockReactionWheel(Material.IRON).setUnlocalizedName("reactionWheel").setCreativeTab(tabAdvRocketry).setHardness(3f);
         StellurgyBlocks.blockOmniThruster = new dev.stannismod.stellurgy.block.BlockOmniThruster(Material.IRON).setUnlocalizedName("omniThruster").setCreativeTab(tabAdvRocketry).setHardness(3f);
         StellurgyBlocks.blockGravityDampener = new dev.stannismod.stellurgy.block.BlockShipMachine(dev.stannismod.stellurgy.tile.hyperdrive.TileGravityDampener.class).setUnlocalizedName("gravityDampener").setCreativeTab(tabAdvRocketry).setHardness(3f);
+        // The differential comparator: controller faces its reference arm; beam, arms, isolation and range are plain structure.
+        StellurgyBlocks.blockComparatorController = new dev.stannismod.stellurgy.block.BlockComparatorController().setUnlocalizedName("comparatorController").setCreativeTab(tabAdvRocketry).setHardness(3f);
+        StellurgyBlocks.blockComparatorArm = new Block(Material.IRON).setUnlocalizedName("comparatorArm").setCreativeTab(tabAdvRocketry).setHardness(3f);
+        StellurgyBlocks.blockComparatorIsolation = new Block(Material.IRON).setUnlocalizedName("comparatorIsolation").setCreativeTab(tabAdvRocketry).setHardness(3f);
+        StellurgyBlocks.blockComparatorRange = new Block(Material.IRON).setUnlocalizedName("comparatorRange").setCreativeTab(tabAdvRocketry).setHardness(3f);
         StellurgyBlocks.blockIntake = new BlockIntake(Material.IRON).setUnlocalizedName("gasIntake").setCreativeTab(tabAdvRocketry).setHardness(3f);
         StellurgyBlocks.blockDrill = new BlockMiningDrill().setUnlocalizedName("drill").setCreativeTab(tabAdvRocketry).setHardness(3f);
         StellurgyBlocks.blockLandingFloat = new Block(Material.IRON).setUnlocalizedName("landingfloat").setCreativeTab(tabAdvRocketry).setHardness(1).setResistance(1f);
@@ -1398,6 +1404,10 @@ public class Stellurgy {
         LibVulpesBlocks.registerBlock(StellurgyBlocks.blockReactionWheel.setRegistryName("reactionWheel"));
         LibVulpesBlocks.registerBlock(StellurgyBlocks.blockOmniThruster.setRegistryName("omniThruster"));
         LibVulpesBlocks.registerBlock(StellurgyBlocks.blockGravityDampener.setRegistryName("gravityDampener"));
+        LibVulpesBlocks.registerBlock(StellurgyBlocks.blockComparatorController.setRegistryName("comparatorcontroller"));
+        LibVulpesBlocks.registerBlock(StellurgyBlocks.blockComparatorArm.setRegistryName("comparatorarm"));
+        LibVulpesBlocks.registerBlock(StellurgyBlocks.blockComparatorIsolation.setRegistryName("comparatorisolation"));
+        LibVulpesBlocks.registerBlock(StellurgyBlocks.blockComparatorRange.setRegistryName("comparatorrange"));
         LibVulpesBlocks.registerBlock(StellurgyBlocks.blockIntake.setRegistryName("intake"));
         LibVulpesBlocks.registerBlock(StellurgyBlocks.blockDrill.setRegistryName("drill"));
         LibVulpesBlocks.registerBlock(StellurgyBlocks.blockProbeWreck.setRegistryName("probeWreck"));

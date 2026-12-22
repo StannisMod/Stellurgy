@@ -15,6 +15,14 @@ public class StellurgyBlocks {
     public static Block blockPlasmaChamber;
     public static Block blockSpaceLaser;
     public static Block blockPrecisionAssembler;
+    /** Effectively final, process lifetime: written once in Stellurgy#registerBlocks (registration holder). */
+    public static Block blockComparatorController;
+    /** Effectively final, process lifetime: written once in Stellurgy#registerBlocks (registration holder). */
+    public static Block blockComparatorArm;
+    /** Effectively final, process lifetime: written once in Stellurgy#registerBlocks (registration holder). */
+    public static Block blockComparatorIsolation;
+    /** Effectively final, process lifetime: written once in Stellurgy#registerBlocks (registration holder). */
+    public static Block blockComparatorRange;
     public static Block blockArcFurnace;
     public static Block blockBlastBrick;
     public static Block blockQuartzCrucible;

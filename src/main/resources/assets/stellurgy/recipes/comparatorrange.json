@@ -1,0 +1,16 @@
+{
+    "type": "minecraft:crafting_shaped",
+    "pattern": [
+        "ccc",
+        "cac",
+        "ccc"
+    ],
+    "key": {
+        "c": { "type": "forge:ore_dict", "ore": "coilCopper" },
+        "a": { "item": "stellurgy:ic", "data": 0 }
+    },
+    "result": {
+        "item": "stellurgy:comparatorrange",
+        "count": 2
+    }
+}

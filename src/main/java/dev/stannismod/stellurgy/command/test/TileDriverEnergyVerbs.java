@@ -54,7 +54,8 @@ final class TileDriverEnergyVerbs {
      * (typically a libVulpes input hatch).
      * <p>
      * {@code /stellurgytest hatch read <dim> <x> <y> <z> [nbt]} — dumps every
-     * non-empty slot as {@code {"slot":N,"item":"<id>","count":K,"meta":M}}.
+     * non-empty slot as {@code {"slot":N,"item":"<id>","count":K,"meta":M}} (plus
+     * {@code measurementCount} and {@code rawGradientCount} on measurement carriers).
      * Pass the literal {@code nbt} as the 6th arg to additionally include
      * {@code "nbt":"<Mojangson dump>"} per slot (the stack's
      * {@code getTagCompound().toString()}, JSON-escaped, or empty string
@@ -204,6 +205,15 @@ final class TileDriverEnergyVerbs {
                     builder.append(",\"nbt\":\"")
                             .append(tag == null ? "" : ProbeShared.escapeJson(tag.toString()))
                             .append("\"");
+                }
+                if (stack.getItem() instanceof dev.stannismod.stellurgy.item.IMeasurementCarrier) {
+                    dev.stannismod.stellurgy.measurement.MeasurementLog held =
+                            ((dev.stannismod.stellurgy.item.IMeasurementCarrier) stack.getItem())
+                                    .measurementsOf(stack);
+                    builder.append(",\"measurementCount\":").append(held.size())
+                            .append(",\"rawGradientCount\":").append(held.samplesOf(
+                                    dev.stannismod.stellurgy.measurement.HyperphysicsQuantities
+                                            .GRAVITY_GRADIENT.key()).size());
                 }
                 builder.append('}');
             }

@@ -300,6 +300,10 @@ final class MachineVerbs {
 
 
     void handleMachine(MinecraftServer server, ICommandSender sender, String[] args) {
+        if (args.length >= 1 && args[0].toLowerCase(java.util.Locale.ROOT).startsWith("comparator-")) {
+            ComparatorVerbs.handle(server, sender, args);
+            return;
+        }
         if (args.length == 2 && "first-ore-block".equals(args[0])) {
             // getOres(name) can create a missing entry; this verb only reads an existing one.
             if (!net.minecraftforge.oredict.OreDictionary.doesOreNameExist(args[1])) {

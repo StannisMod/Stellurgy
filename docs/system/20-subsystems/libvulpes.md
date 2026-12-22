@@ -314,7 +314,7 @@ change) [V] `util/InputSyncHandler.java:18-80`, `MixinEntityPlayerJetpackKeys.ja
 target is addressed as `y > -1` → tile at `(x,y,z)`; else `x == -1` → the **held main-hand item** (must implement
 `IModularInventory`); else → entity id in `x`. Both sides build `getModules(id, player)` from the target and wrap it in a
 `ContainerModular` (server) / `GuiModular` (client); the player-inventory/hotbar flags per id are the same on both sides
-[V] `inventory/GuiHandler.java:13-80`. Registration is the host's (`H:Stellurgy.java:1459`, one handler chain).
+[V] `inventory/GuiHandler.java:13-80`. Registration is the host's (`H:Stellurgy.java:1469`, one handler chain).
 **Container.** Every module contributes its slots; the 27 inventory slots are added for id 0 and the hotbar for ids 0 and 1
 [V] `inventory/ContainerModular.java:24-49`. Tile screens first require live identity and reach in the player's world;
 rocket-storage tiles resolve their owner instead of measuring local coordinates. The target's
@@ -623,10 +623,10 @@ sender/world/reach checks are unchanged. Ordinary packets still ask their machin
 to write its payload. The satellite archive uses this seam for save/delete context;
 its full history is fetched explicitly, not bundled into every live contact update.
 
-- **Host (`Stellurgy`)**: drives the lifecycle (`H:Stellurgy.java:574`, `H:Stellurgy.java:1441`, `H:Stellurgy.java:1551`), builds the
-  one GUI-handler chain (`H:Stellurgy.java:1459`), registers recipe files (`H:Stellurgy.java:778-788`), registers prototypes with the
-  projector (`H:Stellurgy.java:1576-1581`), sets `TilePlugBase.energy_multiplier` and `TileFluidHatch.capacityMultiplier`
-  (`H:Stellurgy.java:1697-1698`), owns the second `MaterialRegistry` (`H:Stellurgy.java:311`), and owns packet order
+- **Host (`Stellurgy`)**: drives the lifecycle (`H:Stellurgy.java:574`, `H:Stellurgy.java:1451`, `H:Stellurgy.java:1561`), builds the
+  one GUI-handler chain (`H:Stellurgy.java:1469`), registers recipe files (`H:Stellurgy.java:779-789`), registers prototypes with the
+  projector (`H:Stellurgy.java:1586-1591`), sets `TilePlugBase.energy_multiplier` and `TileFluidHatch.capacityMultiplier`
+  (`H:Stellurgy.java:1707-1708`), owns the second `MaterialRegistry` (`H:Stellurgy.java:311`), and owns packet order
   (`PacketRegistry`). Only `ClientProxy` (`client/ClientProxy.java:33`) reaches back into the host object; the only other host package
   libVulpes imports is `api` (`Constants`).
 - **Capabilities ([C5](../30-contracts/C5-capabilities-events.md))**: Forge Energy, item handler (hatches), fluid handler (fluid

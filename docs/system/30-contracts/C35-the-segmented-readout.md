@@ -63,7 +63,7 @@ snapshot; this document is the authority** (methodology §7b).
   states its configuration's `terminalReadoutTailRows` as the tail's capacity at every contact —
   read live, never cached, so turning the knob takes effect on the next contact without a reload
   (`TileSatelliteTerminal#tailRows`, `tile/satellite/TileSatelliteTerminal.java:183`; the knob itself
-  `api/StellurgyConfiguration.java:258,267`). Zero holds the aggregates only: the map and its
+  `api/StellurgyConfiguration.java:259,268`). Zero holds the aggregates only: the map and its
   expectations lose nothing, the log keeps the last contact's summary and the coverage count, and the
   tooltip and the series page's exposure estimate — which reads adjacent raw rows — lose their rows.
   The default is the old table's 256, demoted from "the table" to "the detail window"; the number is

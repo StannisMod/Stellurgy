@@ -1,0 +1,17 @@
+{
+    "type": "minecraft:crafting_shaped",
+    "pattern": [
+        "pcp",
+        "scs",
+        "pcp"
+    ],
+    "key": {
+        "p": { "type": "forge:ore_dict", "ore": "plateTitaniumAluminide" },
+        "c": { "item": "stellurgy:ic", "data": 1 },
+        "s": { "item": "libvulpes:structuremachine" }
+    },
+    "result": {
+        "item": "stellurgy:comparatorcontroller",
+        "count": 1
+    }
+}

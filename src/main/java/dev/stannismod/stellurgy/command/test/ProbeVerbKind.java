@@ -537,6 +537,8 @@ enum ProbeVerbKind {
             case "worldgen ore-stats":
             case "worldgen sample":
             case "worldgen survey":
+            case "machine comparator-info":
+            case "machine comparator-bodies":
                 return READ;
             case "drive extend":
             case "fill":
@@ -677,6 +679,8 @@ enum ProbeVerbKind {
             case "jettison load":
             case "machine clear-batteries":
             case "machine set-enabled":
+            case "machine comparator-config":
+            case "block setmeta":
             case "mission advance":
             case "mission link-infra":
             case "mission start-gas":

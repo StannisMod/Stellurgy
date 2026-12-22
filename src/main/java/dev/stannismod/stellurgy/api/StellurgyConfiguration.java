@@ -53,6 +53,7 @@ public class StellurgyConfiguration {
     private final static String CLIENT = "Client";
     private final static String COMPAT = "Compatibility";
     private final static String SATELLITE = "Satellites";
+    private final static String COMPARATOR = "Comparator Instrument";
     /** OWNER: the LOADER — log4j hands out one object per name for the launch, and this class asks
      *  for it by name like every other class here does. Nothing releases it because nothing may.
      *  Not to be confused with the configuration below, which is the SERVER's while one is joined.
@@ -265,6 +266,74 @@ public class StellurgyConfiguration {
      */
     @ConfigProperty
     public int terminalReadoutTailRows = DEFAULT_TERMINAL_READOUT_TAIL_ROWS;
+
+    /** Default of {@link #comparatorLeakFractionBase}: 1% base classical-tide leakage before reference-arm isolation. */
+    public static final double DEFAULT_COMPARATOR_LEAK_FRACTION = 0.01d;
+    /** Default of {@link #comparatorBaseRangeS2}: 1e-11 s⁻² base residual range, ten times an archetype saddle reading. */
+    public static final double DEFAULT_COMPARATOR_BASE_RANGE_S2 = 1e-11d;
+    /** Default of {@link #comparatorRangePerModuleS2}: 1e-9 s⁻² extra residual range per installed range module. */
+    public static final double DEFAULT_COMPARATOR_RANGE_PER_MODULE_S2 = 1e-9d;
+    /** Default of {@link #comparatorDefaultDwellTicks}: 100 environment ticks (360 physical seconds). */
+    public static final int DEFAULT_COMPARATOR_DEFAULT_DWELL_TICKS = 100;
+    /** Default of {@link #comparatorPowerPerTickRF}: 20 FE per powered game tick. */
+    public static final int DEFAULT_COMPARATOR_POWER_PER_TICK_RF = 20;
+    /** Default of {@link #comparatorBatteryCapacityRF}: 100 000 FE internal buffer. */
+    public static final int DEFAULT_COMPARATOR_BATTERY_CAPACITY_RF = 100000;
+    /** Default of {@link #comparatorMaxBaselineBlocks}: measurement arm up to 16 blocks behind the controller. */
+    public static final int DEFAULT_COMPARATOR_MAX_BASELINE_BLOCKS = 16;
+    /** Default of {@link #comparatorArmMassKg}: 1 kg per stated proof-mass component. */
+    public static final double DEFAULT_COMPARATOR_ARM_MASS_KG = 1.0d;
+
+    /**
+     * Base classical-tide leakage fraction before reference-arm isolation (dimensionless, 0..1).
+     * In play: without isolation modules this fraction of the ambient classical axial tidal
+     * gradient sets the systematic noise floor that dwell can never average away; each isolation
+     * block on the reference arm divides that floor by one more factor (1/(1+isolation)). At the
+     * default 1% an unshielded reference arm sits under a floor of order 1.9e-12 s⁻² at a saddle
+     * (whose signal is ~1e-12), while five isolation blocks bring the floor to ~3.2e-13 s⁻².
+     */
+    @ConfigProperty
+    public double comparatorLeakFractionBase = DEFAULT_COMPARATOR_LEAK_FRACTION;
+    /**
+     * Residual dynamic range limit without range modules, s⁻². In play: the largest residual
+     * gravity gradient (value after classical tidal subtraction) a bare instrument records
+     * instead of refusing as over range. Archetype saddle and magnetotail readings are ~1e-12 s⁻²,
+     * while positions closer to a planet run ~1e-10 s⁻² near 10 radii and higher nearer still.
+     */
+    @ConfigProperty
+    public double comparatorBaseRangeS2 = DEFAULT_COMPARATOR_BASE_RANGE_S2;
+    /**
+     * Additional residual dynamic range per range-module block on the measurement arm's faces, s⁻².
+     * In play: each range module extends the largest residual reading accepted without an overrange
+     * refusal by this amount, letting the same instrument read closer to a planet.
+     */
+    @ConfigProperty
+    public double comparatorRangePerModuleS2 = DEFAULT_COMPARATOR_RANGE_PER_MODULE_S2;
+    /**
+     * Default integration window in environment-clock ticks. One environment tick is 3.6 s of
+     * physical time (C33 τ), so 100 ticks is 360 s of integration — about 6 real seconds at 20 TPS.
+     */
+    @ConfigProperty
+    public int comparatorDefaultDwellTicks = DEFAULT_COMPARATOR_DEFAULT_DWELL_TICKS;
+    /** RF drawn from the controller's battery on each powered game tick of an integration window. */
+    @ConfigProperty
+    public int comparatorPowerPerTickRF = DEFAULT_COMPARATOR_POWER_PER_TICK_RF;
+    /** Internal battery capacity of the controller in RF. */
+    @ConfigProperty
+    public int comparatorBatteryCapacityRF = DEFAULT_COMPARATOR_BATTERY_CAPACITY_RF;
+    /**
+     * Largest allowed distance of the measurement arm behind the controller in blocks (the
+     * reference arm sits one block in front, so baseline in metres is that distance + 1).
+     */
+    @ConfigProperty
+    public int comparatorMaxBaselineBlocks = DEFAULT_COMPARATOR_MAX_BASELINE_BLOCKS;
+    /**
+     * Mass of each stated proof-mass component, kg, placed at ±baseline/2 for C33 DIFF-6's classical
+     * self-tide bias budget. In play: this only fills the record's `matterSystematic` condition
+     * (the apparatus self-gravity bias a reduction knows about); it is never added to `value`.
+     */
+    @ConfigProperty
+    public double comparatorArmMassKg = DEFAULT_COMPARATOR_ARM_MASS_KG;
     @ConfigProperty
     public boolean blackListAllVanillaBiomes;
     @ConfigProperty
@@ -1171,6 +1240,15 @@ public class StellurgyConfiguration {
         stellurgyConfig.generateCraters = config.get(WORLDGEN, "generateCraters", true, "Globally enable meteor craters on low-pressure planets.  Note: setting this option to false overrides 'generateCraters' in the planetDefs.xml").getBoolean();
         stellurgyConfig.generateVolcanos = config.get(WORLDGEN, "generateVolcanos", true, "Globally enable volcanoes on very hot planets.  Note: setting this option to false overrides 'generateVolcanos' in the planetDefs.xml").getBoolean();
         stellurgyConfig.generateVanillaStructures = config.getBoolean("generateVanillaStructures", WORLDGEN, false, "Globally enable vanilla structures on planets with breathable air.  Note: setting this to false will override 'generateStructures' in the planetDefs.xml");
+
+        stellurgyConfig.comparatorLeakFractionBase = config.get(COMPARATOR, "comparatorLeakFractionBase", DEFAULT_COMPARATOR_LEAK_FRACTION, "Fraction of the ambient classical axial tidal gradient that leaks into the systematic floor before reference-arm isolation. Each isolation block on the reference arm adds one to the divisor (1/(1+isolation)); dwell reduces only random noise, never this floor. Default 0.01 leaves an unshielded arm unable to resolve a ~1e-12 s^-2 saddle signal and five isolation modules able to resolve it.", 0.0, 1.0).getDouble();
+        stellurgyConfig.comparatorBaseRangeS2 = config.get(COMPARATOR, "comparatorBaseRangeS2", DEFAULT_COMPARATOR_BASE_RANGE_S2, "Largest residual gravity gradient in s^-2 (value after classical tidal subtraction) a bare comparator records instead of refusing with an overrange flag. Archetype saddle and magnetotail residuals are ~1e-12 s^-2; readings nearer a planet reach ~1e-10 s^-2 and above.", 1e-15, 1e6).getDouble();
+        stellurgyConfig.comparatorRangePerModuleS2 = config.get(COMPARATOR, "comparatorRangePerModuleS2", DEFAULT_COMPARATOR_RANGE_PER_MODULE_S2, "Additional residual dynamic range in s^-2 added by each range module block on the faces around the measurement arm. Physical servicing of the build extends range; no switch fabricates range.", 0.0, 1e6).getDouble();
+        stellurgyConfig.comparatorDefaultDwellTicks = config.get(COMPARATOR, "comparatorDefaultDwellTicks", DEFAULT_COMPARATOR_DEFAULT_DWELL_TICKS, "Default integration window in environment-clock ticks (one environment tick is 3.6 s of physical time, so 100 ticks integrates 360 s, about 6 real seconds at 20 TPS).", 1, Integer.MAX_VALUE).getInt();
+        stellurgyConfig.comparatorPowerPerTickRF = config.get(COMPARATOR, "comparatorPowerPerTickRF", DEFAULT_COMPARATOR_POWER_PER_TICK_RF, "Forge Energy drawn per game tick while the comparator is integrating a powered window. Losing power mid-window restarts the window rather than crediting unpowered dwell.", 1, Integer.MAX_VALUE).getInt();
+        stellurgyConfig.comparatorBatteryCapacityRF = config.get(COMPARATOR, "comparatorBatteryCapacityRF", DEFAULT_COMPARATOR_BATTERY_CAPACITY_RF, "Internal energy buffer capacity of the comparator controller in Forge Energy (100000 FE holds 5000 ticks at the default 20 FE/tick draw).", 1, Integer.MAX_VALUE).getInt();
+        stellurgyConfig.comparatorMaxBaselineBlocks = config.get(COMPARATOR, "comparatorMaxBaselineBlocks", DEFAULT_COMPARATOR_MAX_BASELINE_BLOCKS, "Largest distance in blocks of the measurement arm behind the controller along its facing. The reference arm is one block in front, so baseline in metres is this distance plus one (default max 17 m baseline, minimum 3 m).", 2, 64).getInt();
+        stellurgyConfig.comparatorArmMassKg = config.get(COMPARATOR, "comparatorArmMassKg", DEFAULT_COMPARATOR_ARM_MASS_KG, "Mass in kilograms of each stated proof-mass component at +/- baseline/2 in the apparatus self-tide bias budget (C33 DIFF-6). It fills only the record's matterSystematic condition and never changes the reading value. 0 states no proof-mass model.", 0.0, 1e6).getDouble();
 
         //Load laser dimid blacklists
         for (String s : str) {

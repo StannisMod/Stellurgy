@@ -82,7 +82,7 @@ MECH-SPC-21, the subsystem's composition and lifecycle, is below because both ha
 ### MECH-SPC-21 — Composition and lifecycle: one construction site, owned by the mod
 `new SpaceSubsystem(binder, clock, config)` is the only way a stack is built; `null` means "what production uses"
 (`SpaceSubsystem.java:84-147`) [V]. The mod holds the server's instance and drives `buildForServer` →
-`onServerStarted` → `onServerStopping` (`Stellurgy.java:1720,1747,1852,1858`) [V][T]
+`onServerStarted` → `onServerStopping` (`Stellurgy.java:1730,1757,1862,1868`) [V][T]
 `SpaceSubsystemOwnershipTest.java:58,71,86`. There is **no enable flag** and no VS condition: the only stand-down is
 "already built in this JVM" (`SpaceSubsystem.java:237, 202-204`) [V]. Per-tick order is clock, transit, entry, descent,
 cell crossings, crew rebind, sky producer, GC (`SpaceSubsystemEvents.java:76-101`) [V]. `launchBody` resolves a
@@ -100,7 +100,7 @@ resolves a craft's frame body through that one rule instead of a second copy of 
 - **Packets**: `PacketSlotDimSync`, `PacketSpaceClockSync`, `PacketSystemBodiesSync` (its `parentIndex` is produced and
   never read, Open question 3), `PacketCellGravitySync` (every loaded slot world's captured gravity
   law, always the whole snapshot, so a client clears what the server no longer holds).
-- **Forge handlers** registered at `Stellurgy.java:1660-1674` (`SpaceSubsystemEvents`, `SpaceEventHandler`,
+- **Forge handlers** registered at `Stellurgy.java:1670-1684` (`SpaceSubsystemEvents`, `SpaceEventHandler`,
   `HyperspaceVoid`). **Mixin**: `MixinEntityCellVoid` (MECH-SPC-03).
 - **Callers from outside**: `TileAdvancedFlightComputer` (carry, descent, entry, position report), `JumpTrigger`
   (`beginTransit`), `PlayerRelease` (`holdsCellClaimFor`, `releaseCellClaim`, `releaseQueuedSeating`, `releaseDrift`).
@@ -110,9 +110,9 @@ resolves a craft's frame body through that one rule instead of a second copy of 
 
 ## Config surface
 
-| flag (`StellurgyConfiguration.java:100-110`) | mechanic | notes |
+| flag (`StellurgyConfiguration.java:101-111`) | mechanic | notes |
 |---|---|---|
-| `spaceCellPoolSize` (10, range 1..64, `StellurgyConfiguration.java:975`) | MECH-SPC-06/07 | pool size is the direct performance knob; `tunable` |
+| `spaceCellPoolSize` (10, range 1..64, `StellurgyConfiguration.java:1044`) | MECH-SPC-06/07 | pool size is the direct performance knob; `tunable` |
 | `spaceCellGcPolicy` (`both`), `spaceCellMaxAgeTicks` (1 728 000), `spaceMaxStoredCells` (4096) | MECH-SPC-08 | unknown policy → `BOTH` with a warning (`SpaceSubsystem.java:775-785`); `tunable` |
 | `spaceHomeSystemCoord` (`0,0,0`) | MECH-SPC-21 | launch fallback when the dimension has no placement (`SpaceSubsystem.java:377-379`) |
 | `spaceTransitOfflineProgress` (`always`) | MECH-SPC-15 | `crew-online` pauses a manned flight with every aboard member offline (`OfflineProgress.java:65-74`) |

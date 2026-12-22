@@ -197,7 +197,7 @@ would silently redefine what every magnitude-stated threshold means.
 |---|---|---|---|---|---|
 | breathingRequiresO2 | boolean | breathingRequiresO2 | living things need oxygen: respiration, a suit's tank, suffocation and oxygen toxicity (MECH-ATM-35) | `false` = none of those happen to anybody; zones and machines still run; vacuum, pressure, heat unaffected. No flag removes the atmosphere system | |
 | enableToxicity | boolean | enableToxicity | poison dose and poison harm (MECH-ATM-32/35) | `false` = no dose, no poison harm, no poison warning; the air still holds and reports its poisons | |
-| bypassEntity | LinkedList\<Class\> | entityAtmBypass | entity classes the atmosphere skips: no poison-dose tick and no hazard tick for a class on the list (`atmosphere/AtmosphereHandler.java:323-335`, the exemption read through `api/atmosphere/Atmosphere.java:82-83`), and a non-breathable dimension's spawn denial lets them spawn (`event/PlanetEventHandler.java:169-171`) `[V]`. Populated in `loadPostInit` from the `entityAtmBypass` string list (an entity registry name or a class name; an unresolvable entry is logged and skipped, `api/StellurgyConfiguration.java:1296-1316`), with the armour stand always on the list and MatterOverdrive's androids added when that mod is present | empty list = only the armour stand is exempt; every other living thing suffers the air it stands in | |
+| bypassEntity | LinkedList\<Class\> | entityAtmBypass | entity classes the atmosphere skips: no poison-dose tick and no hazard tick for a class on the list (`atmosphere/AtmosphereHandler.java:323-335`, the exemption read through `api/atmosphere/Atmosphere.java:82-83`), and a non-breathable dimension's spawn denial lets them spawn (`event/PlanetEventHandler.java:169-171`) `[V]`. Populated in `loadPostInit` from the `entityAtmBypass` string list (an entity registry name or a class name; an unresolvable entry is logged and skipped, `api/StellurgyConfiguration.java:1374-1394`), with the armour stand always on the list and MatterOverdrive's androids added when that mod is present | empty list = only the armour stand is exempt; every other living thing suffers the air it stands in | |
 | overrideGCAir | boolean | OverrideGCAir | replace Galacticraft air (Stellurgy, AtmosphereHandler) | `false` = defer to GC | |
 | oxygenVentConsumptionMult | double | oxygenVentConsumptionMultiplier | vent O2 use scale | identity `1.0`; tunable | |
 | oxygenVentPowerMultiplier | double | OxygenVentPowerMultiplier | vent power use scale | identity `1.0`; tunable | |
@@ -270,6 +270,24 @@ would silently redefine what every magnitude-stated threshold means.
 | blackHoleGeneratorBlocks | Map<ItemStack,Integer> | blackHoleTimings | per-item burn times (postInit) | map content | |
 | electricPlantsSpawnLightning | boolean | electricPlantsSpawnLightning (CLIENT) | electric-mushroom lightning | `false` = no lightning | |
 
+## Comparator instrument (`COMPARATOR`; owned by multiblock-machines)
+
+Category string is `"Comparator Instrument"`. All eight carry `@ConfigProperty` with default
+`needsSync = false` (not `†`): the server's `TileComparatorController` reads its own side's singleton,
+and none of them disables the instrument or removes its registration (all blocks/recipes always
+exist). Clauses are C37's `CMP-*`; C37 does not restate these tunables.
+
+| Flag | Type | Disk key | Gates | Disable path | FLAG |
+|---|---|---|---|---|---|
+| comparatorLeakFractionBase | double | comparatorLeakFractionBase | leakage fraction of the classical axial tidal gradient in the systematic floor `leak/(1+isolation) · \|tAxial\|` of `ComparatorModel` (`CMP-15`), read on every powered tick and window read | scalar, `tunable` (disk `0.0`–`1.0`): `0.0` zeroes the leakage floor (random floor and quadrature combination remain); no machine off-switch | |
+| comparatorBaseRangeS2 | double | comparatorBaseRangeS2 | bare installed dynamic range limit before range modules in `rangeLimitS2` (`CMP-17`, `CMP-7` OVER_RANGE refusal) | `tunable` (disk `1e-15`–`1e6`): no off-switch; range refusal stays active whenever limit < residual | |
+| comparatorRangePerModuleS2 | double | comparatorRangePerModuleS2 | range added per `comparatorrange` block on the measurement arm's faces (`CMP-17`) | `tunable` (disk `0.0`–`1e6`): `0` makes range modules add no range (base limit still applies); no machine off-switch | |
+| comparatorDefaultDwellTicks | int | comparatorDefaultDwellTicks | initial `dwellTicks` on tile construction and fallback when a loaded NBT lacks `comparatorDwellTicks` (`CMP-5` fixed dwell) | `tunable` (disk `1`–`Integer.MAX_VALUE`): initial/default window length, never overrides an explicit per-tile `dwellTicks` on save/load; not a switch | |
+| comparatorPowerPerTickRF | int | comparatorPowerPerTickRF | FE drawn from the controller battery per INTEGRATED environment tick (`delta == 1`, `CMP-6`), clamped in code to `max(1, value)` | `tunable` (disk `1`–`Integer.MAX_VALUE`): `tunable — no disable semantics`; higher draw pauses integration as `NO_POWER` when buffer runs out rather than disabling the machine | |
+| comparatorBatteryCapacityRF | int | comparatorBatteryCapacityRF | capacity of the controller's `UniversalBattery` built in constructor and rebuilt in `readFromNBT` | `tunable` (disk `1`–`Integer.MAX_VALUE`): capacity, not a switch; lowering it below stored energy clamps on next battery rebuild/reload | |
+| comparatorMaxBaselineBlocks | int | comparatorMaxBaselineBlocks | largest beam distance `d` behind the controller scanned for the measurement arm (`attemptCompleteStructure`, `CMP-1`), clamped `max(2, value)` in code | `tunable` (disk `2`–`64`): geometric bound on formation, never removes or swaps blocks; minimum `d = 2` still forms | |
+| comparatorArmMassKg | double | comparatorArmMassKg | stated mass of each proof-mass arm at `±baseline/2` in `DifferentialResponse` self-tide budget (`CMP-19`): fills `matterSystematic` condition only, never `value` | `tunable` (disk `0.0`–`1e6`): documented neutral `0.0` = no proof-mass model (evaluates `DifferentialResponse` without apparatus masses; `matterSystematic` condition still written from law output) | |
+
 ## Satellites (`SATELLITE`; owned by satellite MECH-SAT-25..30)
 
 | Flag | Type | Disk key | Gates | Disable path | FLAG |
@@ -337,7 +355,7 @@ would silently redefine what every magnitude-stated threshold means.
 ## Collisions & risks
 
 1. **Dead config fields.** `terraformPlanetSpeed` and `overworldsealevelterraforming` are declared
-   `@ConfigProperty` but their disk loaders are commented out (`StellurgyConfiguration.java:816`,
+   `@ConfigProperty` but their disk loaders are commented out (`StellurgyConfiguration.java:885`,
    `:945`) and no consumer reads them anywhere in `src/main` (full-tree grep: only the declaration
    remains). They are permanently pinned at their zero/false defaults. Player-visible symptom: two
    config knobs that silently do nothing.
@@ -466,17 +484,17 @@ MECH-SHD-25 and the energy-containment unit's C32.
 
 | key | section | default | what OFF/zero does |
 |---|---|---|---|
-| `shipsCollide` | `ROCKET`, synced (`@ConfigProperty(needsSync = true)`, field `api/StellurgyConfiguration.java:541`) | `true` | Two craft no longer collide with each other and no `ShipCollisionEvent` is posted — they pass through each other; collision with terrain is unaffected (read once per physics step, `VS/mod/common/util/multithreaded/VSWorldPhysicsLoop.java` `collideAndSolve`; valkyrienskies INV-VSK-29, -30) `[V]`. Being synced, it is part of the join-time config packet's layout. |
+| `shipsCollide` | `ROCKET`, synced (`@ConfigProperty(needsSync = true)`, field `api/StellurgyConfiguration.java:610`) | `true` | Two craft no longer collide with each other and no `ShipCollisionEvent` is posted — they pass through each other; collision with terrain is unaffected (read once per physics step, `VS/mod/common/util/multithreaded/VSWorldPhysicsLoop.java` `collideAndSolve`; valkyrienskies INV-VSK-29, -30) `[V]`. Being synced, it is part of the join-time config packet's layout. |
 
 **There is no `enableSpaceSubsystem` flag** (`PERFORMANCE`). Space registers on every server
 (`SpaceSubsystem.shouldRegister` answers only "not already built", `space/SpaceSubsystem.java:202`)
 `[V]`; a leftover key in a config file is not read. There is no way to boot a server with no space
-worlds: `spaceCellPoolSize` has a floor of 1 (`api/StellurgyConfiguration.java:959`), and hyperspace
+worlds: `spaceCellPoolSize` has a floor of 1 (`api/StellurgyConfiguration.java:1028`), and hyperspace
 registers beside the pool `[V]`. See C16 CLOCK-5.1.
 
 The cell store's garbage collection and the entry anchor are server-only `PERFORMANCE` keys, read
 imperatively in `loadPreInit` where the disk key equals the field name
-(`api/StellurgyConfiguration.java:1041-1044`); none is `@ConfigProperty`, so none is network-synced.
+(`api/StellurgyConfiguration.java:1110-1113`); none is `@ConfigProperty`, so none is network-synced.
 
 | key | section | default | meaning |
 |---|---|---|---|

@@ -1,10 +1,10 @@
 ---
 id: multiblock-machines
 owns: [tile/multiblock/]
-entrypoints: [TileOrbitalLaserDrill#update, TileAtmosphereTerraformer#onRunningPoweredTick, TileObservatory#useNetworkData, TileRailgun#useEnergy, TileMicrowaveReciever#update]
-depends-on: [dimension-planets, space-stations, atmosphere-oxygen, api-public, network-wire, world-gen, satellite]
+entrypoints: [TileOrbitalLaserDrill#update, TileAtmosphereTerraformer#onRunningPoweredTick, TileObservatory#useNetworkData, TileRailgun#useEnergy, TileMicrowaveReciever#update, TileComparatorController#update]
+depends-on: [dimension-planets, space-stations, atmosphere-oxygen, api-public, network-wire, world-gen, satellite, environment, held-measurements, space]
 depended-by: [client-render, blocks, inventory-containers, commands-gameplay]
-contracts: [C1, C2, C3, C4, C5]
+contracts: [C1, C2, C3, C4, C5, C37]
 confidence: high
 ---
 
@@ -13,7 +13,8 @@ confidence: high
 The end-game machinery of Stellurgy: every controller tile under `tile/multiblock/`.
 These are multi-block structures (a controller block plus a fixed 3-D `Object[][][]` template
 of structural/hatch blocks) that harvest planets, terraform atmospheres, generate power,
-process asteroid data, transport cargo/players between dimensions, and run production recipes.
+process asteroid data, transport cargo/players between dimensions, run production recipes, and read
+a differential gravity gradient on a parametric build (the comparator).
 
 ## Responsibility boundary
 
@@ -41,7 +42,9 @@ blocks are swapped for hidden placeholders and hatches are wired into `itemInPor
 call `producePower(n)`. Networking uses the libVulpes generic `PacketMachine` (a single
 registered packet carrying a per-tile `byte` discriminator) plus vanilla `SPacketUpdateTileEntity`
 for the description packet — see [C2](../../30-contracts/C2-network-wire.md). This subsystem
-registers **no** Stellurgy-owned packets.
+registers **no** Stellurgy-owned packets. One controller is the exception to the fixed template and
+placeholder swap: `TileComparatorController` overrides `attemptCompleteStructure` to measure real arm
+and beam positions without swapping a block ([comparator](./comparator.md), MECH-MBM-31).
 
 ## Mechanic index
 
@@ -77,6 +80,11 @@ registers **no** Stellurgy-owned packets.
 | MECH-MBM-28 | Beacon — register/unregister landing location | [transport-and-field](./transport-and-field.md) |
 | MECH-MBM-29 | Observatory region survey — aim in star territories, sweep, write a crystal | [planetary-data](./planetary-data.md) |
 | MECH-MBM-30 | Precision assembler evidence gate — the first drive's making admitted by reachable measurements, refused visibly with nothing consumed | [hyperdrive](../hyperdrive.md) |
+| MECH-MBM-31 | Comparator parametric formation and measured geometry | [comparator](./comparator.md) |
+| MECH-MBM-32 | Comparator carrier slot, click docking and hatch intake/discharge | [comparator](./comparator.md) |
+| MECH-MBM-33 | Comparator window integration on the space clock, manual/plan controls and standing refusals | [comparator](./comparator.md) |
+| MECH-MBM-34 | Comparator dynamic range and carrier series handoff | [comparator](./comparator.md) |
+| MECH-MBM-35 | Comparator site environment mapping and readout signal states | [comparator](./comparator.md) |
 
 ### MECH-MBM-01 — Multiblock formation
 

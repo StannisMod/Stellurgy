@@ -76,7 +76,7 @@ that the bridge loads only when VS is present is **withdrawn** — the substrate
 `isAvailable()` was deleted 2026-09-22, and no caller gates on it (`VSBridge.java:37-44`,
 `VSIntegration.java:41-49`). Absence of the engine is a broken build that fails at class load, never a
 branch. `VSIntegration.init` registers three watchers and the rest is registered from `Stellurgy.java`
-(`VSIntegration.java:58-71`, `Stellurgy.java:1623`, `:1652`).
+(`VSIntegration.java:58-71`, `Stellurgy.java:1633`, `:1652`).
 
 **MECH-VSI-02 — One ship, one identity, enforced by the assembly signature.** A tier-2 craft's engine
 uuid IS the durable name its own flight computer carries. `VSIntegration.assembleTier2Ship(world, pasted,
@@ -614,7 +614,7 @@ timestamps and the announcer's memory are runtime state — on the entity, the w
   weapons/sensor/shield/damage (ids, frames, per-tick velocity), `PlayerRelease` (hold release),
   `GravityHandler` (the `DeckFrameTick#holds` gate).
 - **Wire**: `PacketDeckCapture` (ship id + SUBSPACE triple + restore flag) — C2/C23 own it.
-- **Registration**: `DeckHold` from `Stellurgy.java:1619`; the client look port from `ClientProxy#preinit`.
+- **Registration**: `DeckHold` from `Stellurgy.java:1629`; the client look port from `ClientProxy#preinit`.
 
 ## Config surface
 

@@ -102,7 +102,7 @@ stamped with that world's clock and dropped with it.
 - **Events (C5):** primary owner of the C5 Forge-event surface — subscribes `LivingSpawnEvent.CheckSpawn`, `WorldEvent.PotentialSpawns`, `OreGenEvent.GenerateMinable` (ORE_GEN_BUS), `LivingUpdateEvent`, `PlayerSleepInBedEvent`, `PlaceEvent`, `RightClickBlock`, `ClientDisconnectionFromServerEvent`, `ServerTickEvent`, `ClientTickEvent`, `ServerConnectionFromClientEvent`, `WorldEvent.Load/Unload/Save`, `EntityViewRenderEvent.FogColors/RenderFogEvent/CameraSetup`, `BlockEvent.CreateFluidSourceEvent`, `ChunkEvent.Load`, `LivingFallEvent`, `RenderGameOverlayEvent.Post`, `RenderSpecificHandEvent`, `PlayerEvent.ItemCraftedEvent`, `PlayerChangedDimensionEvent`, `EntityJoinWorldEvent`. Defines the `BlockBreakEvent.LaserBreakEvent` bus event (consumer/fire: `MiningDrill.java:43`).
 - **Packets (C2):** dispatches (does not register) `PacketConfigSync`, `PacketStellarInfo`, `PacketDimInfo`, `PacketSpaceStationInfo` at login; resends vanilla `SPacketChangeGameState`.
 - **Capability (C5):** reads `CapabilitySpaceArmor.PROTECTIVEARMOR` (acid rain) and libVulpes `IModularArmor`/`IFillableArmor` (HUD/fog).
-- **Callbacks:** `WorldEvents` registered via `ForgeChunkManager.setForcedChunkLoadingCallback` (`Stellurgy.java:1164`).
+- **Callbacks:** `WorldEvents` registered via `ForgeChunkManager.setForcedChunkLoadingCallback` (`Stellurgy.java:1170`).
 
 ## Config surface
 

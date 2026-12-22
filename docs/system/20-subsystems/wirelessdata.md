@@ -146,7 +146,7 @@ transient wire field in `readDataFromNetwork` (never written to disk).
   `PACKET_ENABLED=1`, `PACKET_PRIORITY=2` via `writeDataToNetwork`/`readDataFromNetwork`/
   `useNetworkData`. Block/state sync via vanilla `SPacketUpdateTileEntity`
   (`getUpdatePacket`). No subsystem-owned custom packet.
-- **Registry (C3):** block/tile registered as `wirelessTransceiver` (`Stellurgy.java:759,1013`).
+- **Registry (C3):** block/tile registered as `wirelessTransceiver` (`Stellurgy.java:760,1014`).
 - **Capabilities/interfaces:** implements libVulpes `ILinkableTile`, `INetworkMachine`,
   `IModularInventory`, `IToggleButton`, `IGuiCallback`, and Stellurgy `IDataHandler`.
 - **Harness:** the server tests link with `/stellurgytest vulpes link` (a player's two linker clicks), load a buffer

@@ -98,7 +98,7 @@ authority** (methodology §7b).
   beside the wall through the heat-emitter capability — C12's own collection path, no new
   heat-connection kind. The wall block itself is a coolant-loop member like a pipe: titanium aluminide
   (`ThermalMaterials`, `subsystem/heat/ThermalMaterials.java:481`), thermal mass
-  `shipHeatPlasmaChamberCapacity` heat/K (`api/StellurgyConfiguration.java:969`), so a loop that reaches
+  `shipHeatPlasmaChamberCapacity` heat/K (`api/StellurgyConfiguration.java:1038`), so a loop that reaches
   the wall anywhere holds the whole wall's temperature and the melting rung reaches the wall through
   the loop it is already a member of. `[V]`
 
@@ -136,4 +136,4 @@ The system's knobs live in the affs config's `containment` category
 (`affs/config/ModConfig.java:14,402-…`): coverage per unit, wall capacity per m², maintenance per m²,
 recovery, conversion, store, FE buffer, activation fraction, warning thresholds and interval — each
 with its calibration reason in the comment beside it. The wall block's thermal mass lives with the
-other HEAT knobs (`api/StellurgyConfiguration.java:969`).
+other HEAT knobs (`api/StellurgyConfiguration.java:1038`).

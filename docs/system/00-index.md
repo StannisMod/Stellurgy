@@ -29,7 +29,7 @@ Legend — **split**: `1` single doc · `2L` two-level (overview + subs) ·
 |-----------|:-----:|------|
 | [client-render](./20-subsystems/client-render/00-overview.md) | 2L | `client/` — proxy, keybinds, tooltip, all `render/` (planet-sky, machines, entity) |
 | [rocket-entity](./20-subsystems/rocket-entity/00-overview.md) | 2L | `entity/`, `api/FreeFlight*`, `api/RocketFlightMode`, `TileGuidanceComputer` |
-| [multiblock-machines](./20-subsystems/multiblock-machines/00-overview.md) | 2L | `tile/multiblock/` — drills, terraformer, railgun, observatory, machine bench, energy |
+| [multiblock-machines](./20-subsystems/multiblock-machines/00-overview.md) | 2L | `tile/multiblock/` — drills, terraformer, railgun, observatory, machine bench, energy, differential comparator |
 | [world-gen](./20-subsystems/world-gen/00-overview.md) | 2L | `world/` — terrain, decoration, providers, weather, biome |
 | [space-stations](./20-subsystems/space-stations/00-overview.md) | 2L | `stations/`, `tile/station/`, `TileOrbitalRegistry`, `TileStationAssembler` |
 | [util-core](./20-subsystems/util-core/00-overview.md) | 2L | `util/` — XML loaders, weight engine, world helpers (`StorageChunk` → rocket-assembly) |
@@ -142,6 +142,7 @@ keys, packets or flags: they would be a snapshot that goes stale without any gat
 | [C34](./30-contracts/C34-the-ship-side-satellite-release.md) | the ship-side satellite release — the sixth orbit element (the argument of latitude at the epoch), the orbit computed through where the acting craft stands, the inclinations a latitude admits, the per-type want declaration, and the two acting surfaces (the flight computer's release tab and the bay's own button) | `C34-1..C34-10` |
 | [C35](./30-contracts/C35-the-segmented-readout.md) | the segmented readout - each reading held two ways (never-sliding per-region aggregates, config-bounded raw tail), the mode split that keeps calibration and transfer readings out of expectations, the save that carries both halves and the series window that carries one, the knob stated live per contact, and the full-screen page where the picture is the scene and the log, toggle, focus and tooltip are additions to it | `SEG-1..5` |
 | [C36](./30-contracts/C36-the-evidence-gate.md) | the evidence gate — what admits the making of the first hyperdrive construction: the seven family blocks, the union of evidence an operator and a site can reach, the precision derived from the device's own ratings, the refusal that names the measurement and leaves everything unconsumed, and the boundary that leaves every other recipe alone | `EVID-1..7` |
+| [C37](./30-contracts/C37-the-comparator-instrument.md) | the built differential comparator instrument — parametric formation and measured geometry, carrier docking and hatch ports, one integration window for manual and plan, dwell and target-uncertainty windows, floors and dynamic range, refusal without writing, reload and clock continuity, carrier series and readout signal states; radio copy and Tier-1 station/console path marked PLANNED | `CMP-1..25` |
 
 **Taking a contract id.** C17 is unassigned. Scan every reference to a contract id across the whole
 repository before taking one; a directory listing of the checked-out tree does not show an id in use

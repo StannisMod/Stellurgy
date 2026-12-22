@@ -188,7 +188,7 @@ kept in reserve, §10 "Rejected".)
 
 - **Tier 1 — slot pool (working set, ticking).** N pre-registered `WorldServer`s at startup ("blank
   canvases"), rebindable to any cell. Config `spaceCellPoolSize` (default 10, range 1–64,
-  `StellurgyConfiguration.java:100`). **These are the only worlds that tick** (main thread), so N is the
+  `StellurgyConfiguration.java:101`). **These are the only worlds that tick** (main thread), so N is the
   direct performance knob.
 - **Tier 2 — cell store (backing, on disk).** Coord-keyed, **sparse** persistence of **modified** cells
   only (mined asteroids, parked ships, built stations). Unbounded by the pool. Empty / regenerable cells
@@ -208,7 +208,7 @@ kept in reserve, §10 "Rejected".)
   cell.
 - **GC (anti-save-bloat, over the store, independent of slot eviction).** Config
   `spaceCellGcPolicy = age | count | both | never` (default `both`), `spaceCellMaxAgeTicks` (default
-  1 728 000 = 24 h at 20 tps), `spaceMaxStoredCells` (default 4096) (`StellurgyConfiguration.java:101-103`):
+  1 728 000 = 24 h at 20 tps), `spaceMaxStoredCells` (default 4096) (`StellurgyConfiguration.java:102-104`):
   *age* deletes stored cells not visited for longer than the max age; *count* deletes oldest (LRU by
   last visit) until under the cap; *protection*: a currently-loaded cell is never collected and a
   `claimed` cell (a player-built station) is exempt. Requires a per-cell **last-visit timestamp**.

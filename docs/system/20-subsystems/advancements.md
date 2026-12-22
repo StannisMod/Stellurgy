@@ -41,7 +41,7 @@ Does NOT own: the *decision* to fire a trigger — that lives entirely in the ca
 - **MECH-ADV-01 — reflective registration.** `StellurgyAdvancements.register()` reflects
   `CriteriaTriggers.register` (SRG `func_192118_a`) and invokes it for each of `TRIGGER_ARRAY`'s
   8 entries. Called once at init from `Stellurgy#register`. `StellurgyAdvancements.java:33-44`;
-  call site `Stellurgy.java:985`.
+  call site `Stellurgy.java:986`.
 - **MECH-ADV-02 — imperative fire.** A caller invokes `TRIGGER.trigger(EntityPlayerMP)`; the
   trigger looks up that player's `Listeners` and grants every listener whose `Instance.test()`
   returns true. `CustomTrigger.java:99-105`, `171-188`.

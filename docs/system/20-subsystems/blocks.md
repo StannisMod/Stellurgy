@@ -111,6 +111,7 @@ sealing math (atmosphere-oxygen), station/dimension bookkeeping (space-stations,
 | 59 | BlockLightwoodPlanks | Block | light 4; single `ALIEN` variant | MECH-BLK-28 |
 | 60 | BlockPlasmaTorchMotor | ↳ BlockRocketMotor | the plasma torch — a containment-capped divertor (C32): F_max 4 905 000 N ceiling, η 0.75, two fixed regimes (cruise 5·10⁵ K hydrogen, boost ÷4 with 15:1 dilution) whose ṁ the CHAMBER's density cap fixes, never `F_max/v_e`; `getActualState` faces `IRocketNuclearCore`; `TilePlasmaTorchPart(10,4×wearProb)` owns the chamber-scan cache, the tap read and the radiation load; `addActuators` emits nothing while the chamber's wall does not hold; wear ×4 | C32 |
 | 61 | BlockPlasmaChamber | BlockHeatLoop | one block of a plasma chamber's wall — plasma-facing structure the containment field shields and, once the field is gone, the structure the radiation cooks (C32-6); a coolant-loop member like a pipe: titanium-aluminide thermal mass `shipHeatPlasmaChamberCapacity` heat/K, `TilePlasmaChamber`; one of the three wall-member identities the chamber scan walks | C32 |
+| 62 | BlockComparatorController | BlockTile | differential comparator controller (`stellurgy:comparatorcontroller`); horizontal `FACING` + `STATE` packed with horizontal index (`meta & 3`, bit 8 `STATE`); server `onBlockActivated` → `TileComparatorController#handlePlayerUse` and no GUI; beam/arm/isolation/range parts are plain `Block` components with no `block/` class file (C37 `CMP-1`, `CMP-2`) | MECH-BLK-32 |
 
 ## Mechanics (trigger → state → effect; each cites code)
 - **MECH-BLK-01 Broken-part engine.** Place → `TileBrokenPart(10,k×increaseWearIntensityProb)` seeded with
@@ -220,6 +221,17 @@ sealing math (atmosphere-oxygen), station/dimension bookkeeping (space-stations,
 - **MECH-BLK-30 Reaction wheel.** `BlockReactionWheel` (`reactionWheel`, tile
   `TileReactionWheel`): three pure-torque actuators about the ship's axes, `TORQUE` and
   `MOMENTUM_CAPACITY` `tunable`; no recipe. `BlockReactionWheel.java` `[V]`.
+- **MECH-BLK-32 Comparator controller dispatch.** On the server `BlockComparatorController` delegates
+  right-click to `TileComparatorController#handlePlayerUse(player, hand, held)` and returns its
+  boolean, opening no GUI (`guiId` passed to `super` is `0` and unused); on the client
+  `onBlockActivated` returns `true` so the swing plays while the server decides
+  (`BlockComparatorController.java:40-52` `[V]`). `getStateFromMeta` decodes `FACING` as
+  `EnumFacing.getHorizontal(meta & 3)` (horizontal index S-W-N-E `0..3`, NOT `getIndex()`) and `STATE`
+  from bit 8 (`BlockComparatorController.java:29-37` `[V]`). Default state is `NORTH` with `STATE=false` (`BlockComparatorController.java:24-25`). The
+  three companion blocks (`comparatorarm`, `comparatorisolation`, `comparatorrange`) are plain
+  `Material.IRON` `Block`s with hardness 3f and no `onBlockActivated` behaviour
+  (`Stellurgy.java:1161-1163` `[V]`); their part role is read by the controller's neighbour count
+  (`multiblock-machines` MECH-MBM-31).
 
 ## State & persistence (contractual, C1)
 Blocks store no NBT of their own; the on-disk contract is the **metadata↔blockstate encoding**:
@@ -231,6 +243,7 @@ Blocks store no NBT of their own; the on-disk contract is the **metadata↔block
 - Crystal / lightwood-planks meta = enum ordinal. [V] `BlockCrystal.java:48` `BlockLightwoodPlanks.java:46`
 - Broken-part engines: **no meta wear**; wear is stored only in `TileBrokenPart` (owner: infrastructure/rocket tiles). [V] `BlockRocketMotor.java:118`
 - Data-bus drop NBT = `DataStorage.writeToNBT` (owner of the schema: api-public `DataStorage`). [V] `BlockDataBusBig.java:55`
+- Comparator controller meta = `FACING.getHorizontalIndex() | (STATE ? 8 : 0)` (horizontal index `0..3`, not `EnumFacing.getIndex()`). [V] `BlockComparatorController.java:29-37`
 Block-side NBT/lang keys owned here (C7): tooltip reveal keys `tooltip.stellurgy.hold_shift`,
 `tooltip.stellurgy.hold_alt` plus per-block `tooltip.stellurgy.<name>`. [V] `BlockLinkedHorizontalTexture.java:116` `BlockRocketMotor.java:154`
 

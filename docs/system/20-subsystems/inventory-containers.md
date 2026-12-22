@@ -138,7 +138,7 @@ properties** (int lanes) rebuilt every GUI session; a list's scroll position is 
 ## Integration seams
 
 - **Forge event (C5):** `ModuleContainerPanYOnlyWithScrollCache.WheelRouter` is registered once by `ClientProxy.registerEventHandlers` and handles `GuiScreenEvent.MouseInputEvent.Pre` (ClientProxy.java:469; ModuleContainerPanYOnlyWithScrollCache.java:146).
-- **GUI-open wire (C2):** `guiId` ordinals are the client↔server GUI-open contract; Stellurgy `GuiHandler` is registered via `NetworkRegistry.registerGuiHandler(this, …)` (Stellurgy.java:995).
+- **GUI-open wire (C2):** `guiId` ordinals are the client↔server GUI-open contract; Stellurgy `GuiHandler` is registered via `NetworkRegistry.registerGuiHandler(this, …)` (Stellurgy.java:996).
 - **Assets (C7):** `TextureResources` ResourceLocations + `msg.satctrlcenter.*`, `msg.stellurgy.planetselector.*`, `stellurgy.sideselector.direction.*`, `data.label.*`, `msg.wirelessTransceiver.type` lang keys.
 - **Consumers:** `ModulePlanetSelector`/`ModulePlanetImage` (TileWarpController, TilePlanetSelector), `ModuleSatelliteTerminal` (TileSatelliteTerminal), `ModuleWirelessBufferBar` (TileWirelessTransceiver), `ModuleData`/`ModuleAutoData` (data-bus tiles), `ModuleOreMapper` (dead, ItemOreScanner comment).
 

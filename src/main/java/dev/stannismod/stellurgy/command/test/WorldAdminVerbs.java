@@ -465,6 +465,37 @@ final class WorldAdminVerbs {
      * mutation) without going through a tile entity.
      */
     void handleBlock(MinecraftServer server, ICommandSender sender, String[] args) {
+        // /stellurgytest block setmeta <dim> <x> <y> <z> <blockRegistry> <meta> — ARRANGE-only block
+        // staging of a block plus metadata (e.g. libVulpes hatch variants) into a fixture site.
+        if (args.length == 7 && "setmeta".equalsIgnoreCase(args[0])) {
+            int dim = ProbeShared.parseIntOr(args[1], Integer.MIN_VALUE);
+            net.minecraft.world.WorldServer world = server.getWorld(dim);
+            if (world == null) {
+                ProbeShared.send(sender, "{\"error\":\"world not loaded\",\"dim\":" + dim + "}");
+                return;
+            }
+            BlockPos pos = new BlockPos(ProbeShared.parseIntOr(args[2], 0),
+                    ProbeShared.parseIntOr(args[3], 0), ProbeShared.parseIntOr(args[4], 0));
+            net.minecraft.block.Block block = ForgeRegistries.BLOCKS.getValue(new ResourceLocation(args[5]));
+            if (block == null) {
+                ProbeShared.send(sender, "{\"ok\":false,\"error\":\"unknown block\",\"id\":\"" + ProbeShared.escapeJson(args[5]) + "\"}");
+                return;
+            }
+            int meta = ProbeShared.parseIntOr(args[6], 0);
+            if (world.isOutsideBuildHeight(pos)) {
+                ProbeShared.send(sender, "{\"ok\":false,\"error\":\"outside build height\"}");
+                return;
+            }
+            net.minecraft.block.state.IBlockState state = block.getStateFromMeta(meta);
+            boolean set = world.setBlockState(pos, state, 3);
+            net.minecraft.block.state.IBlockState standing = world.getBlockState(pos);
+            int standingMeta = standing.getBlock().getMetaFromState(standing);
+            boolean matches = standing.getBlock() == block && standingMeta == meta;
+            ProbeShared.send(sender, "{\"ok\":" + matches + ",\"set\":" + set + ",\"block\":\""
+                    + ProbeShared.escapeJson(String.valueOf(standing.getBlock().getRegistryName()))
+                    + "\",\"meta\":" + standingMeta + "}");
+            return;
+        }
         if (args.length == 9 && "set-spawner-at-point".equalsIgnoreCase(args[0])) {
             net.minecraft.world.WorldServer world = server.getWorld(ProbeShared.parseIntOr(args[1], Integer.MIN_VALUE));
             if (world == null) {
@@ -535,7 +566,7 @@ final class WorldAdminVerbs {
             ProbeShared.send(sender, ProbeShared.jsonMap(out));
             return;
         }
-        // /stellurgytest block activate <dim> <x> <y> <z> [sneak] — drive the block's own
+        // /stellurgytest block activate <dim> <x> <y> <z> [sneak] [itemId|"empty"] — drive the block's own
         // onBlockActivated with a player, exactly as a right-click does. `sneak` (default false)
         // sets isSneaking first, which is how a block tells "open me" from "toggle me".
         //
@@ -566,13 +597,43 @@ final class WorldAdminVerbs {
             net.minecraft.entity.player.EntityPlayer clicker = headless
                     ? net.minecraftforge.common.util.FakePlayerFactory.getMinecraft(activateWorld)
                     : connected.get(0);
+            // Optional sixth argument: equip one of <itemId> (or "empty" for an empty hand) before
+            // the click, leaving the hand as the click left it and reporting what the clicker now
+            // holds and carries of that item — so insert / take-back outcomes are readable.
+            net.minecraft.item.Item equippedItem = null;
+            if (args.length >= 7) {
+                if (!"empty".equalsIgnoreCase(args[6])) {
+                    equippedItem = ForgeRegistries.ITEMS.getValue(new ResourceLocation(args[6]));
+                    if (equippedItem == null) {
+                        ProbeShared.send(sender, "{\"error\":\"unknown item\",\"id\":\"" + ProbeShared.escapeJson(args[6]) + "\"}");
+                        return;
+                    }
+                }
+            }
             boolean wasSneaking = clicker.isSneaking();
             clicker.setSneaking(sneak);
+            if (args.length >= 7) {
+                clicker.setHeldItem(net.minecraft.util.EnumHand.MAIN_HAND,
+                        equippedItem == null ? net.minecraft.item.ItemStack.EMPTY
+                                : new net.minecraft.item.ItemStack(equippedItem, 1, 0));
+            }
             boolean handled;
+            int heldCountAfter;
+            int carriedTotalAfter = 0;
+            String carriedItemAfter = null;
             try {
                 handled = targetState.getBlock().onBlockActivated(activateWorld, target, targetState,
                         clicker, net.minecraft.util.EnumHand.MAIN_HAND,
                         net.minecraft.util.EnumFacing.UP, 0.5f, 0.5f, 0.5f);
+                heldCountAfter = clicker.getHeldItemMainhand().getCount();
+                for (net.minecraft.item.ItemStack st : clicker.inventory.mainInventory) {
+                    if (st != null && !st.isEmpty()) {
+                        carriedTotalAfter += st.getCount();
+                        if (carriedItemAfter == null && st.getItem().getRegistryName() != null) {
+                            carriedItemAfter = st.getItem().getRegistryName().toString();
+                        }
+                    }
+                }
             } finally {
                 clicker.setSneaking(wasSneaking);
             }
@@ -581,6 +642,10 @@ final class WorldAdminVerbs {
                     + ",\"block\":\"" + ProbeShared.escapeJson(clicked == null ? "null" : clicked.toString()) + "\""
                     + ",\"sneaking\":" + sneak
                     + ",\"handled\":" + handled
+                    + ",\"heldCountAfter\":" + heldCountAfter
+                    + ",\"carriedTotalAfter\":" + carriedTotalAfter
+                    + ",\"carriedItemAfter\":"
+                    + (carriedItemAfter == null ? "null" : "\"" + ProbeShared.escapeJson(carriedItemAfter) + "\"")
                     + ",\"player\":\"" + ProbeShared.escapeJson(clicker.getName()) + "\""
                     + ",\"fakePlayer\":" + headless + "}");
             return;
@@ -815,7 +880,7 @@ final class WorldAdminVerbs {
         }
         if (args.length < 5 || !("at".equalsIgnoreCase(args[0]) || "biome-at".equalsIgnoreCase(args[0])
                 || "light-at".equalsIgnoreCase(args[0]))) {
-            ProbeShared.send(sender, "{\"error\":\"unknown block subcommand — try at <dim> <x> <y> <z> | biome-at <dim> <x> <y> <z> | light-at <dim> <x> <y> <z> | activate <dim> <x> <y> <z> [sneak] | place <dim> <x> <y> <z> <itemId> <yaw> <pitch> | break <dim> <x> <y> <z> | set-biome <dim> <x> <z> <radius> <biome> | set-biome-and-sync <dim> <x> <z> <radius> <biome> | harvest <dim> <x> <y> <z> | place-picked <dim> <itemEntityId> <x> <y> <z> <face>\"}");
+            ProbeShared.send(sender, "{\"error\":\"unknown block subcommand — try at <dim> <x> <y> <z> | biome-at <dim> <x> <y> <z> | light-at <dim> <x> <y> <z> | setmeta <dim> <x> <y> <z> <blockId> <meta> | activate <dim> <x> <y> <z> [sneak] [itemId] | place <dim> <x> <y> <z> <itemId> <yaw> <pitch> | break <dim> <x> <y> <z> | set-biome <dim> <x> <z> <radius> <biome> | set-biome-and-sync <dim> <x> <z> <radius> <biome> | harvest <dim> <x> <y> <z> | place-picked <dim> <itemEntityId> <x> <y> <z> <face>\"}");
             return;
         }
         boolean biomeMode = "biome-at".equalsIgnoreCase(args[0]);
