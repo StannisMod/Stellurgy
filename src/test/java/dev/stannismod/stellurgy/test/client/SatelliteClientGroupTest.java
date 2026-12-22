@@ -921,8 +921,14 @@ public class SatelliteClientGroupTest extends AbstractSharedClientTest {
                 + point.longInteger("sy") + " " + point.longInteger("sz")).requireOk("holding the cell live");
         int slotDim = occupied.integer("slotDim");
         try {
-            arrange("stellurgytest fill " + slotDim + " " + (x - 1) + " " + y + " " + (z + 1) + " " + x + " "
+            Reply floor = arrange("stellurgytest fill " + slotDim + " " + (x - 1) + " " + y + " " + (z + 1) + " " + x + " "
                     + y + " " + (z + 2) + " minecraft:stone").requireOk("a block for the player to stand on");
+            // The floor is load-bearing — the player stands on it for the whole scenario — so the
+            // fill's own placed count is checked against the region's volume: a fill over a region
+            // the world could not hold once answered ok here and left the player over no floor.
+            final int floorVolume = 2 * 1 * 2; // (x-1..x) by (y..y) by (z+1..z+2)
+            scenario().requireArranged("the standing floor must be laid in full, not merely accepted: " + floor.raw(),
+                    floor.integer("placed") == floorVolume);
             emptyTheHandOnClient("the hand must hold only the part about to be given");
             String bot = PlayerState.botName(c -> read(c).raw());
             Events server = serverEvents();
