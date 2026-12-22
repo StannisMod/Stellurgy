@@ -1,7 +1,7 @@
 package dev.stannismod.stellurgy.client.render.multiblocks;
 
-import dev.stannismod.stellurgy.backwardCompat.ModelFormatException;
 import dev.stannismod.stellurgy.backwardCompat.WavefrontObject;
+import dev.stannismod.stellurgy.client.render.ModelResourceLoader;
 import dev.stannismod.stellurgy.libvulpes.block.RotatableBlock;
 import dev.stannismod.stellurgy.libvulpes.tile.multiblock.TileMultiblockMachine;
 import net.minecraft.client.Minecraft;
@@ -24,12 +24,7 @@ public class RendererCrystallizer extends TileEntitySpecialRenderer {
 
     public RendererCrystallizer() {
 
-        try {
-            model = new WavefrontObject(new ResourceLocation("stellurgy:models/crystalliser.obj"));
-        } catch (ModelFormatException e) {
-            // TODO Auto-generated catch block
-            e.printStackTrace();
-        }
+        model = ModelResourceLoader.load(new ResourceLocation("stellurgy:models/crystalliser.obj"));
     }
 
     @Override

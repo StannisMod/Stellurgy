@@ -1,7 +1,7 @@
 package dev.stannismod.stellurgy.client.render.multiblocks;
 
-import dev.stannismod.stellurgy.backwardCompat.ModelFormatException;
 import dev.stannismod.stellurgy.backwardCompat.WavefrontObject;
+import dev.stannismod.stellurgy.client.render.ModelResourceLoader;
 import dev.stannismod.stellurgy.libvulpes.block.RotatableBlock;
 import dev.stannismod.stellurgy.libvulpes.render.RenderHelper;
 import dev.stannismod.stellurgy.libvulpes.tile.multiblock.TileMultiblockMachine;
@@ -31,11 +31,7 @@ public class RendererPrecisionAssembler extends TileEntitySpecialRenderer {
     // ProcessC
 
     public RendererPrecisionAssembler() {
-        try {
-            model = new WavefrontObject(new ResourceLocation("stellurgy:models/precisionassembler.obj"));
-        } catch (ModelFormatException e) {
-            e.printStackTrace();
-        }
+        model = ModelResourceLoader.load(new ResourceLocation("stellurgy:models/precisionassembler.obj"));
     }
 
     @Override

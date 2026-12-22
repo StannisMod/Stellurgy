@@ -1,7 +1,7 @@
 package dev.stannismod.stellurgy.client.render.multiblocks;
 
-import dev.stannismod.stellurgy.backwardCompat.ModelFormatException;
 import dev.stannismod.stellurgy.backwardCompat.WavefrontObject;
+import dev.stannismod.stellurgy.client.render.ModelResourceLoader;
 import dev.stannismod.stellurgy.libvulpes.block.RotatableBlock;
 import dev.stannismod.stellurgy.tile.multiblock.TileObservatory;
 import net.minecraft.client.renderer.GlStateManager;
@@ -19,11 +19,7 @@ public class RendererObservatory extends TileEntitySpecialRenderer {
     ResourceLocation texture = new ResourceLocation("stellurgy:textures/models/observatory.png");
 
     public RendererObservatory() {
-        try {
-            model = new WavefrontObject(new ResourceLocation("stellurgy:models/observatory.obj"));
-        } catch (ModelFormatException e) {
-            e.printStackTrace();
-        }
+        model = ModelResourceLoader.load(new ResourceLocation("stellurgy:models/observatory.obj"));
     }
 
     @Override

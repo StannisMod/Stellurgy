@@ -205,7 +205,7 @@ public class WavefrontObject {
                 }
             }
 
-            groupObjects.add(currentGroupObject);
+            if (currentGroupObject != null) groupObjects.add(currentGroupObject);
         } catch (IOException e) {
             throw new ModelFormatException("IO Exception reading model format", e);
         } finally {

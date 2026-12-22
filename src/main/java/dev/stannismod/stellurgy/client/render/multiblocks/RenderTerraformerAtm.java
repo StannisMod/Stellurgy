@@ -1,7 +1,7 @@
 package dev.stannismod.stellurgy.client.render.multiblocks;
 
-import dev.stannismod.stellurgy.backwardCompat.ModelFormatException;
 import dev.stannismod.stellurgy.backwardCompat.WavefrontObject;
+import dev.stannismod.stellurgy.client.render.ModelResourceLoader;
 import dev.stannismod.stellurgy.inventory.TextureResources;
 import dev.stannismod.stellurgy.libvulpes.block.RotatableBlock;
 import dev.stannismod.stellurgy.libvulpes.tile.multiblock.TileMultiBlock;
@@ -21,11 +21,7 @@ public class RenderTerraformerAtm extends TileEntitySpecialRenderer {
 
 
     public RenderTerraformerAtm() {
-        try {
-            model = new WavefrontObject(new ResourceLocation("stellurgy:models/terraformerAtm.obj"));
-        } catch (ModelFormatException e) {
-            e.printStackTrace();
-        }
+        model = ModelResourceLoader.load(new ResourceLocation("stellurgy:models/terraformerAtm.obj"));
     }
 
     @Override

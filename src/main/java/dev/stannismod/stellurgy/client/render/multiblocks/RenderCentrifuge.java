@@ -1,7 +1,7 @@
 package dev.stannismod.stellurgy.client.render.multiblocks;
 
-import dev.stannismod.stellurgy.backwardCompat.ModelFormatException;
 import dev.stannismod.stellurgy.backwardCompat.WavefrontObject;
+import dev.stannismod.stellurgy.client.render.ModelResourceLoader;
 import dev.stannismod.stellurgy.libvulpes.block.RotatableBlock;
 import dev.stannismod.stellurgy.tile.multiblock.machine.TileCentrifuge;
 import net.minecraft.client.renderer.tileentity.TileEntitySpecialRenderer;
@@ -17,11 +17,7 @@ public class RenderCentrifuge extends TileEntitySpecialRenderer {
     ResourceLocation texture = new ResourceLocation("stellurgy:textures/models/centrifuge.png");
 
     public RenderCentrifuge() {
-        try {
-            model = new WavefrontObject(new ResourceLocation("stellurgy:models/centrifuge.obj"));
-        } catch (ModelFormatException e) {
-            e.printStackTrace();
-        }
+        model = ModelResourceLoader.load(new ResourceLocation("stellurgy:models/centrifuge.obj"));
     }
 
     @Override

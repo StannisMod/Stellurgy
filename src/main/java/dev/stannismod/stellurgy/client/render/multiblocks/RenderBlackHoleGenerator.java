@@ -1,7 +1,7 @@
 package dev.stannismod.stellurgy.client.render.multiblocks;
 
-import dev.stannismod.stellurgy.backwardCompat.ModelFormatException;
 import dev.stannismod.stellurgy.backwardCompat.WavefrontObject;
+import dev.stannismod.stellurgy.client.render.ModelResourceLoader;
 import dev.stannismod.stellurgy.libvulpes.block.RotatableBlock;
 import dev.stannismod.stellurgy.libvulpes.render.RenderHelper;
 import dev.stannismod.stellurgy.tile.multiblock.energy.TileBlackHoleGenerator;
@@ -22,11 +22,7 @@ public class RenderBlackHoleGenerator extends TileEntitySpecialRenderer {
     ResourceLocation texture = new ResourceLocation("stellurgy:textures/models/blackholegenerator.png");
 
     public RenderBlackHoleGenerator() {
-        try {
-            model = new WavefrontObject(new ResourceLocation("stellurgy:models/blackholegenerator.obj"));
-        } catch (ModelFormatException e) {
-            e.printStackTrace();
-        }
+        model = ModelResourceLoader.load(new ResourceLocation("stellurgy:models/blackholegenerator.obj"));
     }
 
     @Override

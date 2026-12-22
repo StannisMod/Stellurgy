@@ -1,7 +1,7 @@
 package dev.stannismod.stellurgy.client.render.multiblocks;
 
-import dev.stannismod.stellurgy.backwardCompat.ModelFormatException;
 import dev.stannismod.stellurgy.backwardCompat.WavefrontObject;
+import dev.stannismod.stellurgy.client.render.ModelResourceLoader;
 import dev.stannismod.stellurgy.client.render.RenderLaser;
 import dev.stannismod.stellurgy.libvulpes.block.RotatableBlock;
 import dev.stannismod.stellurgy.libvulpes.tile.multiblock.TileMultiPowerConsumer;
@@ -19,11 +19,7 @@ public class RenderBeacon extends TileEntitySpecialRenderer {
 
     public RenderBeacon() {
 
-        try {
-            model = new WavefrontObject(new ResourceLocation("stellurgy:models/beacon.obj"));
-        } catch (ModelFormatException e) {
-            e.printStackTrace();
-        }
+        model = ModelResourceLoader.load(new ResourceLocation("stellurgy:models/beacon.obj"));
     }
 
     @Override

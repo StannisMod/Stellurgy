@@ -1,7 +1,7 @@
 package dev.stannismod.stellurgy.client.render.multiblocks;
 
-import dev.stannismod.stellurgy.backwardCompat.ModelFormatException;
 import dev.stannismod.stellurgy.backwardCompat.WavefrontObject;
+import dev.stannismod.stellurgy.client.render.ModelResourceLoader;
 import dev.stannismod.stellurgy.libvulpes.block.RotatableBlock;
 import dev.stannismod.stellurgy.libvulpes.render.RenderHelper;
 import dev.stannismod.stellurgy.libvulpes.tile.multiblock.TileMultiblockMachine;
@@ -24,12 +24,7 @@ public class RendererCuttingMachine extends TileEntitySpecialRenderer {
     //private final RenderItem dummyItem = Minecraft.getMinecraft().getRenderItem();
 
     public RendererCuttingMachine() {
-        try {
-            model = new WavefrontObject(new ResourceLocation("stellurgy:models/cuttingMachine.obj"));
-        } catch (ModelFormatException e) {
-
-            e.printStackTrace();
-        }
+        model = ModelResourceLoader.load(new ResourceLocation("stellurgy:models/cuttingMachine.obj"));
     }
 
     @Override

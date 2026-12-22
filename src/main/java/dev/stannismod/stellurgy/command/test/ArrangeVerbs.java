@@ -482,6 +482,22 @@ final class ArrangeVerbs {
             return;
         }
 
+        // A region the world cannot hold cannot be filled: setBlockState consults the build-height
+        // guard per position and answers false for each one outside it, so the loop below would
+        // place nothing over the outside part and still reply ok — an arrangement whose region
+        // never existed reading as arranged. The refusal names the range the world holds, so the
+        // caller can move the region and not only learn that it failed. The two corners carry the
+        // decision because the guard reads y alone and every other y lies between these.
+        int buildHeight = world.getHeight();
+        boolean outsideBuildHeight = world.isOutsideBuildHeight(new BlockPos(minX, minY, minZ))
+                || world.isOutsideBuildHeight(new BlockPos(maxX, maxY, maxZ));
+        if (outsideBuildHeight) {
+            ProbeShared.send(sender, "{\"error\":\"fill region is outside the build height (world holds y 0.."
+                    + (buildHeight - 1) + ")\",\"minY\":" + minY + ",\"maxY\":" + maxY
+                    + ",\"buildHeight\":" + buildHeight + "}");
+            return;
+        }
+
         // Force every chunk in the fill rectangle to be loaded — mitigates a
         // chunk-load race for fill operations that cross chunk
         // boundaries (e.g. clearing airspace around a fixture).

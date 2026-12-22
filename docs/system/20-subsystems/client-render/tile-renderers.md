@@ -17,21 +17,42 @@ per-renderer table.
 
 Every machine TESR follows the same shape, verified against `RendererLathe` and `RenderBeacon`:
 
-1. **Ctor** loads a `WavefrontObject` OBJ (`backwardCompat.WavefrontObject`) + a texture
-   `ResourceLocation`, once. `RendererLathe.java:20-30`, `RenderBeacon.java:20-27`. (C7 asset names.)
+1. **Ctor** sets `model` once to the result of `ModelResourceLoader.load(ResourceLocation)` plus a
+   texture `ResourceLocation` (`ModelResourceLoader.java:32-43`, `RendererLathe.java:20-26`,
+   `RenderBeacon.java:20-23`). `load` opens the resource through the running client's resource
+   manager when LWJGL and a `Minecraft` client resource manager are present (so resource packs are
+   honoured, `ModelResourceLoader.java:45-54,69-77`), and from the classpath asset path
+   `assets/<domain>/<path>` otherwise; it parses the stream with `WavefrontObject(String, InputStream)`
+   and never returns null. On failure (`ModelFormatException`, `IOException` or parser
+   `RuntimeException`) it logs one error on logger `"stellurgy"` naming the `ResourceLocation` and
+   passing the cause, and returns an empty `WavefrontObject` (no groups, `ModelResourceLoader.java:79-86`
+   with `WavefrontObject.java:208`). (C7 asset names.)
 2. **`render(tile,x,y,z,f,damage,a)`** casts to the tile's libVulpes base
    (`TileMultiblockMachine` / `TileMultiPowerConsumer`), and **early-returns unless `canRender()`**.
-   `RendererLathe.java:35-38`, `RenderBeacon.java:32-35`.
+   `RendererLathe.java:33-34`, `RenderBeacon.java:30-31`.
 3. Push matrix, translate to block centre, rotate by `RotatableBlock.getFront(blockState)`,
-   `bindTexture`, render named model parts (`renderOnly`/`renderPart`). `RendererLathe.java:40-55`.
+   `bindTexture`, render named model parts (`renderOnly`/`renderPart`) on `model`.
+   `RendererLathe.java:36-51`, `RenderBeacon.java:33-49`.
 4. **Animate**: either progress-driven (`getProgress(0)/getTotalProgress(0)` → part translate/spin,
    output-material colour tint) or enabled-driven (`getMachineEnabled()` → real-time spin).
-   `RendererLathe.java:50-99`, `RenderBeacon.java:51-59`.
+   `RendererLathe.java:46-95`, `RenderBeacon.java:47-55`.
+
+`model.renderOnly`/`renderPart`/`renderAll`/`renderAllExcept` calls in `render` are unchanged and
+operate on the `WavefrontObject` field directly (`RendererLathe.java:51,60,66,80,86,88,93`). For an
+empty model from `ModelResourceLoader` `groupObjects` is empty, so `renderOnly`, `renderPart`,
+`renderAllExcept` and the `tessellate*` selectors iterate zero groups and emit no faces or GL draw
+calls (`WavefrontObject.java:243-246,249-257,271-277,289-302`); `renderAll` likewise tessellates zero faces
+from an empty `groupObjects` (`WavefrontObject.java:227-246`).
+A `renderOnly`/`renderPart` group name absent from a non-empty model likewise matches nothing
+(`WavefrontObject.java:249-257`). Constructor-time model calls (`RendererLathe.java:23-25`'s
+`renderOnly("Hull")` inside `glNewList`, `RendererRollingMachine.java:21`'s `renderOnly("Hull")`)
+therefore also run safely on a degraded model without dereferencing null.
 
 **MECH-CLR-24 — animation drivers.** Two families: *progress-driven* (recipe progress) —
 Lathe, Crystallizer, CuttingMachine, PrecisionAssembler, PrecisionLaserEtcher, RollingMachine; and
-*real-time-driven* (`System.currentTimeMillis()`) — Beacon, BlackHoleGenerator, SpaceElevator,
-the lathe. `RenderBeacon.java:52`, `RendererLathe.java:52`. (The warp core's renderer was
+*real-time-driven* (`System.currentTimeMillis()`) — Beacon, BlackHoleGenerator, SpaceElevator.
+`RenderBeacon.java:48,54`, `RenderBlackHoleGenerator.java:59,68`, `RendererSpaceElevator.java:92`.
+(The warp core's renderer was
 deleted with the machine in 0.1.0; the `warpcore.obj` ring it loaded now is
 loaded into an `orbitRing` instance field of
 `RenderPlanetUIEntity` and of `RenderStarUIEntity` (`RenderPlanetUIEntity.java:25-26`,
@@ -94,7 +115,7 @@ the tile (progress/enabled) or wall-clock; no client-side persistence.
 ## Invariants
 
 - **INV-CLR-17 [T][BEH]** No machine model renders unless `canRender()` is true (multiblock formed &
-  ready) — the universal first guard. `RendererLathe.java:37-38`, `RenderBeacon.java:34-35`.
+  ready) — the universal first guard. `RendererLathe.java:33-34`, `RenderBeacon.java:30-31`.
   Pinned by `LatheAnimationClientGroupTest#latheAndBeaconModelsRequireClientRenderReadiness`, which
   observes both cited renderers with readiness off/on and restores their model output.
   `#everyOtherRegisteredMachineModelRequiresClientRenderReadiness` exercises the other registered
@@ -103,25 +124,55 @@ the tile (progress/enabled) or wall-clock; no client-side persistence.
   Each renderer's readiness refusal is independently witnessed; model submissions are observed
   at their native OBJ or Tessellator calls rather than inferred from tile state.
 - **INV-CLR-18 [T][BEH]** Progress animation is normalised `getProgress(0)/getTotalProgress(0)`, so it is
-  independent of the (tunable) recipe duration. `RendererLathe.java:52`. Pinned by
+  independent of the (tunable) recipe duration. `RendererLathe.java:48`. Pinned by
   `LatheAnimationClientGroupTest#theDrawnPoseUsesTheWorkFractionAcrossDurationsAndTheReturnStroke`.
 - **INV-CLR-19** — retired.
 - **INV-CLR-20** — retired.
+- **INV-CLR-26 [T][SYS]** Loading a well-formed OBJ model resource for a renderer returns that
+  resource's own parsed model: the returned model's group names and per-group face counts equal the
+  groups and faces declared in the OBJ text, and its vertex count equals the OBJ's vertex lines — a
+  well-formed resource is never answered with the degraded empty model. `ModelResourceLoader.java:32-38`.
+  Pinned by `ModelResourceLoaderTest#aWellFormedObjResourceYieldsItsOwnGroupsFacesAndVertices`.
+  REGIONS: `well-formed OBJ resource`. FOR: INV-CLR-17 — a machine's model draw is its own model when the model asset is sound.
+- **INV-CLR-27 [T][SYS]** An OBJ model resource that is missing or malformed is announced once per load
+  on the mod's logger as an error naming the exact resource and carrying the cause, and yields a
+  non-null model with no groups on which group and part draws are safe no-ops rather than throwing:
+  the renderer's construction and draw passes continue drawing nothing for that model.
+  `ModelResourceLoader.java:39-43,79-86`, `WavefrontObject.java:208,249-257`. Pinned by
+  `ModelResourceLoaderTest#aMissingObjResourceIsLoggedOnceAndDegradesWithoutThrowing`,
+  `ModelResourceLoaderTest#aMalformedObjResourceIsLoggedAndDegradesWithoutThrowing`,
+  `ModelResourceLoaderTest#anObjWithOutOfRangeFaceIndexDegradesWithoutThrowing`.
+  REGIONS: `missing resource`, `malformed OBJ`. FOR: INV-CLR-17 — a machine whose model asset cannot be drawn draws nothing instead of aborting the client.
 
 ## Failure modes & edge cases
 
-- `RendererLathe` ctor compiles a GL display list whose id is discarded — a small one-time GL-list
-  leak. `RendererLathe.java:27-30`.
-- `RenderTank` no-ops cleanly when the tank fluid is null. `RenderTank.java:29`.
-
-- **Leaked GL display list**: `RendererLathe.java:27-30` — `glNewList(glGenLists(1),…)`/`glEndList`
-  with the list id never stored or called.
-- **Pause-independent animation**: several TESRs animate on `System.currentTimeMillis()` rather than
-  world time (`RenderBeacon.java:52` et al.) — cosmetic; noted for consistency.
+- [V] `RendererLathe` ctor compiles a GL display list whose id is discarded — a one-time GL-list
+  leak on valid models. `RendererLathe.java:23-25`.
+- [V] `RenderTank` no-ops cleanly when the tank fluid is null. `RenderTank.java:29`.
+- [V] Three machine model locations are written with camelCase literals while their packaged
+  `.obj` filenames are all-lowercase: `RendererCuttingMachine.java:27` (`cuttingMachine.obj`),
+  `RendererRollingMachine.java:20` (`rollingMachine.obj`) and `RenderTerraformerAtm.java:24`
+  (`terraformerAtm.obj`). `ResourceLocation` lowercases its path on construction, and both
+  `ModelResourceLoader` (`ModelResourceLoader.java:53`) and `WavefrontObject`
+  (`WavefrontObject.java:48,51`) read that lowercased path, so the lookup names the lowercase
+  asset on jar-backed resource packs as well as directory packs.
 
 ## Test coverage
 
 `LatheAnimationClientGroupTest` compares the real TESR's tool translation and shaft/rod rotations
 at equal work fractions across two durations, including the return stroke, and requires motion
 as work advances. One-render progress snapshots are restored afterwards. Colour and final pixels
-are outside this verdict.
+are outside this verdict. Its readiness scenarios (`INV-CLR-17`) also form and draw the converted
+machine TESRs on valid assets on a booted client, observing their `WavefrontObject` submissions.
+
+`ModelResourceLoaderTest` (`testUnit`) pins `INV-CLR-26` and `INV-CLR-27` on the loader decision:
+`#aWellFormedObjResourceYieldsItsOwnGroupsFacesAndVertices` compares loaded groups/faces and
+vertex count of `lathe.obj` against an independent line count of the OBJ text;
+`#aMissingObjResourceIsLoggedOnceAndDegradesWithoutThrowing`,
+`#aMalformedObjResourceIsLoggedAndDegradesWithoutThrowing` and
+`#anObjWithOutOfRangeFaceIndexDegradesWithoutThrowing` stage a missing resource, a
+format-invalid vertex line (`ModelFormatException`) and an out-of-range face index
+(unchecked `IndexOutOfBoundsException`), and check the logger error with resource name and cause
+and that `renderOnly`/`renderPart`/`renderAllExcept` on the degraded handle complete without
+throwing. That unit pin does not see OpenGL calls, real display-list compilation or a TESR
+`render(...)` frame (no GL context in `testUnit`).
