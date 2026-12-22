@@ -2,6 +2,7 @@ package dev.stannismod.stellurgy.backwardCompat;
 
 import net.minecraft.client.renderer.BufferBuilder;
 import net.minecraft.client.renderer.Tessellator;
+import net.minecraft.client.renderer.vertex.DefaultVertexFormats;
 import net.minecraft.client.renderer.vertex.VertexFormat;
 import net.minecraftforge.fml.relauncher.Side;
 import net.minecraftforge.fml.relauncher.SideOnly;
@@ -25,11 +26,14 @@ public class GroupObject {
     public GroupObject(String name, int glDrawingMode) {
         this.name = name;
         this.glDrawingMode = glDrawingMode;
+        // Default until the parser finalizes it from this group's faces; never null for a fresh group.
+        this.drawMode = DefaultVertexFormats.POSITION_NORMAL;
     }
 
     @SideOnly(Side.CLIENT)
     public void render() {
-        if (faces.size() > 0) {
+        // A group that never received a face keeps glDrawingMode -1; never begin with it or a null format.
+        if (faces.size() > 0 && glDrawingMode != -1 && drawMode != null) {
             BufferBuilder buffer = Tessellator.getInstance().getBuffer();
             buffer.begin(glDrawingMode, drawMode);
             render(buffer);

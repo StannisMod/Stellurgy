@@ -11,6 +11,7 @@ import net.minecraftforge.fml.relauncher.SideOnly;
 import org.lwjgl.opengl.GL11;
 
 import java.io.BufferedReader;
+import java.io.FileNotFoundException;
 import java.io.IOException;
 import java.io.InputStream;
 import java.io.InputStreamReader;
@@ -48,10 +49,52 @@ public class WavefrontObject {
         this.fileName = resource.toString();
 
         try {
-            IResource res = Minecraft.getMinecraft().getResourceManager().getResource(resource);
-            loadObjModel(res.getInputStream());
+            InputStream stream = openResourceStream(resource);
+            if (stream == null) {
+                throw new ModelFormatException("IO Exception reading model format", new FileNotFoundException(resource.toString()));
+            }
+            loadObjModel(stream);
         } catch (IOException e) {
             throw new ModelFormatException("IO Exception reading model format", e);
+        }
+    }
+
+    private static InputStream openResourceStream(ResourceLocation resource) throws IOException {
+        // Resource packs are honoured when a client resource manager exists; without LWJGL or a client
+        // (headless unit tests, pre-client callers) the packaged classpath asset is the readable source.
+        if (isLwjglPresent()) {
+            InputStream fromClient = ClientResourceLookup.open(resource);
+            if (fromClient != null) {
+                return fromClient;
+            }
+        }
+        return WavefrontObject.class.getClassLoader().getResourceAsStream(
+                "assets/" + resource.getResourceDomain() + "/" + resource.getResourcePath());
+    }
+
+    private static boolean isLwjglPresent() {
+        try {
+            Class.forName("org.lwjgl.opengl.GL11", false, WavefrontObject.class.getClassLoader());
+            return true;
+        } catch (ClassNotFoundException e) {
+            return false;
+        }
+    }
+
+    /** Isolated so a headless JVM without LWJGL never loads or initialises {@link Minecraft}. */
+    private static final class ClientResourceLookup {
+        private ClientResourceLookup() {
+        }
+
+        static InputStream open(ResourceLocation resource) throws IOException {
+            Minecraft minecraft = Minecraft.getMinecraft();
+            if (minecraft != null && minecraft.getResourceManager() != null) {
+                IResource resourceHandle = minecraft.getResourceManager().getResource(resource);
+                if (resourceHandle != null) {
+                    return resourceHandle.getInputStream();
+                }
+            }
+            return null;
         }
     }
 
@@ -181,7 +224,6 @@ public class WavefrontObject {
                     if (textureCoordinate != null) {
                         textureCoordinates.add(textureCoordinate);
                     }
-                    currentGroupObject.drawMode = DefaultVertexFormats.POSITION_TEX_NORMAL;
                 } else if (currentLine.startsWith("f ")) {
 
                     if (currentGroupObject == null) {
@@ -191,51 +233,88 @@ public class WavefrontObject {
                     Face face = parseFace(currentLine, lineCount);
 
                     currentGroupObject.faces.add(face);
-                } else if (currentLine.startsWith("g ") | currentLine.startsWith("o ")) {
+                } else if (currentLine.startsWith("g ") || currentLine.startsWith("o ")) {
                     GroupObject group = parseGroupObject(currentLine, lineCount);
 
                     if (group != null) {
                         if (currentGroupObject != null) {
-                            groupObjects.add(currentGroupObject);
+                            addCompletedGroup(currentGroupObject);
                         }
+                        currentGroupObject = group;
                     }
-                    group.drawMode = DefaultVertexFormats.POSITION_NORMAL;
-
-                    currentGroupObject = group;
                 }
             }
 
-            if (currentGroupObject != null) groupObjects.add(currentGroupObject);
+            if (currentGroupObject != null) {
+                addCompletedGroup(currentGroupObject);
+            }
         } catch (IOException e) {
             throw new ModelFormatException("IO Exception reading model format", e);
         } finally {
-            try {
-                reader.close();
-            } catch (IOException e) {
-                // hush
+            if (reader != null) {
+                try {
+                    reader.close();
+                } catch (IOException e) {
+                    // hush
+                }
             }
 
-            try {
-                inputStream.close();
-            } catch (IOException e) {
-                // hush
+            if (inputStream != null) {
+                try {
+                    inputStream.close();
+                } catch (IOException e) {
+                    // hush
+                }
             }
         }
     }
 
+    /**
+     * A group's draw format comes from its faces, never from where {@code vt} lines happened to sit:
+     * a {@code vt} block is a model-wide table that may be shared by textured and untextured groups alike.
+     */
+    private void addCompletedGroup(GroupObject group) {
+        boolean anyTexturedFace = false;
+        for (Face face : group.faces) {
+            if (face.textureCoordinates != null && face.textureCoordinates.length > 0) {
+                anyTexturedFace = true;
+                break;
+            }
+        }
+        if (anyTexturedFace) {
+            group.drawMode = DefaultVertexFormats.POSITION_TEX_NORMAL;
+            // Face emits texture coordinates per face when its array is non-empty; a mixed-UV group
+            // declares one textured format, so its untextured faces carry (0,0) UVs to match the stride
+            // instead of writing position+normal into a position+uv+normal buffer. No face is dropped.
+            for (Face face : group.faces) {
+                if (face.textureCoordinates == null || face.textureCoordinates.length == 0) {
+                    face.textureCoordinates = defaultTextureCoordinates(face.vertices.length);
+                }
+            }
+        } else {
+            group.drawMode = DefaultVertexFormats.POSITION_NORMAL;
+        }
+        groupObjects.add(group);
+    }
+
+    private static TextureCoordinate[] defaultTextureCoordinates(int count) {
+        TextureCoordinate[] coordinates = new TextureCoordinate[count];
+        for (int i = 0; i < coordinates.length; i++) {
+            coordinates[i] = new TextureCoordinate(0F, 0F);
+        }
+        return coordinates;
+    }
+
+    /**
+     * Draws every group in its own primitive mode and vertex format. One shared {@code buffer.begin}
+     * cannot serve groups with different formats, and the last parsed group says nothing about the
+     * primitive mode or texture coordinates of the groups before it.
+     */
     @SideOnly(Side.CLIENT)
     public void renderAll() {
-        BufferBuilder buffer = Tessellator.getInstance().getBuffer();
-
-        if (currentGroupObject != null) {
-            buffer.begin(currentGroupObject.glDrawingMode, DefaultVertexFormats.POSITION_TEX_NORMAL);
-        } else {
-            buffer.begin(GL11.GL_TRIANGLES, DefaultVertexFormats.POSITION_TEX_NORMAL);
+        for (GroupObject groupObject : groupObjects) {
+            groupObject.render();
         }
-
-        tessellateAll(buffer);
-
-        Tessellator.getInstance().draw();
     }
 
     @SideOnly(Side.CLIENT)
@@ -401,67 +480,83 @@ public class WavefrontObject {
                 }
             }
 
-            // f v1/vt1/vn1 v2/vt2/vn2 v3/vt3/vn3 ...
-            if (isValidFace_V_VT_VN_Line(line)) {
-                face.vertices = new Vertex[tokens.length];
-                face.textureCoordinates = new TextureCoordinate[tokens.length];
-                face.vertexNormals = new Vertex[tokens.length];
+            try {
+                // f v1/vt1/vn1 v2/vt2/vn2 v3/vt3/vn3 ...
+                if (isValidFace_V_VT_VN_Line(line)) {
+                    face.vertices = new Vertex[tokens.length];
+                    face.textureCoordinates = new TextureCoordinate[tokens.length];
+                    face.vertexNormals = new Vertex[tokens.length];
 
-                for (int i = 0; i < tokens.length; ++i) {
-                    subTokens = tokens[i].split("/");
+                    for (int i = 0; i < tokens.length; ++i) {
+                        subTokens = tokens[i].split("/");
 
-                    face.vertices[i] = vertices.get(Integer.parseInt(subTokens[0]) - 1);
-                    face.textureCoordinates[i] = textureCoordinates.get(Integer.parseInt(subTokens[1]) - 1);
-                    face.vertexNormals[i] = vertexNormals.get(Integer.parseInt(subTokens[2]) - 1);
+                        face.vertices[i] = vertices.get(Integer.parseInt(subTokens[0]) - 1);
+                        face.textureCoordinates[i] = textureCoordinates.get(Integer.parseInt(subTokens[1]) - 1);
+                        face.vertexNormals[i] = vertexNormals.get(Integer.parseInt(subTokens[2]) - 1);
+                    }
+
+                    face.faceNormal = face.calculateFaceNormal();
                 }
+                // f v1/vt1 v2/vt2 v3/vt3 ...
+                else if (isValidFace_V_VT_Line(line)) {
+                    face.vertices = new Vertex[tokens.length];
+                    face.textureCoordinates = new TextureCoordinate[tokens.length];
 
-                face.faceNormal = face.calculateFaceNormal();
-            }
-            // f v1/vt1 v2/vt2 v3/vt3 ...
-            else if (isValidFace_V_VT_Line(line)) {
-                face.vertices = new Vertex[tokens.length];
-                face.textureCoordinates = new TextureCoordinate[tokens.length];
+                    for (int i = 0; i < tokens.length; ++i) {
+                        subTokens = tokens[i].split("/");
 
-                for (int i = 0; i < tokens.length; ++i) {
-                    subTokens = tokens[i].split("/");
+                        face.vertices[i] = vertices.get(Integer.parseInt(subTokens[0]) - 1);
+                        face.textureCoordinates[i] = textureCoordinates.get(Integer.parseInt(subTokens[1]) - 1);
+                    }
 
-                    face.vertices[i] = vertices.get(Integer.parseInt(subTokens[0]) - 1);
-                    face.textureCoordinates[i] = textureCoordinates.get(Integer.parseInt(subTokens[1]) - 1);
+                    face.faceNormal = face.calculateFaceNormal();
                 }
+                // f v1//vn1 v2//vn2 v3//vn3 ...
+                else if (isValidFace_V_VN_Line(line)) {
+                    face.vertices = new Vertex[tokens.length];
+                    face.vertexNormals = new Vertex[tokens.length];
 
-                face.faceNormal = face.calculateFaceNormal();
-            }
-            // f v1//vn1 v2//vn2 v3//vn3 ...
-            else if (isValidFace_V_VN_Line(line)) {
-                face.vertices = new Vertex[tokens.length];
-                face.vertexNormals = new Vertex[tokens.length];
+                    for (int i = 0; i < tokens.length; ++i) {
+                        subTokens = tokens[i].split("//");
 
-                for (int i = 0; i < tokens.length; ++i) {
-                    subTokens = tokens[i].split("//");
+                        face.vertices[i] = vertices.get(Integer.parseInt(subTokens[0]) - 1);
+                        face.vertexNormals[i] = vertexNormals.get(Integer.parseInt(subTokens[1]) - 1);
+                    }
 
-                    face.vertices[i] = vertices.get(Integer.parseInt(subTokens[0]) - 1);
-                    face.vertexNormals[i] = vertexNormals.get(Integer.parseInt(subTokens[1]) - 1);
+                    face.faceNormal = face.calculateFaceNormal();
                 }
+                // f v1 v2 v3 ...
+                else if (isValidFace_V_Line(line)) {
+                    face.vertices = new Vertex[tokens.length];
 
-                face.faceNormal = face.calculateFaceNormal();
-            }
-            // f v1 v2 v3 ...
-            else if (isValidFace_V_Line(line)) {
-                face.vertices = new Vertex[tokens.length];
+                    for (int i = 0; i < tokens.length; ++i) {
+                        face.vertices[i] = vertices.get(Integer.parseInt(tokens[i]) - 1);
+                    }
 
-                for (int i = 0; i < tokens.length; ++i) {
-                    face.vertices[i] = vertices.get(Integer.parseInt(tokens[i]) - 1);
+                    face.faceNormal = face.calculateFaceNormal();
+                } else {
+                    throw new ModelFormatException("Error parsing entry ('" + line + "'" + ", line " + lineCount + ") in file '" + fileName + "' - Incorrect format");
                 }
-
-                face.faceNormal = face.calculateFaceNormal();
-            } else {
-                throw new ModelFormatException("Error parsing entry ('" + line + "'" + ", line " + lineCount + ") in file '" + fileName + "' - Incorrect format");
+            } catch (NumberFormatException | IndexOutOfBoundsException e) {
+                throw faceIndexError(line, lineCount, e);
             }
         } else {
             throw new ModelFormatException("Error parsing entry ('" + line + "'" + ", line " + lineCount + ") in file '" + fileName + "' - Incorrect format");
         }
 
         return face;
+    }
+
+    /**
+     * ModelFormatException has no (String, Throwable) overload, and its cause must still carry the
+     * underlying index or number failure for callers inspecting the exception chain.
+     */
+    private ModelFormatException faceIndexError(String line, int lineCount, RuntimeException cause) {
+        String lineLabel = "line " + lineCount;
+        ModelFormatException failure = new ModelFormatException("Error parsing entry ('" + line + "'" + ", "
+                + lineLabel + ") in file '" + fileName + "' - Invalid face index: " + cause.getMessage());
+        failure.initCause(cause);
+        return failure;
     }
 
     private GroupObject parseGroupObject(String line, int lineCount) throws ModelFormatException {
