@@ -149,13 +149,13 @@ the tile (progress/enabled) or wall-clock; no client-side persistence.
 - [V] `RendererLathe` ctor compiles a GL display list whose id is discarded — a one-time GL-list
   leak on valid models. `RendererLathe.java:23-25`.
 - [V] `RenderTank` no-ops cleanly when the tank fluid is null. `RenderTank.java:29`.
-- [V] Three machine OBJ paths carry camelCase letters where the packaged `.obj` asset filename is
-  all-lowercase: `RendererCuttingMachine.java:27` (`cuttingMachine.obj` vs `cuttingmachine.obj`),
-  `RendererRollingMachine.java:20` (`rollingMachine.obj` vs `rollingmachine.obj`) and
-  `RenderTerraformerAtm.java:24` (`terraformerAtm.obj` vs `terraformeratm.obj`). A jar-backed
-  resource pack looks up zip entries by exact case, so on those paths `load` takes its failure
-  branch and those machines degrade to drawing no OBJ geometry with the resource path logged
-  (`ModelResourceLoader.java:39-42`); on a case-insensitive directory pack they load normally.
+- [V] Three machine model locations are written with camelCase literals while their packaged
+  `.obj` filenames are all-lowercase: `RendererCuttingMachine.java:27` (`cuttingMachine.obj`),
+  `RendererRollingMachine.java:20` (`rollingMachine.obj`) and `RenderTerraformerAtm.java:24`
+  (`terraformerAtm.obj`). `ResourceLocation` lowercases its path on construction, and both
+  `ModelResourceLoader` (`ModelResourceLoader.java:53`) and `WavefrontObject`
+  (`WavefrontObject.java:48,51`) read that lowercased path, so the lookup names the lowercase
+  asset on jar-backed resource packs as well as directory packs.
 
 ## Test coverage
 
