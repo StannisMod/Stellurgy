@@ -21,7 +21,7 @@ public class PointMassGravityTest {
     @dev.stannismod.stellurgy.test.contract.RedWitness(member = "PointMassGravity#perGAt(double,double,double)",
             at = "return surfacePerG;",
             replacedBy = "return surfacePerG / 4d;",
-            fails = "the surface value is held flat at and below the surface", on = "2026-12-21")
+            fails = "at the centre expected:<0.5> but was:<0.125>", on = "2026-12-22")
     public void theSurfaceValueIsHeldFlatAtAndBelowTheSurface() {
         PointMassGravity law = PointMassGravity.of(0.5d, 1000d);
         assertEquals("at the centre", 0.5d, law.perGAt(0d), 0d);
@@ -47,7 +47,7 @@ public class PointMassGravityTest {
     @dev.stannismod.stellurgy.test.contract.RedWitness(member = "PointMassGravity#perGAt(double,double,double)",
             at = "return surfacePerG * ratio * ratio;",
             replacedBy = "return surfacePerG;",
-            fails = "at Earth's own line a craft still weighs most of its surface weight", on = "2026-12-21")
+            fails = "expected:<0.969> but was:<1.0>", on = "2026-12-22")
     public void atEarthsOwnLineACraftStillWeighsMostOfItsSurfaceWeight() {
         // Earth: surface gravity one gee, radius 6 378 137 m, its orbit line 100 112 world blocks
         // above surface level. There is no parking in the atmosphere: the line is not a place a
