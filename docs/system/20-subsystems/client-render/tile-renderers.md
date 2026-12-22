@@ -26,7 +26,7 @@ Every machine TESR follows the same shape, verified against `RendererLathe` and 
    and never returns null. On failure (`ModelFormatException`, `IOException` or parser
    `RuntimeException`) it logs one error on logger `"stellurgy"` naming the `ResourceLocation` and
    passing the cause, and returns an empty `WavefrontObject` (no groups, `ModelResourceLoader.java:79-86`
-   with `WavefrontObject.java:208`). (C7 asset names.)
+   with `WavefrontObject.java:248-250`). (C7 asset names.)
 2. **`render(tile,x,y,z,f,damage,a)`** casts to the tile's libVulpes base
    (`TileMultiblockMachine` / `TileMultiPowerConsumer`), and **early-returns unless `canRender()`**.
    `RendererLathe.java:33-34`, `RenderBeacon.java:30-31`.
@@ -41,10 +41,10 @@ Every machine TESR follows the same shape, verified against `RendererLathe` and 
 operate on the `WavefrontObject` field directly (`RendererLathe.java:51,60,66,80,86,88,93`). For an
 empty model from `ModelResourceLoader` `groupObjects` is empty, so `renderOnly`, `renderPart`,
 `renderAllExcept` and the `tessellate*` selectors iterate zero groups and emit no faces or GL draw
-calls (`WavefrontObject.java:243-246,249-257,271-277,289-302`); `renderAll` likewise tessellates zero faces
-from an empty `groupObjects` (`WavefrontObject.java:227-246`).
+calls (`WavefrontObject.java:321-398`); `renderAll` likewise iterates zero groups and draws nothing
+from an empty `groupObjects` (`WavefrontObject.java:314-318`).
 A `renderOnly`/`renderPart` group name absent from a non-empty model likewise matches nothing
-(`WavefrontObject.java:249-257`). Constructor-time model calls (`RendererLathe.java:23-25`'s
+(`WavefrontObject.java:328-336,350-356`). Constructor-time model calls (`RendererLathe.java:23-25`'s
 `renderOnly("Hull")` inside `glNewList`, `RendererRollingMachine.java:21`'s `renderOnly("Hull")`)
 therefore also run safely on a degraded model without dereferencing null.
 
@@ -138,7 +138,7 @@ the tile (progress/enabled) or wall-clock; no client-side persistence.
   on the mod's logger as an error naming the exact resource and carrying the cause, and yields a
   non-null model with no groups on which group and part draws are safe no-ops rather than throwing:
   the renderer's construction and draw passes continue drawing nothing for that model.
-  `ModelResourceLoader.java:39-43,79-86`, `WavefrontObject.java:208,249-257`. Pinned by
+  `ModelResourceLoader.java:39-43,79-86`, `WavefrontObject.java:248-250,328-336,350-356,368-381`. Pinned by
   `ModelResourceLoaderTest#aMissingObjResourceIsLoggedOnceAndDegradesWithoutThrowing`,
   `ModelResourceLoaderTest#aMalformedObjResourceIsLoggedAndDegradesWithoutThrowing`,
   `ModelResourceLoaderTest#anObjWithOutOfRangeFaceIndexDegradesWithoutThrowing`.
@@ -154,7 +154,7 @@ the tile (progress/enabled) or wall-clock; no client-side persistence.
   `RendererRollingMachine.java:20` (`rollingMachine.obj`) and `RenderTerraformerAtm.java:24`
   (`terraformerAtm.obj`). `ResourceLocation` lowercases its path on construction, and both
   `ModelResourceLoader` (`ModelResourceLoader.java:53`) and `WavefrontObject`
-  (`WavefrontObject.java:48,51`) read that lowercased path, so the lookup names the lowercase
+  (`WavefrontObject.java:71-72,92`) read that lowercased path, so the lookup names the lowercase
   asset on jar-backed resource packs as well as directory packs.
 
 ## Test coverage
@@ -172,7 +172,8 @@ vertex count of `lathe.obj` against an independent line count of the OBJ text;
 `#aMalformedObjResourceIsLoggedAndDegradesWithoutThrowing` and
 `#anObjWithOutOfRangeFaceIndexDegradesWithoutThrowing` stage a missing resource, a
 format-invalid vertex line (`ModelFormatException`) and an out-of-range face index
-(unchecked `IndexOutOfBoundsException`), and check the logger error with resource name and cause
+(`ModelFormatException` whose cause chain holds `IndexOutOfBoundsException`), and check the logger
+error with resource name and cause
 and that `renderOnly`/`renderPart`/`renderAllExcept` on the degraded handle complete without
 throwing. That unit pin does not see OpenGL calls, real display-list compilation or a TESR
 `render(...)` frame (no GL context in `testUnit`).
