@@ -67,12 +67,12 @@ loaded into an `orbitRing` instance field of
 |------------|----------|---------------|
 | `TileRocketAssemblingMachine` | `RendererRocketAssemblingMachine` | draws the scanned rocket bounds/build preview (`:24`) |
 | `TilePrecisionAssembler` | `RendererPrecisionAssembler` | progress-driven |
-| `TileCuttingMachine` | `RendererCuttingMachine` | progress-driven |
+| `TileCuttingMachine` | `RendererCuttingMachine` | progress-driven; groups `Hull` and `Saw` (`Saw` spins about model X through `(1, 1, 1.5)` when `isRunning()`, `RendererCuttingMachine.java:48-97`); swatch texture `textures/models/cuttingmachine.png` (`:21`, 512px planar swatch atlas) |
 | `TileCrystallizer` | `RendererCrystallizer` | progress-driven |
 | `TileObservatory` | `RendererObservatory` | |
 | `TileAstrobodyDataProcessor` | `RenderAstrobodyDataProcessor` | |
 | `TileLathe` | `RendererLathe` | progress-driven; tool/shaft/rod spin + material colour |
-| `TileRollingMachine` | `RendererRollingMachine` | progress-driven |
+| `TileRollingMachine` | `RendererRollingMachine` | progress-driven; groups `Hull`, `Roller_1`, `Roller_2` (`Roller_2` drawn twice: lower at `(1.9375, 0.6875, 0)` and counter-rotating upper at `(1.65625, 1.125, 0)`, `Roller_1` at `(1.375, 0.6875, 0)`, all about model Z, `RendererRollingMachine.java:41-84`); swatch texture `textures/models/rollingmachine.png` (`:17`, 64px centre swatch) |
 | `TileElectrolyser` | `RendererElectrolyser` | |
 | `TileChemicalReactor` | `RendererChemicalReactor` | OBJ path passed to ctor |
 | `TileSchematic` (libVulpes) | `RendererPhantomBlock` | ghost preview block |
@@ -122,7 +122,8 @@ the tile (progress/enabled) or wall-clock; no client-side persistence.
   machine models through actual client renderer calls, including the receiver's submitted panel
   geometry. Each model has a ready control, an unready window and a restored ready window.
   Each renderer's readiness refusal is independently witnessed; model submissions are observed
-  at their native OBJ or Tessellator calls rather than inferred from tile state.
+  at their native OBJ or Tessellator calls rather than inferred from tile state. Positive formed
+  model-asset contracts for cutting and rolling are also exercised by `V0MetalworkingModelCaptureGroupTest`.
 - **INV-CLR-18 [T][BEH]** Progress animation is normalised `getProgress(0)/getTotalProgress(0)`, so it is
   independent of the (tunable) recipe duration. `RendererLathe.java:48`. Pinned by
   `LatheAnimationClientGroupTest#theDrawnPoseUsesTheWorkFractionAcrossDurationsAndTheReturnStroke`.
@@ -164,6 +165,15 @@ at equal work fractions across two durations, including the return stroke, and r
 as work advances. One-render progress snapshots are restored afterwards. Colour and final pixels
 are outside this verdict. Its readiness scenarios (`INV-CLR-17`) also form and draw the converted
 machine TESRs on valid assets on a booted client, observing their `WavefrontObject` submissions.
+
+`V0MetalworkingModelCaptureGroupTest#capture01TheFormedCuttingMachineLoadsAndDrawsItsReplacementModel` and
+`#capture02TheFormedRollingMachineLoadsAndDrawsItsReplacementModel` form each structure by a client use-key click,
+read the renderer's loaded `model` field (`CuttingModelAccessor`/`RollingModelAccessor`) and assert its group names,
+`POSITION_TEX_NORMAL` draw modes, per-group face counts and moving-group AABB envelopes against the pivots its renderer
+translates to (`RendererCuttingMachine.java:87-91`, `RendererRollingMachine.java:48-62`). Armed `MetalworkingPoseArming`
+windows apply a non-symmetric work-progress snapshot around each matching render and restore it at return. The methods
+capture idle, working and 16-block (`1280x720`, FOV `70`) framebuffer views; palette/pixel appearance is reviewed from
+those pictures rather than asserted as pixel values (`V0MetalworkingModelCaptureGroupTest.java:81,232,388,419`). [V]
 
 `ModelResourceLoaderTest` (`testUnit`) pins `INV-CLR-26` and `INV-CLR-27` on the loader decision:
 `#aWellFormedObjResourceYieldsItsOwnGroupsFacesAndVertices` compares loaded groups/faces and

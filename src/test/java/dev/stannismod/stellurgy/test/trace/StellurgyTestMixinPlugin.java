@@ -159,7 +159,8 @@ public class StellurgyTestMixinPlugin implements IMixinConfigPlugin {
             "MixinTileSatelliteBuilderEvents", "MixinProbePreparationEvents", "MixinTileSatelliteBuilderCopyEvents",
             "MixinServiceStationGateEvents", "MixinProbeFallEvents",
             "MixinProbeImpactEvents",
-            "MixinTacticalPictureDisplayEvents", "MixinModuleTextBoxReadAccess")));
+            "MixinTacticalPictureDisplayEvents", "MixinModuleTextBoxReadAccess",
+            "CuttingModelAccessor", "RollingModelAccessor")));
 
     /**
      * Mixins that change what the game does — the declared ENVIRONMENT of a mechanics child, each with the
@@ -180,6 +181,10 @@ public class StellurgyTestMixinPlugin implements IMixinConfigPlugin {
         rows.put("MixinRocketRenderSnapshots", "applies explicit streaming, flight and attitude snapshots for one actual client draw, then restores them");
         rows.put("MixinLathePoseEvents", "applies one armed work-progress snapshot through the tile's client setters"
                 + " for its actual render, then restores that tile's original progress and outputs");
+        rows.put("MixinCuttingMachinePoseEvents", "applies one armed work-progress snapshot through the cutting tile's client progress setters"
+                + " for each render while its window is open and restores them at return, forwarding GL calls unchanged");
+        rows.put("MixinRollingMachinePoseEvents", "applies one armed work-progress snapshot through the rolling tile's client progress setters"
+                + " for each render while its window is open and restores them at return, forwarding GL calls unchanged");
         rows.put("MixinGravitySampleInput", "opens the armed body's field-read scope and records its actual result");
         rows.put("MixinGravitySampleFrameInput", "withholds only the armed craft identity or pose during the named body's field read");
         rows.put("MixinCraftCandidateReadInput", "faults only explicitly armed candidate reads or the named remote body's field-host decision; other backend calls remain genuine");

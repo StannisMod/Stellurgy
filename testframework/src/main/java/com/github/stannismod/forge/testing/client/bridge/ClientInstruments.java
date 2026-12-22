@@ -121,6 +121,10 @@ public final class ClientInstruments {
         rows.add(new String[]{trace + "ShoveArming", "close", Kind.ARMING.name()});
         rows.add(new String[]{trace + "LathePoseArming", "open", Kind.ARMING.name()});
         rows.add(new String[]{trace + "LathePoseArming", "close", Kind.ARMING.name()});
+        rows.add(new String[]{trace + "MetalworkingPoseArming", "open", Kind.ARMING.name()});
+        rows.add(new String[]{trace + "MetalworkingPoseArming", "close", Kind.ARMING.name()});
+        rows.add(new String[]{client + "CaptureResolution", "resizeTo", Kind.ARMING.name()});
+        rows.add(new String[]{client + "CaptureResolution", "fovTenths", Kind.READ.name()});
         rows.add(new String[]{trace + "RocketRenderArming", "open", Kind.ARMING.name()});
         rows.add(new String[]{trace + "RocketRenderArming", "close", Kind.ARMING.name()});
         rows.add(new String[]{trace + "MachineRenderArming", "open", Kind.ARMING.name()});

@@ -1,0 +1,59 @@
+package dev.stannismod.stellurgy.test.mixin;
+
+import dev.stannismod.stellurgy.backwardCompat.WavefrontObject;
+import dev.stannismod.stellurgy.client.render.multiblocks.RendererRollingMachine;
+import dev.stannismod.stellurgy.libvulpes.tile.multiblock.TileMultiblockMachine;
+import dev.stannismod.stellurgy.test.trace.MetalworkingPoseArming;
+import dev.stannismod.stellurgy.test.trace.TestTrace;
+import net.minecraft.tileentity.TileEntity;
+import org.lwjgl.opengl.GL11;
+import org.spongepowered.asm.mixin.Mixin;
+import org.spongepowered.asm.mixin.Unique;
+import org.spongepowered.asm.mixin.injection.At;
+import org.spongepowered.asm.mixin.injection.Inject;
+import org.spongepowered.asm.mixin.injection.Redirect;
+import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
+
+/** Readiness records and armed work-progress poses around the real rolling machine TESR; draws run unchanged. */
+@Mixin(RendererRollingMachine.class)
+public abstract class MixinRollingMachinePoseEvents {
+
+    @Unique private MetalworkingPoseArming stellurgyTest$activePose;
+    @Unique private String stellurgyTest$lastReady;
+
+    @Inject(method = "render", at = @At("HEAD"), require = 1)
+    private void stellurgyTest$rollingStarted(TileEntity tile, double x, double y, double z, float partial,
+            int damage, float alpha, CallbackInfo ci) {
+        TestTrace.instrumentHere("rolling_pose_events");
+        TileMultiblockMachine machine = (TileMultiblockMachine) tile;
+        String ready = tile.getWorld().provider.getDimension() + ":" + tile.getPos() + ":"
+                + machine.canRender() + ":" + machine.isComplete();
+        if (!ready.equals(stellurgyTest$lastReady)) {
+            stellurgyTest$lastReady = ready;
+            TestTrace.recordHere("rolling_render_ready", "\"x\":" + tile.getPos().getX()
+                    + ",\"y\":" + tile.getPos().getY() + ",\"z\":" + tile.getPos().getZ()
+                    + ",\"canRender\":" + machine.canRender() + ",\"complete\":" + machine.isComplete());
+        }
+        WavefrontObject model = ((RollingModelAccessor) this).stellurgyTest$model();
+        stellurgyTest$activePose = MetalworkingPoseArming.take(
+                machine, model, MetalworkingPoseArming.KIND_ROLLING);
+    }
+
+    @Redirect(method = "render", at = @At(value = "INVOKE", target = "Lorg/lwjgl/opengl/GL11;glRotatef(FFFF)V"),
+            require = 1)
+    private void stellurgyTest$rollingRotation(float degrees, float x, float y, float z) {
+        if (stellurgyTest$activePose != null) {
+            stellurgyTest$activePose.rotation(degrees, x, y, z);
+        }
+        GL11.glRotatef(degrees, x, y, z);
+    }
+
+    @Inject(method = "render", at = @At("RETURN"), require = 1)
+    private void stellurgyTest$rollingFinished(TileEntity tile, double x, double y, double z, float partial,
+            int damage, float alpha, CallbackInfo ci) {
+        if (stellurgyTest$activePose != null) {
+            stellurgyTest$activePose.finish((TileMultiblockMachine) tile);
+            stellurgyTest$activePose = null;
+        }
+    }
+}
