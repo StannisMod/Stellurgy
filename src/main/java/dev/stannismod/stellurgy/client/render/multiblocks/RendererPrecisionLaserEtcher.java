@@ -1,7 +1,7 @@
 package dev.stannismod.stellurgy.client.render.multiblocks;
 
-import dev.stannismod.stellurgy.backwardCompat.ModelFormatException;
 import dev.stannismod.stellurgy.backwardCompat.WavefrontObject;
+import dev.stannismod.stellurgy.client.render.ModelResourceLoader;
 import dev.stannismod.stellurgy.libvulpes.block.RotatableBlock;
 import dev.stannismod.stellurgy.libvulpes.tile.multiblock.TileMultiblockMachine;
 import net.minecraft.client.renderer.tileentity.TileEntitySpecialRenderer;
@@ -16,11 +16,7 @@ public class RendererPrecisionLaserEtcher extends TileEntitySpecialRenderer {
     ResourceLocation texture = new ResourceLocation("stellurgy:textures/models/precisionlaseretcher.png");
 
     public RendererPrecisionLaserEtcher() {
-        try {
-            model = new WavefrontObject(new ResourceLocation("stellurgy:models/precisionlaseretcher.obj"));
-        } catch (ModelFormatException e) {
-            e.printStackTrace();
-        }
+        model = ModelResourceLoader.load(new ResourceLocation("stellurgy:models/precisionlaseretcher.obj"));
 
     }
 

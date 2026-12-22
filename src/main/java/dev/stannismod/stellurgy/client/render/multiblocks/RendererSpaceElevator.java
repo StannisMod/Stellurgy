@@ -1,7 +1,7 @@
 package dev.stannismod.stellurgy.client.render.multiblocks;
 
-import dev.stannismod.stellurgy.backwardCompat.ModelFormatException;
 import dev.stannismod.stellurgy.backwardCompat.WavefrontObject;
+import dev.stannismod.stellurgy.client.render.ModelResourceLoader;
 import dev.stannismod.stellurgy.client.render.RenderLaser;
 import dev.stannismod.stellurgy.libvulpes.block.RotatableBlock;
 import dev.stannismod.stellurgy.libvulpes.render.RenderHelper;
@@ -25,11 +25,7 @@ public class RendererSpaceElevator extends TileEntitySpecialRenderer {
 
     public RendererSpaceElevator() {
         laser = new RenderLaser(1, new float[]{0, 0, 0, 0}, new float[]{1, 1, 0, 0.11f});
-        try {
-            model = new WavefrontObject(new ResourceLocation("stellurgy:models/spaceelevator.obj"));
-        } catch (ModelFormatException e) {
-            e.printStackTrace();
-        }
+        model = ModelResourceLoader.load(new ResourceLocation("stellurgy:models/spaceelevator.obj"));
     }
 
     @Override
