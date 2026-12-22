@@ -491,7 +491,19 @@ tasks.register('replayFastWitnesses', JavaExec) {
     })
     workingDir = projectDir
     systemProperty 'stellurgy.tests', 'true'
-    args '--tiers', 'unit,integration', '--changed'
+    // Explicit method/test filters name what to replay: --changed is only the finalizer's default scope,
+    // so an explicit target is not intersected away when its files are unchanged against the merge base.
+    if (project.hasProperty('witnessMethods') || project.hasProperty('witnessTest')) {
+        args '--tiers', 'unit,integration'
+        if (project.hasProperty('witnessTest')) {
+            args '--test', project.property('witnessTest')
+        }
+        if (project.hasProperty('witnessMethods')) {
+            args '--methods', project.property('witnessMethods')
+        }
+    } else {
+        args '--tiers', 'unit,integration', '--changed'
+    }
     dependsOn 'checkTestBindings'
 }
 tasks.register('replayAllFastWitnesses', JavaExec) {
