@@ -1,8 +1,8 @@
 package dev.stannismod.stellurgy.client.render.multiblocks;
 
 
-import dev.stannismod.stellurgy.backwardCompat.ModelFormatException;
 import dev.stannismod.stellurgy.backwardCompat.WavefrontObject;
+import dev.stannismod.stellurgy.client.render.ModelResourceLoader;
 import dev.stannismod.stellurgy.libvulpes.block.RotatableBlock;
 import dev.stannismod.stellurgy.libvulpes.render.RenderHelper;
 import dev.stannismod.stellurgy.libvulpes.tile.multiblock.TileMultiblockMachine;
@@ -24,12 +24,7 @@ public class RendererElectrolyser extends TileEntitySpecialRenderer {
     ResourceLocation texture = new ResourceLocation("stellurgy:textures/models/electrolyser.png");
 
     public RendererElectrolyser() {
-        try {
-            model = new WavefrontObject(new ResourceLocation("stellurgy:models/electrolyser.obj"));
-        } catch (ModelFormatException e) {
-            // TODO Auto-generated catch block
-            e.printStackTrace();
-        }
+        model = ModelResourceLoader.load(new ResourceLocation("stellurgy:models/electrolyser.obj"));
     }
 
     @Override

@@ -1,7 +1,7 @@
 package dev.stannismod.stellurgy.client.render.multiblocks;
 
-import dev.stannismod.stellurgy.backwardCompat.ModelFormatException;
 import dev.stannismod.stellurgy.backwardCompat.WavefrontObject;
+import dev.stannismod.stellurgy.client.render.ModelResourceLoader;
 import dev.stannismod.stellurgy.libvulpes.block.RotatableBlock;
 import dev.stannismod.stellurgy.tile.multiblock.energy.TileSolarArray;
 import net.minecraft.client.renderer.tileentity.TileEntitySpecialRenderer;
@@ -17,11 +17,7 @@ public class RendererSolarArray extends TileEntitySpecialRenderer {
     ResourceLocation texture = new ResourceLocation("stellurgy:textures/models/solararray.png");
 
     public RendererSolarArray() {
-        try {
-            model = new WavefrontObject(new ResourceLocation("stellurgy:models/solar_array.obj"));
-        } catch (ModelFormatException e) {
-            e.printStackTrace();
-        }
+        model = ModelResourceLoader.load(new ResourceLocation("stellurgy:models/solar_array.obj"));
     }
 
     @Override

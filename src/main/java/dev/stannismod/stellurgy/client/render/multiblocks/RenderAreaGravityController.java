@@ -1,7 +1,7 @@
 package dev.stannismod.stellurgy.client.render.multiblocks;
 
-import dev.stannismod.stellurgy.backwardCompat.ModelFormatException;
 import dev.stannismod.stellurgy.backwardCompat.WavefrontObject;
+import dev.stannismod.stellurgy.client.render.ModelResourceLoader;
 import dev.stannismod.stellurgy.libvulpes.block.RotatableBlock;
 import dev.stannismod.stellurgy.tile.multiblock.TileAreaGravityController;
 import net.minecraft.client.renderer.GlStateManager;
@@ -18,11 +18,7 @@ public class RenderAreaGravityController extends TileEntitySpecialRenderer {
     ResourceLocation texture = new ResourceLocation("stellurgy:textures/models/areagravitycontroller.png");
 
     public RenderAreaGravityController() {
-        try {
-            model = new WavefrontObject(new ResourceLocation("stellurgy:models/areagravitycontroller.obj"));
-        } catch (ModelFormatException e) {
-            e.printStackTrace();
-        }
+        model = ModelResourceLoader.load(new ResourceLocation("stellurgy:models/areagravitycontroller.obj"));
     }
 
     @Override
