@@ -1,5 +1,9 @@
 package com.github.stannismod.forge.testing.client.bridge;
 
+import com.github.stannismod.gext.api.IGraphicsComponent;
+import com.github.stannismod.gext.api.IGraphicsLayout;
+import com.github.stannismod.gext.api.IRootLayout;
+import com.github.stannismod.gext.components.GButton;
 import com.google.gson.JsonArray;
 import com.google.gson.JsonElement;
 import com.google.gson.JsonObject;
@@ -37,6 +41,7 @@ import java.net.InetSocketAddress;
 import java.net.Socket;
 import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
+import java.util.Comparator;
 import java.util.List;
 import java.util.Locale;
 import java.util.concurrent.Callable;
@@ -575,8 +580,111 @@ public final class ForgeTestClientBootstrap {
                         entry.addProperty("visible", button.visible);
                         buttons.add(entry);
                     }
+                    // gext widgets: the same report for screens whose controls live in a gext
+                    // layout instead of GuiScreen.buttonList. The component map under a layout is
+                    // a HashMap, so everything read out of the tree is sorted before it reaches a
+                    // reader — the report is deterministic whatever the iteration order was.
+                    List<JsonObject> gextButtons = new ArrayList<>();
+                    List<JsonObject> textBlockList = new ArrayList<>();
+                    JsonArray textBlocks = new JsonArray();
+                    List<IGraphicsComponent> allComps = new ArrayList<>();
+                    if (screen instanceof IRootLayout && ((IRootLayout) screen).layout() != null) {
+                        collectGextComponents(((IRootLayout) screen).layout(), allComps);
+                    }
+                    for (IGraphicsComponent comp : allComps) {
+                        if (comp instanceof GButton && ((GButton) comp).getTag() != Integer.MIN_VALUE) {
+                            GButton button = (GButton) comp;
+                            JsonObject entry = new JsonObject();
+                            entry.addProperty("id", button.getTag());
+                            entry.addProperty("tag", button.getTag());
+                            entry.addProperty("text", button.getLabelText() == null ? "" : button.getLabelText());
+                            entry.addProperty("x", button.getAbsoluteX());
+                            entry.addProperty("y", button.getAbsoluteY());
+                            entry.addProperty("width", button.getWidth());
+                            entry.addProperty("height", button.getHeight());
+                            entry.addProperty("enabled", button.isEnabled());
+                            entry.addProperty("visible", effectivelyVisible(button));
+                            entry.addProperty("hasOwnTooltip", hasLayoutTooltip(button));
+                            gextButtons.add(entry);
+                        }
+                    }
+                    gextButtons.sort(new Comparator<JsonObject>() {
+                        @Override
+                        public int compare(JsonObject a, JsonObject b) {
+                            return Integer.compare(a.get("tag").getAsInt(), b.get("tag").getAsInt());
+                        }
+                    });
+                    for (JsonObject entry : gextButtons) {
+                        buttons.add(entry);
+                    }
+                    for (IGraphicsComponent comp : allComps) {
+                        java.lang.reflect.Method textLines;
+                        try {
+                            textLines = comp.getClass().getMethod("getTextLines");
+                        } catch (NoSuchMethodException none) {
+                            continue;
+                        }
+                        Object result;
+                        try {
+                            result = textLines.invoke(comp);
+                        } catch (IllegalAccessException | java.lang.reflect.InvocationTargetException failure) {
+                            throw new IllegalStateException("getTextLines failed on widget " + comp.getID(), failure);
+                        }
+                        if (!(result instanceof String[])) {
+                            throw new IllegalStateException("getTextLines returned non-String[] on " + comp.getID());
+                        }
+                        String[] lines = (String[]) result;
+                        JsonObject entry = new JsonObject();
+                        entry.addProperty("id", comp.getID());
+                        JsonArray linesJson = new JsonArray();
+                        for (String line : lines) {
+                            linesJson.add(line == null ? "" : line);
+                        }
+                        entry.add("lines", linesJson);
+                        entry.add("allLines", allTextLinesOf(comp, lines));
+                        entry.addProperty("x", comp.getAbsoluteX());
+                        entry.addProperty("y", comp.getAbsoluteY());
+                        entry.addProperty("width", comp.getWidth());
+                        entry.addProperty("height", comp.getHeight());
+                        entry.addProperty("visible", effectivelyVisible(comp));
+                        entry.addProperty("hasOwnTooltip", hasLayoutTooltip(comp));
+                        entry.addProperty("scrollOffset", invokeOptionalInt(comp, "getScrollOffset", 0));
+                        entry.addProperty("maxScroll", invokeOptionalInt(comp, "getMaxScroll", 0));
+                        entry.addProperty("scrollbar", invokeOptionalBool(comp, "isScrollbarVisible", false));
+                        textBlockList.add(entry);
+                    }
+                    textBlockList.sort(new Comparator<JsonObject>() {
+                        @Override
+                        public int compare(JsonObject a, JsonObject b) {
+                            return a.get("id").getAsString().compareTo(b.get("id").getAsString());
+                        }
+                    });
+                    for (JsonObject entry : textBlockList) {
+                        textBlocks.add(entry);
+                    }
                     JsonObject response = ok();
                     response.add("buttons", buttons);
+                    response.add("textBlocks", textBlocks);
+                    // A map screen carries its own geometry snapshot; every other screen simply
+                    // omits the member, so a reader either gets the map or learns this is not one.
+                    java.lang.reflect.Method describeMap;
+                    try {
+                        describeMap = screen.getClass().getMethod("describeMapForReport");
+                    } catch (NoSuchMethodException notAMapScreen) {
+                        describeMap = null;
+                    }
+                    if (describeMap != null) {
+                        Object mapResult;
+                        try {
+                            mapResult = describeMap.invoke(screen);
+                        } catch (IllegalAccessException | java.lang.reflect.InvocationTargetException failure) {
+                            throw new IllegalStateException("describeMapForReport failed", failure);
+                        }
+                        if (!(mapResult instanceof JsonObject)) {
+                            throw new IllegalStateException("describeMapForReport did not return JsonObject");
+                        }
+                        response.add("navMap", (JsonObject) mapResult);
+                    }
                     return response;
                 });
             case "click_button_id":
@@ -2581,6 +2689,127 @@ public final class ForgeTestClientBootstrap {
             }
         }
         return all;
+    }
+
+    /**
+     * Every component of a gext layout tree, the root layout included, each exactly once — the
+     * tree has unique parents. Typed against the gext API: no reflection, and a screen that is not
+     * a gext screen never enters this walk at all.
+     */
+    private static void collectGextComponents(IGraphicsComponent comp, List<IGraphicsComponent> out) {
+        if (comp == null) {
+            return;
+        }
+        out.add(comp);
+        if (comp instanceof IGraphicsLayout) {
+            IGraphicsLayout<? extends IGraphicsComponent> layout = (IGraphicsLayout<? extends IGraphicsComponent>) comp;
+            if (layout.getContent() != null && layout.getContent().getContent() != null) {
+                for (IGraphicsComponent child : layout.getContent().getContent().values()) {
+                    collectGextComponents(child, out);
+                }
+            }
+        }
+    }
+
+    /** Whether the component and every ancestor up to the root is visible. */
+    private static boolean effectivelyVisible(IGraphicsComponent component) {
+        IGraphicsComponent c = component;
+        while (c != null) {
+            if (!c.visible()) {
+                return false;
+            }
+            c = c.getParent();
+        }
+        return true;
+    }
+
+    /** Whether the component or any ancestor layout carries its own tooltip. */
+    private static boolean hasLayoutTooltip(IGraphicsComponent component) {
+        IGraphicsComponent p = component;
+        while (p != null) {
+            if (p instanceof IGraphicsLayout
+                    && ((IGraphicsLayout<? extends IGraphicsComponent>) p).getOwnTooltip() != null) {
+                return true;
+            }
+            p = p.getParent();
+        }
+        return false;
+    }
+
+    /**
+     * The widget's full text, visible or scrolled away: {@code getAllTextLines} when the widget
+     * declares it, and the visible lines when it does not — for a widget with no scroll those are
+     * the same list by contract.
+     */
+    private static JsonArray allTextLinesOf(IGraphicsComponent comp, String[] visibleLines) {
+        java.lang.reflect.Method method;
+        try {
+            method = comp.getClass().getMethod("getAllTextLines");
+        } catch (NoSuchMethodException none) {
+            JsonArray copy = new JsonArray();
+            for (String line : visibleLines) {
+                copy.add(line == null ? "" : line);
+            }
+            return copy;
+        }
+        Object result;
+        try {
+            result = method.invoke(comp);
+        } catch (IllegalAccessException | java.lang.reflect.InvocationTargetException failure) {
+            throw new IllegalStateException("getAllTextLines failed on widget " + comp.getID(), failure);
+        }
+        if (!(result instanceof String[])) {
+            throw new IllegalStateException("getAllTextLines returned non-String[] on " + comp.getID());
+        }
+        JsonArray out = new JsonArray();
+        for (String line : (String[]) result) {
+            out.add(line == null ? "" : line);
+        }
+        return out;
+    }
+
+    /**
+     * An int reader the report calls on every text widget. Only a missing method answers the
+     * fallback — a widget that declares the reader and fails is a broken widget, and the report
+     * says so instead of quietly inventing a number.
+     */
+    private static int invokeOptionalInt(IGraphicsComponent comp, String methodName, int fallback) {
+        java.lang.reflect.Method method;
+        try {
+            method = comp.getClass().getMethod(methodName);
+        } catch (NoSuchMethodException none) {
+            return fallback;
+        }
+        Object result;
+        try {
+            result = method.invoke(comp);
+        } catch (IllegalAccessException | java.lang.reflect.InvocationTargetException failure) {
+            throw new IllegalStateException(methodName + " failed on widget " + comp.getID(), failure);
+        }
+        if (!(result instanceof Integer)) {
+            throw new IllegalStateException(methodName + " returned non-int on " + comp.getID());
+        }
+        return (Integer) result;
+    }
+
+    /** {@link #invokeOptionalInt}'s boolean form, with the same missing-vs-failed rule. */
+    private static boolean invokeOptionalBool(IGraphicsComponent comp, String methodName, boolean fallback) {
+        java.lang.reflect.Method method;
+        try {
+            method = comp.getClass().getMethod(methodName);
+        } catch (NoSuchMethodException none) {
+            return fallback;
+        }
+        Object result;
+        try {
+            result = method.invoke(comp);
+        } catch (IllegalAccessException | java.lang.reflect.InvocationTargetException failure) {
+            throw new IllegalStateException(methodName + " failed on widget " + comp.getID(), failure);
+        }
+        if (!(result instanceof Boolean)) {
+            throw new IllegalStateException(methodName + " returned non-boolean on " + comp.getID());
+        }
+        return (Boolean) result;
     }
 
     private void collectModuleButtons(Object module, List<GuiButton> out) {

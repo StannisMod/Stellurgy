@@ -17,7 +17,7 @@ Free Flight HUD text. Also inject the shift/alt tooltip blocks on Stellurgy (and
 
 | class | role |
 |-------|------|
-| `KeyBindings` | registers keybinds; `onKeyInput` (edge) + `onClientTick` (per-tick FF sampling); HUD lines; camera pin |
+| `KeyBindings` | registers keybinds; `onKeyInput` (edge) + `onClientTick` (per-tick FF sampling); HUD lines; camera pin; `jumpTriggerDisplayName` (`KeyBindings.java:65`) hands the jump key's modifier-aware display name to the navigation console's hint line, so the hint follows whatever the player rebound |
 | `StellurgyKeyConflictContext` | `IKeyConflictContext` enum (`PILOTING`/`NOT_PILOTING`) scoping steering keys to the cockpit |
 | `TooltipInjector` | `ItemTooltipEvent` handler mapping registry-id → tooltip base key, rendering base/shift/alt blocks |
 

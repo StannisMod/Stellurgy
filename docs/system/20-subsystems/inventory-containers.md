@@ -1,8 +1,8 @@
 ---
 id: inventory-containers
 owns: [inventory/, integration/affs/AffsGuiRouter.java]
-entrypoints: [GuiHandler#getServerGuiElement, GuiHandler#getClientGuiElement, ModulePlanetSelector#onInventoryButtonPressed, ContainerOreMappingSatellite#slotClick]
-depends-on: [api-public, dimension-planets, satellite, util-core, client-render]
+entrypoints: [GuiHandler#getServerGuiElement, GuiHandler#getClientGuiElement, ModulePlanetSelector#onInventoryButtonPressed, ContainerOreMappingSatellite#slotClick, ContainerNavigationComputer#transferStackInSlot, NavCrystalSlot#isItemValid]
+depends-on: [api-public, dimension-planets, satellite, util-core, client-render, hyperdrive, navigation]
 depended-by: [items, multiblock-machines, infrastructure-tiles, space-stations, wirelessdata, client-render]
 contracts: [C2, C5, C7]
 confidence: high
@@ -11,13 +11,16 @@ confidence: high
 ## Purpose
 
 `inventory/` is the Stellurgy **GUI-backing layer**: the pieces that populate libVulpes' modular-inventory
-framework (`ModuleBase`/`GuiModular`/`ModuleContainerPan`) with Stellurgy-specific widgets, plus one
-hand-rolled `Container`/`GuiContainer` pair for the ore-mapping satellite and one Forge
-`IGuiHandler`. Almost every class here is a **client-side render/interaction module** or a static
+framework (`ModuleBase`/`GuiModular`/`ModuleContainerPan`) with Stellurgy-specific widgets, plus two
+hand-rolled `Container`/`GuiContainer` pairs — the ore-mapping satellite's and the navigation console's —
+and one Forge `IGuiHandler`. Almost every class here is a **client-side render/interaction module** or a static
 resource table. Ordinary property-sync plumbing (`numberOfChangesToSend`/`needsUpdate`/`sendChanges`/
 `onChangeRecieved`) rides vanilla `Container` properties. The satellite series/preparation modules
 instead request explicit bounded/read-only tile frames through the owning tiles' machine packets;
 the tile owns persistence and sender validation, while the module owns only its viewer's selections.
+The navigation console's window (`inventory/nav/`) is the one GUI here built on the gext component
+tree rather than libVulpes' module grid: its widgets are gext components, its container a plain
+`Container` whose slot law is its own.
 
 ## Responsibility boundary
 
@@ -58,7 +61,7 @@ rows are client widgets unless noted "sync" (crosses wire).
 
 | class | base / kind | role | sync lanes | key cite |
 |-------|-------------|------|-----------|----------|
-| `GuiHandler` | Forge `IGuiHandler` | serves `ORE_MAPPING_SATELLITE`; forwards every other id to libVulpes' handler; item-held guard when `x==-1 && y<-1` | — | GuiHandler.java:23,45,56,72,82 |
+| `GuiHandler` | Forge `IGuiHandler` | serves `ORE_MAPPING_SATELLITE`; intercepts `MODULARNOINV` over a navigation computer; forwards every other id to libVulpes' handler; item-held guard when `x==-1 && y<-1` | — | GuiHandler.java:28,50,58,89,102 |
 | `ContainerOreMappingSatellite` | `Container` | 9 hotbar slots; `slotClick` tags a slot "selected" if its OreDict name starts `ore`/`gem`/`dust` | — | ContainerOreMappingSatellite.java:20,44 |
 | `GuiOreMappingSatellite` | `GuiContainer` | async ore-scan viewport: worker `Thread`→`scanChunk`, WASD pan, ↑/↓ zoom, dynamic texture | — | GuiOreMappingSatellite.java:48,84,128 |
 | `GuiProgressBarContainer` | abstract `GuiContainer` | directional progress-bar draw helpers (dead: no subclass) | — | GuiProgressBarContainer.java:18 |
@@ -68,6 +71,10 @@ rows are client widgets unless noted "sync" (crosses wire).
 | `TextureResources` | constants | GUI textures, `ProgressBarImage`, `IconResource` registry | — | TextureResources.java:13 |
 | `ContainerTypes` | — | empty placeholder class | — | ContainerTypes.java:3 |
 | `SlotData` | `Slot` | accepts only `IDataItem`; stack limit 1 | — | SlotData.java:19,24 |
+| `ContainerNavigationComputer` | `Container` | the nav console's window: source + ship crystal slots and the hotbar; `transferStackInSlot` routes crystals to the ship slot and everything else to the hotbar; holds the inspected dossier (`selectForInspection`/`acceptBodyInfo`) | — | ContainerNavigationComputer.java:46,54,71,100,115 |
+| `NavCrystalSlot` | `Slot` | accepts only a memory crystal; stack limit 1 | — | NavCrystalSlot.java:26,31 |
+| `GuiNavigationComputer` | gext `ExtendedGuiContainer` | the nav console's screen (616×346): camera + selection state that survives resize, button dispatch through the wire map, the vanilla slot/cursor pipeline with the gext tree between them, and the read-only map report | — | GuiNavigationComputer.java:171,184,469,591,609,920 |
+| `inventory/nav/` widgets | gext `GBasic`/`GButton` | `NavButton` (tagged palette button), `NavTextLine` (fitted one-line label), `NavTextBox` (vanilla `GuiTextField` in a bordered box), `NavForecastBox` (wrapped, scrolled, bottom-pinned panel), `NavMapWidget` (the star map canvas with the mouse gestures), `NavPalette` (role→colour) | — | NavButton.java:53, NavTextLine.java:22, NavTextBox.java:26, NavForecastBox.java:28, NavMapWidget.java:41, NavPalette.java:14 |
 | `ModulePlanetSelector` | `ModuleContainerPan`, `IButtonInventory` | full planet/star/galaxy map: build button tree, zoom/pan, up/select/list verbs, selection ring; forwards `staticModuleList` sync | delegated | ModulePlanetSelector.java:65,613,752 |
 | `ModuleButtonPlanet` | libVulpes `ModuleButton` | selector node that spawns a `GuiPlanetButton` | — | ModuleButtonPlanet.java:28 |
 | `ModuleSatelliteTerminal` | `ModuleBase` | Satellite Control Center status text; server computes, 9-tick forced burst | 4 (status,ppt,data,max) | ModuleSatelliteTerminal.java:60,107,157 |
@@ -87,7 +94,7 @@ rows are client widgets unless noted "sync" (crosses wire).
 
 ## Mechanics
 
-- **MECH-IVC-01 — Stellurgy GUI dispatch.** `player.openGui(Stellurgy.instance, GuiHandler.ORE_MAPPING_SATELLITE, world, posX, satId, posZ)` → `GuiHandler` resolves `DimensionManager.getSatellite(y)`, verifies it is a `SatelliteOreMapping` in the right dimension, and returns the `Container`/`Gui`; every other id is forwarded to libVulpes' handler [V] (GuiHandler.java:45-56,72-82; ItemOreScanner.java:86). **The two id spaces are one**: `ORE_MAPPING_SATELLITE` = libVulpes' `guiId.values().length` (4), past libVulpes' ordinals 0-3 [V] (GuiHandler.java:23). Ordinal 2 (libVulpes' `MODULARCENTEREDFULLSCREEN`) would collide the moment libVulpes' GUIs move onto this container; the station chip's first open arrives on exactly that id [T] (`ItemRightClickClientGroupTest`, first chain).
+- **MECH-IVC-01 — Stellurgy GUI dispatch.** `player.openGui(Stellurgy.instance, GuiHandler.ORE_MAPPING_SATELLITE, world, posX, satId, posZ)` → `GuiHandler` resolves `DimensionManager.getSatellite(y)`, verifies it is a `SatelliteOreMapping` in the right dimension, and returns the `Container`/`Gui`; every other id is forwarded to libVulpes' handler [V] (GuiHandler.java:50-57,80-88; ItemOreScanner.java:86). **The two id spaces are one**: `ORE_MAPPING_SATELLITE` = libVulpes' `guiId.values().length` (4), past libVulpes' ordinals 0-3 [V] (GuiHandler.java:28). Ordinal 2 (libVulpes' `MODULARCENTEREDFULLSCREEN`) would collide the moment libVulpes' GUIs move onto this container; the station chip's first open arrives on exactly that id [T] (`ItemRightClickClientGroupTest`, first chain). The navigation console opens through the same dispatch without an id of its own: the block's opener already sends libVulpes' `MODULARNOINV` id, and the handler intercepts it when the tile at the asked position is a `TileNavigationComputer`, returning the console's `ContainerNavigationComputer`/`GuiNavigationComputer`; every other `MODULARNOINV` open still reaches libVulpes [V] (GuiHandler.java:58-64,89-93,102-106).
 - **MECH-IVC-02 — Ore-slot selection.** `slotClick(slot, dragType==0, …)`: if the clicked stack's OreDict name starts `ore`/`gem`/`dust` the container calls `inv.setSelectedSlot(slot)`, else `-1`; the scan reads that selection each frame (ContainerOreMappingSatellite.java:32-52).
 - **MECH-IVC-03 — Async ore scan.** The GUI runs `SatelliteOreMapping.scanChunk(...)` on a named worker `Thread`; WASD re-centres, ↑/↓ halves/doubles `scanSize` (clamped to `maxZoom`), each restart interrupts the prior thread and rebuilds a `ClientDynamicTexture`; texture deleted in `onGuiClosed` (GuiOreMappingSatellite.java:84-205).
 - **MECH-IVC-04 — Window-property sync.** Container polls each module: `needsUpdate(localId)` flags a dirty lane, `sendChanges` pushes it as a `sendWindowProperty`, client `onChangeRecieved(localId,value)` writes it back. `ModulePlanetSelector` fans this out across its `staticModuleList` by localId ranges (ModulePlanetSelector.java:752-795; ModuleData.java:87-122).

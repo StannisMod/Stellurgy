@@ -1,6 +1,7 @@
 package dev.stannismod.stellurgy.network;
 
 import dev.stannismod.stellurgy.libvulpes.network.BasePacket;
+import dev.stannismod.stellurgy.inventory.ContainerNavigationComputer;
 import dev.stannismod.stellurgy.universe.InfoTier;
 import dev.stannismod.stellurgy.universe.PlanetInfoField;
 import io.netty.buffer.ByteBuf;
@@ -85,9 +86,17 @@ public final class PacketNavBodyInfo extends BasePacket {
         // never read on the server: this channel only answers
     }
 
-    /** Nothing on the client displays the answer yet, so it is decoded and dropped. */
+    /**
+     * Land the answer in the console the pilot is looking at. The container's acceptance check —
+     * the reply must name the inspected pin's own cell — is what drops a stale reply that arrives
+     * after the pilot has moved on to another pin, so nothing on this path can overwrite one pin's
+     * card with another's answer.
+     */
     @Override
     public void executeClient(EntityPlayer player) {
+        if (player != null && player.openContainer instanceof ContainerNavigationComputer) {
+            ((ContainerNavigationComputer) player.openContainer).acceptBodyInfo(tier(), payload());
+        }
     }
 
     @Override

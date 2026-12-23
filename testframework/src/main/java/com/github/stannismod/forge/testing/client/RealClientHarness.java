@@ -348,6 +348,25 @@ public final class RealClientHarness implements AutoCloseable {
                 javaArgs.add("-D" + property + "=" + System.getProperty(property));
             }
         }
+        // Window size / GUI scale / language: forwarded to the child explicitly, because the child
+        // JVM does not inherit this JVM's -D flags. Whichever JVM ends up writing options.txt —
+        // this one before the spawn, or the child reading these same properties — sees the values.
+        Integer windowWidth = Integer.getInteger("forge.test.client.windowWidth");
+        Integer windowHeight = Integer.getInteger("forge.test.client.windowHeight");
+        Integer guiScale = Integer.getInteger("forge.test.client.guiScale");
+        String lang = System.getProperty("forge.test.client.lang");
+        if (windowWidth != null && windowWidth > 0) {
+            javaArgs.add("-Dforge.test.client.windowWidth=" + windowWidth);
+        }
+        if (windowHeight != null && windowHeight > 0) {
+            javaArgs.add("-Dforge.test.client.windowHeight=" + windowHeight);
+        }
+        if (guiScale != null && guiScale > 0) {
+            javaArgs.add("-Dforge.test.client.guiScale=" + guiScale);
+        }
+        if (lang != null && !lang.isEmpty()) {
+            javaArgs.add("-Dforge.test.client.lang=" + lang);
+        }
         javaArgs.add("-cp");
         javaArgs.add(launcherClassPath);
         javaArgs.add(launcherClass);
@@ -642,6 +661,27 @@ public final class RealClientHarness implements AutoCloseable {
         options.add("maxFps:30");
         options.add("particles:2");
         options.add("mipmapLevels:0");
+        // Window size, GUI scale and language, when the caller pinned them. These are vanilla
+        // options.txt keys: overrideWidth/overrideHeight beat the command-line --width/--height
+        // inside Minecraft.init, guiScale fixes the ScaledResolution factor, lang selects the
+        // locale from launch. Unset properties add nothing, so a default run's options.txt is
+        // byte-identical to what it was before these existed.
+        Integer winW = Integer.getInteger("forge.test.client.windowWidth");
+        Integer winH = Integer.getInteger("forge.test.client.windowHeight");
+        Integer guiScale = Integer.getInteger("forge.test.client.guiScale");
+        String lang = System.getProperty("forge.test.client.lang");
+        if (winW != null && winW > 0) {
+            options.add("overrideWidth:" + winW);
+        }
+        if (winH != null && winH > 0) {
+            options.add("overrideHeight:" + winH);
+        }
+        if (guiScale != null && guiScale > 0) {
+            options.add("guiScale:" + guiScale);
+        }
+        if (lang != null && !lang.isEmpty()) {
+            options.add("lang:" + lang);
+        }
         Files.write(root.resolve("options.txt"), options, StandardCharsets.UTF_8);
 
         // Disable FML's splash-screen progress window. Two reasons:

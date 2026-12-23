@@ -9,6 +9,7 @@ import dev.stannismod.stellurgy.atmosphere.AtmosphereHandler;
 import dev.stannismod.stellurgy.dimension.DimensionManager;
 import dev.stannismod.stellurgy.dimension.DimensionProperties;
 import dev.stannismod.stellurgy.entity.EntityRocket;
+import dev.stannismod.stellurgy.inventory.ContainerNavigationComputer;
 import dev.stannismod.stellurgy.satellite.SatelliteSpyTelescope;
 import dev.stannismod.stellurgy.satellite.SatelliteWeatherController;
 import dev.stannismod.stellurgy.stations.SpaceObjectManager;
@@ -1391,17 +1392,21 @@ final class TelescopeDriveNavVerbs {
             ProbeShared.send(sender, "{\"ok\":true,\"target\":null}");
             return;
         }
-        // modules — build the console's GUI module list ON THIS (server) side, the way
+        // modules — build the console's container ON THIS (server) side, the way
         // GuiHandler.getServerGuiElement does when a player right-clicks it, and report what came
         // back. A GUI that fails to open leaves NO trace a test can read: the interaction returns
         // SUCCESS, the screen simply never appears, and the child JVM's log dies with the harness.
-        // This turns that silence into an answer.
+        // This turns that silence into an answer: "slots" counts the container's real slot list,
+        // "modules" keeps the legacy key (the module grid is gone; the interface answers 0).
         if ("modules".equalsIgnoreCase(verb)) {
             try {
+                EntityPlayerMP player = sender instanceof EntityPlayerMP ? (EntityPlayerMP) sender : null;
+                ContainerNavigationComputer container = new ContainerNavigationComputer(player, nav);
                 java.util.List<dev.stannismod.stellurgy.libvulpes.inventory.modules.ModuleBase> modules =
-                        nav.getModules(0, sender instanceof EntityPlayerMP ? (EntityPlayerMP) sender : null);
+                        nav.getModules(0, player);
                 ProbeShared.send(sender, "{\"ok\":true,\"built\":true,\"modules\":"
-                        + (modules == null ? -1 : modules.size()) + "}");
+                        + (modules == null ? -1 : modules.size())
+                        + ",\"slots\":" + container.inventorySlots.size() + "}");
             } catch (Throwable failure) {
                 ProbeShared.send(sender, "{\"ok\":true,\"built\":false,\"error\":\""
                         + ProbeShared.escapeJson(failure.getClass().getName() + ": " + failure.getMessage()) + "\"}");

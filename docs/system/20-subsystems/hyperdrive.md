@@ -271,9 +271,14 @@ production caller exists yet**: the emergency exit that would invoke it is a pla
 
 ### MECH-HYP-15 — The forecast is the server's answer, displayed by the client
 `TileNavigationComputer#update` recomputes drive power, capacitor vs burst, cooldown, ETA, flight
-energy, hull outside the window and the gate's verdict every 20 ticks server-side and syncs the result
-as TEXT. Every number in it is server-authoritative; a client that recomputed it would be showing a
-guess the pilot is about to commit to. [V] `TileNavigationComputer.java` (`computeForecast`).
+energy, hull outside the window and the gate's verdict every 20 ticks at a phase fixed by the block's
+position, and pushes the result as one structured snapshot (`navForecastData`,
+[C1](../30-contracts/C1-nbt-persistence.md)) — NUMBERS and lang KEYS, never formed text. Every number
+in it is server-authoritative; the client alone localises, so one snapshot serves every language and a
+dedicated server never forms a string it has no business making. A client that recomputed it would be
+showing a guess the pilot is about to commit to. An unchanged snapshot sends nothing, which is what
+keeps the wire quiet under a held button. [V] `TileNavigationComputer.java:442-471,480-547,554-564`
+(`computeForecastSnapshot`, `refreshServerForecast`).
 The lines themselves are decided by a pure law over one snapshot, so the decision is testable without
 a boot: with no snapshot there is exactly one muted no-forecast line; off the ship exactly one hard
 not-on-ship line; a direct crossing spends one burst and takes no time, so it gets the direct-mode
@@ -327,7 +332,7 @@ avoid. The threshold and the loop's physics belong to `ship-heat` (MECH-HEAT-26)
 | `capBaseCharge` + `capSince` | `TileJumpCapacitor` | the lazy charge's two persisted numbers |
 | `dampenerEnergy` | `TileGravityDampener` | FE buffer level |
 | `hullExtent` (int[6]) | `TileAdvancedFlightComputer` | the craft's box, as offsets |
-| `navArmed`, `navForecast` | `TileNavigationComputer` | armed flag; last server-computed forecast |
+| `navArmed`, `navForecastData` | `TileNavigationComputer` | armed flag; last server-computed forecast snapshot (numbers + lang keys, [C1](../30-contracts/C1-nbt-persistence.md)) |
 
 The spool is **deliberately not persisted**: a wind-up a restart interrupted resolves exactly like an
 abort, and free is the correct price for a jump that never happened.

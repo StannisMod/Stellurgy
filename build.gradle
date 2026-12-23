@@ -915,6 +915,22 @@ def configureHarnessTest = { Test t, boolean enableClient ->
         if (project.hasProperty('clientFbo')) {
             t.systemProperty 'forge.test.client.fbo', project.property('clientFbo').toString()
         }
+        // -PclientWindowWidth/-PclientWindowHeight/-PclientGuiScale/-PclientLang pin the test
+        // client's window size, GUI scale and language (vanilla options.txt keys, forwarded to the
+        // child JVM by the harness). Unset properties leave the harness defaults untouched, so a
+        // default run is byte-identical to one without these knobs.
+        if (project.hasProperty('clientWindowWidth')) {
+            t.systemProperty 'forge.test.client.windowWidth', project.property('clientWindowWidth').toString()
+        }
+        if (project.hasProperty('clientWindowHeight')) {
+            t.systemProperty 'forge.test.client.windowHeight', project.property('clientWindowHeight').toString()
+        }
+        if (project.hasProperty('clientGuiScale')) {
+            t.systemProperty 'forge.test.client.guiScale', project.property('clientGuiScale').toString()
+        }
+        if (project.hasProperty('clientLang')) {
+            t.systemProperty 'forge.test.client.lang', project.property('clientLang').toString()
+        }
         // -PmixinDebug turns on Mixin's own apply log in BOTH child JVMs (the harness forwards every
         // `mixin.*` property it is given). Off by default because it is loud; reach for it the moment
         // a test-only mixin returns an empty observation, since "queued" and "woven" are different

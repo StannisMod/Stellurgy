@@ -126,9 +126,11 @@ On a pick the console aims at the entry's body, finds the `SystemBody` (by `dimI
 address when the entry names a body; by shared cell for a bare coordinate), computes the tier from the
 ship's ledger coordinate, the measured registry distance at the space clock and the entry's detail, then
 sends `PacketNavBodyInfo` of `redact(NavBodyView.of(body, entry), tier)` to that player only. No body at
-the address → silence. The client decodes and drops the packet today ([C2](../30-contracts/C2-network-wire.md)
-row `PacketNavBodyInfo`), so the channel has no visible effect yet. [V]
-`TileNavigationComputer.java:851-860,978-1011`.
+the address → silence. On the client the reply is delivered into the player's open
+`ContainerNavigationComputer`, and only when the reply's `PlanetInfoField.COORDINATE` equals the cell the
+container already inspected, so a reply racing a re-selection or a closed screen changes nothing ([C2](../30-contracts/C2-network-wire.md)
+row `PacketNavBodyInfo`). [V]
+`TileNavigationComputer.java:63,633-700,776,818`.
 The reply's fields become dossier lines by a pure law on the displaying side: pressure, temperature,
 mass, biomes — each only when the reply carries it AND the tier ladder shows it at the reply's tier (a
 forged reply smuggles nothing past a telescope-tier selection), each skipped cleanly when its value does
@@ -151,16 +153,17 @@ flight-computer link equals this ship's flight-computer block (no region/positio
 unmeasured hull raises no coverage objection (0). The in-flight energy cost is draw × planned transit
 ticks (0 with no drive); the "direct crossing?" answer is delegated to
 `ShipTransitManager.jumpsDirect` (short enough AND the target cell can get a slot), the predicate departure
-itself reads; `plannedJumpIsDirect` has no caller today. [V]
+itself reads; `plannedJumpIsDirect` is read by the console's forecast snapshot (`directCrossing`), so the
+pilot's "direct crossing" line is the same predicate the jump gate would apply. [V]
 `ShipNavigation.java:51-54,109-115,128-139,149-158,168-178,181-188,194-212`;
-`ShipTransitManager.java:1030`. [T] the lookup's per-ship identity under two craft:
+`ShipTransitManager.java:1030`; `TileNavigationComputer.java:515`. [T] the lookup's per-ship identity under two craft:
 `NavLookupNamesItsOwnShipTest`, methods named at INV-NVG-09.
 
 ### MECH-NVG-13 — Sync across consoles is opt-in by channel, server-only
 `syncOnChannel` does nothing on the client or at channel 0; otherwise it syncs this console's ship crystal
 with every other loaded console (all dimensions) on the same channel that holds a crystal, writing back
 only the sides that changed. Copy-source-into-ship is likewise server-side. [V]
-`TileNavigationComputer.java:929-969` (channel-0 guard `:930`), `:434-446`, `:841-844`.
+`TileNavigationComputer.java:727-767` (channel-0 guard `:728`), `:464-465`, `:395`.
 
 ## State & persistence
 

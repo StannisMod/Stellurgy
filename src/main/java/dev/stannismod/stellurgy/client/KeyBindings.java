@@ -60,6 +60,11 @@ public class KeyBindings {
      *  then owns it for the launch; the object here is the same one that registry holds, and the
      *  binding's own pressed-state is read through it. A dedicated server never touches this class. */
     private static final KeyBinding jumpTrigger  = new KeyBinding(LibVulpes.proxy.getLocalizedString("key.jumpTrigger"),         Keyboard.KEY_J, LibVulpes.proxy.getLocalizedString("key.controls." + Constants.modId));
+
+    /** The jump key's display name (modifier-aware, e.g. "J"), for hints drawn on the navigation console. */
+    public static String jumpTriggerDisplayName() {
+        return jumpTrigger.getDisplayName();
+    }
     /** The helm's target key: names the ship ahead as this ship's batteries' target. T — shares with
      *  vanilla chat, which it takes over only while piloting (resolved by StellurgyKeyConflictContext).
      *  OWNER: the CLIENT, as for {@link #jumpTrigger}: the client's key registry holds this same object

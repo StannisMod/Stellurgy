@@ -414,7 +414,7 @@ public class SkyLabelsStartupGroupTest extends com.github.stannismod.forge.testi
                         dev.stannismod.stellurgy.test.GameTicks.server(), bot::waitWorldTicks),
                 new dev.stannismod.stellurgy.test.EvictionReports());
         long serverMark = serverEvents.mark(), clientMark = events.mark();
-        // TileNavigationComputer.BUTTON_SKY_LABELS is the GUI id, not its packet's id (7).
+        // tag 6 is the sky-labels button tag on GuiNavigationComputer; packet id is 7.
         bot.clickButtonById(6);
         dev.stannismod.stellurgy.test.Reply returned = dev.stannismod.stellurgy.test.Reply.of(serverEvents.awaitRecordWithFields(
                 serverMark, "nav_packet_returned", "the native label command returns on the server", 200,
