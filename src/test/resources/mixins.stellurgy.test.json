@@ -364,6 +364,7 @@
     "M3ChemAModelCensusEvents",
     "M5FocalModelCensusEvents",
     "M6SpaceElevatorModelCensusEvents",
-    "M6SpaceElevatorCapsuleDrawEvents"
+    "M6SpaceElevatorCapsuleDrawEvents",
+    "M7RailgunModelCensusEvents"
   ]
 }
