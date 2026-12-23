@@ -365,6 +365,7 @@
     "M5FocalModelCensusEvents",
     "M6SpaceElevatorModelCensusEvents",
     "M6SpaceElevatorCapsuleDrawEvents",
-    "M7RailgunModelCensusEvents"
+    "M7RailgunModelCensusEvents",
+    "M8OrbitalDrillModelCensusEvents"
   ]
 }
