@@ -355,6 +355,8 @@
     "ModuleRecipeStatusTileAccess",
     "ModuleBaseSlotsAccess",
     "MixinModuleTooltipObserve",
-    "MixinGuiScreenTooltipObserve"
+    "MixinGuiScreenTooltipObserve",
+    "M1ObservatoryCensusEvents",
+    "M1BiomeScannerCensusEvents"
   ]
 }
