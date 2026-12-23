@@ -335,6 +335,7 @@
     "MixinRocketRenderSnapshots",
     "MixinMachineRenderAccess",
     "MixinMachineModelDraws",
+    "M4CrystallizerChemBModelCensusEvents",
     "MixinEngineHoldAccess",
     "MixinEnginePacketAccess",
     "MixinEngineHoldEvents",

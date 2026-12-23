@@ -52,6 +52,7 @@ public class StellurgyTestMixinPlugin implements IMixinConfigPlugin {
             "MixinPrimerMaterialWrites",
             "MixinSavedGalaxyBiomeLoad",
             "MixinBlackHoleGeneratorTickEvents",
+            "M4CrystallizerChemBModelCensusEvents",
             "MixinCrystallizerAccrualEvents",
             "MixinTerraformerCompletionEvents",
             "MixinRocketLoaderTransferEvents",
