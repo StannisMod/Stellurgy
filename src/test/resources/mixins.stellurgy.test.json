@@ -359,6 +359,7 @@
     "MixinModuleTooltipObserve",
     "MixinGuiScreenTooltipObserve",
     "M1ObservatoryCensusEvents",
-    "M1BiomeScannerCensusEvents"
+    "M1BiomeScannerCensusEvents",
+    "M3ChemAModelCensusEvents"
   ]
 }

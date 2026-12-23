@@ -166,7 +166,8 @@ public class StellurgyTestMixinPlugin implements IMixinConfigPlugin {
             "MixinCuttingWorkpieceDraw", "MixinRollingWorkpieceDraw", "MixinRecipeStatusRender",
             "ModuleRecipeStatusTileAccess", "ModuleBaseSlotsAccess",
             "MixinModuleTooltipObserve", "MixinGuiScreenTooltipObserve",
-            "M1ObservatoryCensusEvents", "M1BiomeScannerCensusEvents")));
+            "M1ObservatoryCensusEvents", "M1BiomeScannerCensusEvents",
+            "M3ChemAModelCensusEvents")));
 
     /**
      * Mixins that change what the game does — the declared ENVIRONMENT of a mechanics child, each with the
