@@ -125,14 +125,14 @@ public class V0MetalworkingModelCaptureGroupTest extends AbstractSharedClientTes
                             && pick.has("blockY") && pick.get("blockY").getAsInt() == y
                             && pick.has("blockZ") && pick.get("blockZ").getAsInt() == z);
 
-            long formMark = clientEvents().mark();
             bot().input().setKey(-99, true);
             bot().input().setKey(-99, false);
-            clientEvents().awaitRecordWithFields(formMark, "cutting_render_ready",
+            closeAnyScreenTheClickOpened();
+            long readyMark = clientEvents().mark();
+            clientEvents().awaitRecordWithFields(readyMark, "cutting_render_ready",
                     "the formed cutting machine's client renderer must be ready", LINK_TICKS,
                     "x", String.valueOf(x), "y", String.valueOf(y), "z", String.valueOf(z),
                     "complete", "true", "canRender", "true");
-            closeAnyScreenTheClickOpened();
 
             String idleFrame = idleSnapshot(x, y, z);
             assertEquals("cutting idle must submit exactly one model draw call (renderAll): " + idleFrame,
@@ -277,14 +277,14 @@ public class V0MetalworkingModelCaptureGroupTest extends AbstractSharedClientTes
                             && pick.has("blockY") && pick.get("blockY").getAsInt() == y
                             && pick.has("blockZ") && pick.get("blockZ").getAsInt() == z);
 
-            long formMark = clientEvents().mark();
             bot().input().setKey(-99, true);
             bot().input().setKey(-99, false);
-            clientEvents().awaitRecordWithFields(formMark, "rolling_render_ready",
+            closeAnyScreenTheClickOpened();
+            long readyMark = clientEvents().mark();
+            clientEvents().awaitRecordWithFields(readyMark, "rolling_render_ready",
                     "the formed rolling machine's client renderer must be ready", LINK_TICKS,
                     "x", String.valueOf(x), "y", String.valueOf(y), "z", String.valueOf(z),
                     "complete", "true", "canRender", "true");
-            closeAnyScreenTheClickOpened();
 
             String idleFrame = idleSnapshot(x, y, z);
             assertEquals("rolling idle must submit exactly four renderOnly model calls: " + idleFrame,

@@ -19,19 +19,28 @@ import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
 public abstract class MixinRollingMachinePoseEvents {
 
     @Unique private MetalworkingPoseArming stellurgyTest$activePose;
-    @Unique private String stellurgyTest$lastReady;
+    /**
+     * Each position this renderer has published readiness for, and the world tick it did so in. Publishing
+     * once per tile per world tick (rather than only when the readiness string changes) means a link mark
+     * taken in a quiescent world is answered by the next render of its tile even when the machine formed
+     * before the mark, while a render loop still cannot flood the trace ring.
+     */
+    @Unique private final java.util.Map<Long, Long> stellurgyTest$readyTickByPos =
+            new java.util.HashMap<Long, Long>();
 
     @Inject(method = "render", at = @At("HEAD"), require = 1)
     private void stellurgyTest$rollingStarted(TileEntity tile, double x, double y, double z, float partial,
             int damage, float alpha, CallbackInfo ci) {
         TestTrace.instrumentHere("rolling_pose_events");
         TileMultiblockMachine machine = (TileMultiblockMachine) tile;
-        String ready = tile.getWorld().provider.getDimension() + ":" + tile.getPos() + ":"
-                + machine.canRender() + ":" + machine.isComplete();
-        if (!ready.equals(stellurgyTest$lastReady)) {
-            stellurgyTest$lastReady = ready;
+        long posKey = tile.getPos().toLong();
+        long tick = tile.getWorld().getTotalWorldTime();
+        Long lastTick = stellurgyTest$readyTickByPos.get(posKey);
+        if (lastTick == null || lastTick.longValue() != tick) {
+            stellurgyTest$readyTickByPos.put(posKey, tick);
             TestTrace.recordHere("rolling_render_ready", "\"x\":" + tile.getPos().getX()
-                    + ",\"y\":" + tile.getPos().getY() + ",\"z\":" + tile.getPos().getZ()
+                    + ",\"y\":" + tile.getPos().getY()
+                    + ",\"z\":" + tile.getPos().getZ()
                     + ",\"canRender\":" + machine.canRender() + ",\"complete\":" + machine.isComplete());
         }
         WavefrontObject model = ((RollingModelAccessor) this).stellurgyTest$model();
