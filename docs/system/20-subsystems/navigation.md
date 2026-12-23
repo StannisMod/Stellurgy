@@ -227,19 +227,24 @@ a rolled-back clock.
 - **INV-NVG-11** `[T][BEH]` The readout's MASS line carries the body's mass in Earth masses, never its surface
   gravity, and a body nobody stated a mass for has no MASS line (`NavBodyView.java:47-52`; MECH-NVG-11). Pinned by
   `NavigationReadoutServerTest#theMassLineCarriesTheBodysMassNotItsGravity`.
-- **INV-NVG-12** `[T][V]` A sector coordinate or sync channel typed into the console either parses as an exact
-  decimal literal or is refused — absence, never a coerced default, because a lenient zero would aim the ship
-  at the galactic origin; the per-box failure mask marks each field on its own.
-  `NavInputValidation.java:26-52,59-71`. [T] `NavWireAndInputUnitTest#strictSectorParserNeverFallsBackToZero`.
-- **INV-NVG-13** `[T][V]` Button tags and wire ids are independent numbering spaces told apart in one table:
-  tag 25 (Set target) sends wire 3 (pick), tags 20–24 change screen state and send nothing, and the inspect
-  wire id (8) sits outside the table so no button can reach it. `NavWireMap.java:31-48,55-57`. [T]
-  `NavWireAndInputUnitTest#wireIdMappingSeparatesGuiTagsFromWireIds`.
-- **INV-NVG-16** `[T][V]` What a release over the star map means is decided from the gesture's own history: an
-  ineligible release (a pan) is nothing and keeps the selection; a press inside the 250 ms window, on the
-  entry already selected, picks the target and resets the chain — an immediate third press inspects, never a
-  second pick; every other qualifying release inspects and selects what it landed on.
-  `NavClickLogic.java:22,39-41,50-63`. [T] `NavStarMapMathUnitTest#clickDecisionSeparatesInspectPanAndDoubleClick`.
+- **INV-NVG-12** `[T][V]` `NavInputValidation.parseLongStrict`/`parseChannelStrict` return present exact
+  Java `Long.parseLong`/`Integer.parseInt` trimmed values or `OptionalLong.empty()`/`OptionalInt.empty()` —
+  never a `0` stand-in — and `sectorErrorMask` sets exactly the offending coordinate bits.
+  `NavInputValidation.java:26-52,59-71`. Pinned by `NavWireAndInputUnitTest#strictSectorParserNeverFallsBackToZero`
+  and `NavWireAndInputUnitTest#strictChannelParserNeverFallsBackToZero` (each `@Pins` + `@RedWitness`, run by
+  `testUnit`).
+- **INV-NVG-13** `[T][V]` `NavWireMap.wireIdForButtonTag` maps widget tags to machine packet ids
+  (`0→0, 1→1, 2→2, 3→4, 4→5, 5→6, 6→7, 25→3`, `OptionalInt.empty()` for local-only tags `20..24` and unknown
+  tags), keeping tag `6` (`sky_labels` → wire `7`) and tag `25` (`Set target` → wire `3`) from colliding with
+  `NET_ARM` (`6`), and `NET_INSPECT` uses wire id `8` distinct from all button wire ids.
+  `NavWireMap.java:31-48,55-57`. [T] `NavWireAndInputUnitTest#wireIdMappingSeparatesGuiTagsFromWireIds`.
+- **INV-NVG-16** `[T][V]` The map's release decision (`NavClickLogic.decideOnRelease`) returns `ACTION_NONE`
+  keeping prior selection and resetting click memory when `!clickEligible` (pan drag or release outside plot),
+  returns `ACTION_INSPECT` recording release time and entry index for an ordinary click, and returns
+  `ACTION_PICK` (resetting click memory to `-1/-1` so a third click starts a fresh cycle) only when the
+  release-time delta `nowMs - lastClickReleaseMs` is in `0L..250L` inclusive AND
+  `lastClickIndex == hitLabelIndex == selectedBefore`. `NavClickLogic.java:22,39-41,50-63`. [T]
+  `NavStarMapMathUnitTest#clickDecisionSeparatesInspectPanAndDoubleClick`.
 - **INV-NVG-17** `[T][V]` The star map's projection is exact linear algebra over a fractional-sector camera that
   is never rounded: the flat planes centre at (194, 98) and D3 at (200, 94), XY and YZ draw up as up, XZ draws
   south as down, and pan and zoom are built on one shared exact inverse so the point under the cursor stays

@@ -87,24 +87,19 @@ public class NavWireAndInputUnitTest {
         assertEquals(5L, NavInputValidation.parseLongStrict("+5").getAsLong());
         assertEquals(Long.MAX_VALUE, NavInputValidation.parseLongStrict("9223372036854775807").getAsLong());
         assertEquals(Long.MIN_VALUE, NavInputValidation.parseLongStrict("-9223372036854775808").getAsLong());
-        String[] refused = {"12a", "", "  ", null, "-", "1 2", "0x10", "10.5", "1e3",
+        String[] refused = {"12a", "", "   ", null, "-", "+", "1 2", "0x10", "1.5", "1_000", "10.5", "1e3",
                 "9223372036854775808", "-9223372036854775809"};
         for (String raw : refused) {
             assertFalse("refused input <" + raw + "> must yield absence, never a coerced value",
                     NavInputValidation.parseLongStrict(raw).isPresent());
         }
+        assertEquals(0L, NavInputValidation.parseLongStrict("-0").getAsLong());
         assertEquals(0, NavInputValidation.sectorErrorMask("1", "2", "3"));
         assertEquals("only the y box is wrong, so only its bit is set", 2,
                 NavInputValidation.sectorErrorMask("1", "12a", "3"));
         assertEquals(1, NavInputValidation.sectorErrorMask("", "2", "3"));
         assertEquals(4, NavInputValidation.sectorErrorMask("1", "2", null));
         assertEquals(7, NavInputValidation.sectorErrorMask("x", "y", "z"));
-        assertEquals(Integer.MIN_VALUE, NavInputValidation.parseChannelStrict("-2147483648").getAsInt());
-        assertFalse("a channel below the int range is refused, not clamped",
-                NavInputValidation.parseChannelStrict("-2147483649").isPresent());
-        assertEquals(0, NavInputValidation.parseChannelStrict("0").getAsInt());
-        assertEquals(5, NavInputValidation.parseChannelStrict("+5").getAsInt());
-        assertFalse(NavInputValidation.parseChannelStrict("abc").isPresent());
 
         long seed = 1337L;
         Random random = new Random(seed);
@@ -138,6 +133,35 @@ public class NavWireAndInputUnitTest {
             }
             assertEquals("seed 1337: parse decision for <" + raw + ">",
                     expected, NavInputValidation.parseLongStrict(raw));
+        }
+    }
+
+    /**
+     * INV-NVG-12, the channel half: the sync channel obeys the same law as a sector coordinate —
+     * an exact int literal or absence, never a coerced default, with the int range's own edges
+     * accepted and both overflows refused.
+     */
+    @Test
+    @Pins("INV-NVG-12")
+    @RedWitness(member = "dev.stannismod.stellurgy.navigation.NavInputValidation#parseChannelStrict",
+            at = "out = OptionalInt.of(Integer.parseInt(raw.trim()));",
+            replacedBy = "out = OptionalInt.of(0);",
+            fails = "strict channel parser must parse exact int literal 42",
+            on = "2026-12-23", verdict = "channel-parser-returns-zero")
+    public void strictChannelParserNeverFallsBackToZero() {
+        OptionalInt first = NavInputValidation.parseChannelStrict("42");
+        assertTrue("strict channel parser must parse exact int literal 42",
+                first.isPresent() && first.getAsInt() == 42);
+        assertEquals(0, NavInputValidation.parseChannelStrict("0").getAsInt());
+        assertEquals(-7, NavInputValidation.parseChannelStrict(" -7 ").getAsInt());
+        assertEquals(5, NavInputValidation.parseChannelStrict("+5").getAsInt());
+        assertEquals(Integer.MAX_VALUE, NavInputValidation.parseChannelStrict("2147483647").getAsInt());
+        assertEquals(Integer.MIN_VALUE, NavInputValidation.parseChannelStrict("-2147483648").getAsInt());
+        String[] refused = {"", "   ", null, "-", "+", "1.5", "12a", "abc", "1_000",
+                "-2147483649", "2147483648"};
+        for (String raw : refused) {
+            assertFalse("refused channel input <" + raw + "> must yield absence, never a coerced value",
+                    NavInputValidation.parseChannelStrict(raw).isPresent());
         }
     }
 }
