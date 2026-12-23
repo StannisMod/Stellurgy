@@ -367,6 +367,7 @@
     "M6SpaceElevatorCapsuleDrawEvents",
     "M7RailgunModelCensusEvents",
     "M8OrbitalDrillModelCensusEvents",
-    "M9AstrobodyModelCensusEvents"
+    "M9AstrobodyModelCensusEvents",
+    "M10EtcherGravityModelCensusEvents"
   ]
 }

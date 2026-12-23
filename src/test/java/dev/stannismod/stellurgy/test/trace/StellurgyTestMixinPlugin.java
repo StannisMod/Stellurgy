@@ -174,7 +174,8 @@ public class StellurgyTestMixinPlugin implements IMixinConfigPlugin {
             "M5FocalModelCensusEvents",
             "M6SpaceElevatorModelCensusEvents",
             "M6SpaceElevatorCapsuleDrawEvents",
-            "M7RailgunModelCensusEvents")));
+            "M7RailgunModelCensusEvents",
+            "M10EtcherGravityModelCensusEvents")));
 
     /**
      * Mixins that change what the game does — the declared ENVIRONMENT of a mechanics child, each with the
