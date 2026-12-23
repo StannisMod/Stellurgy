@@ -3,14 +3,8 @@ package dev.stannismod.stellurgy.libvulpes.inventory.modules;
 import dev.stannismod.stellurgy.libvulpes.api.IUniversalEnergy;
 import net.minecraft.client.gui.FontRenderer;
 import net.minecraft.client.gui.inventory.GuiContainer;
-import net.minecraft.client.resources.I18n;
 import net.minecraft.inventory.Container;
 import net.minecraft.inventory.IContainerListener;
-import net.minecraftforge.fml.relauncher.Side;
-import net.minecraftforge.fml.relauncher.SideOnly;
-
-import java.util.LinkedList;
-import java.util.List;
 
 public class ModulePower extends ModuleBase {
 
@@ -43,31 +37,12 @@ public class ModulePower extends ModuleBase {
 		gui.drawTexturedModalRect(offsetX + x + 1, 1 + offsetY + y + (barYSize-(int)(percent*barYSize)), textureOffsetX, barYSize- (int)(percent*barYSize) + textureOffsetY, barXSize, (int)(percent*barYSize));
 	}
 
-	@SideOnly(Side.CLIENT)
-	@Override
-	public void renderToolTip(int guiOffsetX, int guiOffsetY, int mouseX, int mouseY, float zLevel, GuiContainer gui, FontRenderer font) {
-		int relativeX = mouseX - offsetX;
-		int relativeY = mouseY - offsetY;
-
-		if( relativeX > 0 && relativeX < barXSize && relativeY > 0 && relativeY < barYSize) {
-			List<String> list = new LinkedList<>();
-			list.add(I18n.format(
-					"msg.libvulpes.power.tooltip",
-					tile.getUniversalEnergyStored(),
-					tile.getMaxEnergyStored()
-			));
-
-			this.drawTooltip(gui, list, mouseX, mouseY, zLevel, font);
-		}
-
-	}
-
 	@Override
 	public int numberOfChangesToSend() {
 		return 2;
 	}
 
-	
+
 	//Packets are split due to the fact only a short can be sent
 	@Override
 	public boolean needsUpdate(int localId) {
@@ -77,7 +52,7 @@ public class ModulePower extends ModuleBase {
 			return ( (prevPower >>> 16 ) & 0xFFFF) != ( ( tile.getUniversalEnergyStored()  >>> 16) & 0xFFFF);
 		return false;
 	}
-	
+
 	@Override
 	protected void updatePreviousState(int localId) {
 		if(localId == 0) {

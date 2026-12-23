@@ -52,6 +52,18 @@ plan). The plan reply decodes its machine payload into a transient compound — 
 and applied to the open release tab (C34-10); it never reaches a disk save. The satellite hatch's
 own release button rides that tile's machine id 0 with an empty payload `[V]`.
 
+The multiblock machine recipe readout rides `PacketMachine` on its libVulpes machine byte id
+`NET_RECIPE_READOUT` (`2`, S→C on `TileMultiblockMachine` subclasses; `TOGGLE` is `0` and
+`POWERERROR` is `1` in that same per-machine byte space, not the channel's discriminator). `writeDataToNetwork`
+writes one `ByteBufUtils` NBT compound (`buildRecipeReadoutTag()`) and `readDataFromNetwork` stores it
+under outer key `readout` in the machine packet's NBT; its inner keys are `active`, `itemInput`,
+`itemOutput` (each item compound written only while a non-empty stack exists), `fluidInputs`
+(`NBTTagList` of `FluidStack` compounds), `timeTicks`, `tankAmount`, `tankCapacity`
+(`TileMultiblockMachine.java:41,746-788,809-826`). Client `useNetworkData` for that machine id stores
+`readout` into the tile's transient `clientRecipeReadout` (never disk-persisted), and the base machine
+ids delegate to `TileMultiPowerConsumer`'s single-boolean payloads untouched
+(`TileMultiblockMachine.java:829-837`, `TileMultiPowerConsumer.java:344-363`) `[V]`.
+
 `PacketRegistry.registerAll` opens the channel with ONE ordered list (`PacketRegistry#declared`) during
 `Stellurgy#preInit`; the codec numbers the classes in list order — MECH-NW-01, INV-NW-01. The list
 carries three libVulpes packets (`PacketMachine`, `PacketEntity`, `PacketChangeKeyState`) at its head and

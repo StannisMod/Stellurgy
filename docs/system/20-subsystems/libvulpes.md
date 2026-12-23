@@ -140,8 +140,8 @@ block carries no tile** (a visible component), `invalidate()`d — a hatch or a 
 holds the items, fluid and energy put into it, so it stays the one the next lookup finds (the microwave receiver keeps no snapshot/restore of its own around
 teardown and formation: restoring a snapshot by merge would double a hatch's stacks) [V][T] `TileMultiBlock.java:178-269`, `MachineLibraryGroupTest` (a teardown leaves the
 hatches holding what they held). `TileMultiPowerConsumer` additionally zeroes progress, disables the machine and resets the speed
-multiplier; `TileMultiblockMachine` first nulls its pending outputs [V] `tile/multiblock/TileMultiPowerConsumer.java:256-265`,
-`tile/multiblock/TileMultiblockMachine.java:170-175`. Triggers: breaking the controller (`BlockMultiblockMachine.breakBlock`, only if
+multiplier; `TileMultiblockMachine` first nulls all four of its pending item/fluid input and output lists [V] `tile/multiblock/TileMultiPowerConsumer.java:271-279`,
+`tile/multiblock/TileMultiblockMachine.java:183-189`. Triggers: breaking the controller (`BlockMultiblockMachine.breakBlock`, only if
 complete), breaking any structure block or hatch (`BlockMultiblockStructure.breakBlock`), breaking a placeholder
 [V] `block/multiblock/BlockMultiblockMachine.java:37-48`, `block/multiblock/BlockMultiblockStructure.java:83-96`,
 `block/multiblock/BlockMultiblockPlaceHolder.java:121-130`. A chunk unload of a hatch **un-completes its master without
@@ -154,40 +154,44 @@ border is false exactly when the hatch's chunk has gone, so the master was never
 ### MECH-LVP-06 — the machine tick and the power gate
 
 Both consumer bases run one deferred re-validation on the first server tick **only if the tile loaded as complete**
-[V] `TileMultiPowerConsumer.java:141-157`, `TileMultiblockMachine.java:105-123`. A machine `isRunning` when `completionTime > 0` and
-the structure is complete [V] `TileMultiPowerConsumer.java:291-293`. Both bases **retry a structure that is not complete on their
+[V] `TileMultiPowerConsumer.java:141-157`, `TileMultiblockMachine.java:119-133`. A machine `isRunning` when `completionTime > 0` and
+the structure is complete [V] `TileMultiPowerConsumer.java:293-295`. Both bases **retry a structure that is not complete on their
 own**, every `FORMATION_RETRY_PERIOD_TICKS` (1000) of world time, through the one `retryFormationIfDue` — `TileMultiblockMachine.update`
 (which does not call `super`) and `TileAstrobodyDataProcessor` call it too, so a recipe machine whose part's chunk unloaded and came
 back, and a valid structure that never formed, forms again without a click (maintainer ruling 2026-10-07: a
-never-formed valid structure included) [V][T] `TileMultiPowerConsumer.java:159,186-201`, `TileMultiblockMachine.java:128`,
+never-formed valid structure included) [V][T] `TileMultiPowerConsumer.java:161,186-203`, `TileMultiblockMachine.java:135`,
 `MachineLibraryGroupTest` (a recipe machine whose part came back forms again on its own). Both gate the tick on
-`requiredPowerPerTick()` (`powerPerTick × PowerMultiplier`, floor 1) [V] `TileMultiPowerConsumer.java:162,206-207`,
-`TileMultiblockMachine.java:135`, and the shared `onRunningPoweredTick` **spends `usedPowerPerTick()`, which is that same figure**,
+`requiredPowerPerTick()` (`powerPerTick × PowerMultiplier`, floor 1) [V] `TileMultiPowerConsumer.java:164,208-210`,
+`TileMultiblockMachine.java:142`, and the shared `onRunningPoweredTick` **spends `usedPowerPerTick()`, which is that same figure**,
 advances `currentTime` on both sides, and calls `processComplete` at `currentTime == completionTime`
-[V] `TileMultiPowerConsumer.java:213-232`. `TileMultiblockMachine` keeps a 1000-tick `onInventoryUpdated` poke for a jammed machine. Power state is synced by `hadPowerLastTick`: the server flips it and sends a `POWERERROR`
+[V] `TileMultiPowerConsumer.java:215-235`. `TileMultiblockMachine` keeps a 1000-tick `onInventoryUpdated` poke for a jammed machine
+(`TileMultiblockMachine.java:138-139`). Power state is synced by `hadPowerLastTick`: the server flips it and sends a `POWERERROR`
 `PacketMachine` to everything within 256 blocks; the client keeps ticking progress only while the last-known flag is true
-[V] `TileMultiPowerConsumer.java:165-188`, `TileMultiblockMachine.java:129-150`.
+[V] `TileMultiPowerConsumer.java:164-186`, `TileMultiblockMachine.java:141-161`.
 
 ### MECH-LVP-07 — the recipe cycle
 
 `TileMultiblockMachine.onInventoryUpdated` is the single trigger (hatch change, toggle, formation, the jam poke). If nothing is
 pending it picks the **first recipe in the tile class's list that `canProcessRecipe`** (list order is priority), **consumes the
 ingredients immediately**, fixes `powerPerTick` and `completionTime` (time = recipe time × structure multiplier, min 1), stores the
-recipe's outputs, and turns the controller block's `STATE` on; otherwise it turns `STATE` off
-[V] `TileMultiblockMachine.java:548-590`. At `processComplete` the stored outputs are written to the output hatches (item
-slots from the **end** of each hatch, merging equal stacks) and the fluid outputs `fillInternal`ed into the out-ports, then
-`onInventoryUpdated` runs again [V] `:182-224`. `canProcessRecipe` re-entrancy is blocked by a flag. Item ingredients are matched to
+recipe's item and fluid outputs, captures the batch readout lists (`inputFluidStacks` as a copy of the recipe's fluid ingredients
+and `inputItemStacks` from its declared item ingredients), and turns the controller block's `STATE` on; otherwise it turns `STATE` off
+[V] `TileMultiblockMachine.java:582-617`. At `processComplete` the stored outputs are written to the output hatches (item
+slots from the end of each hatch under `smartInventoryUpgrade` else from slot 0 up, merging equal stacks) and the fluid outputs
+`fillInternal`ed into the out-ports, all four batch lists are nulled, and `onInventoryUpdated` runs again
+[V] `TileMultiblockMachine.java:191-234`. `canProcessRecipe` re-entrancy is blocked by a flag. Item ingredients are matched to
 input slots by ONE claim (`claimIngredientSlots` / `claimFrom`): each ingredient takes a slot holding a matching stack of at least the
 needed count **minus what earlier ingredients already claimed from it** (ore-dict wildcard damage allowed), backtracking when a first
 fit would starve a later ingredient; the start check and `consumeItems` use the same claims, so one stack is never promised to two
-ingredients and starting consumes exactly the claimed slots [V][T] `:280-360,398`, `MachineLibraryGroupTest` (an
-ingredient listed twice needs and takes two). Fluids are summed across all `L` hatches by a simulated drain; at the start each fluid
-ingredient is drained as what is STILL OWED of it, hatch after hatch, never in full from every hatch [V][T] `:366-380`,
+ingredients and starting consumes exactly the claimed slots [V][T] `TileMultiblockMachine.java:291-344,361-364,379-389`, `MachineLibraryGroupTest` (an
+ingredient listed twice needs and takes two). Fluids are summed across all `L` hatches by a simulated drain
+(`TileMultiblockMachine.java:520-530`); at the start each fluid ingredient is drained as what is STILL OWED of it, hatch after hatch,
+never in full from every hatch [V][T] `TileMultiblockMachine.java:392-414`,
 `MachineLibraryGroupTest` (a recipe draws its fluid once across two hatches). Starting is `consumeItems` = `takeClaimedItems` +
 `drainFluidIngredients`, both protected; a machine keeps an ingredient (a tool) by answering `consumesIngredient` false — the
 precision laser etcher keeps its lens that way, and the chemical reactor's sealing recipe takes exactly the claimed slots
  [V][T] `MachineLibraryGroupTest#theEtcherTakesWhatItsCheckClaimedAndKeepsItsLens`. Chance recipes (`maxoutputsize`) draw their outputs with a `System.currentTimeMillis`-seeded `Random` and need that
-many *empty* output slots [V] `recipe/RecipesMachine.java:144-195`, `TileMultiblockMachine.java:307-310,419-430`.
+many *empty* output slots [V] `recipe/RecipesMachine.java:144-195`, `TileMultiblockMachine.java:423-425,508-518`.
 
 ### MECH-LVP-08 — speed multipliers from the structure
 
@@ -196,7 +200,7 @@ placeholder**: a block implementing `ITimeModifier` (the four motors: ×1, ×1/1
 0.9, aluminium/high-voltage 0.8, titanium 0.75, iridium 0.5), else 1 [V] `TileMultiPowerConsumer.java:109-138`,
 `LibVulpes.java:152-155`. Several modifiers multiply. It is persisted as `timeMult` only when ≠ 1 and read back only when present
 [V] `TileMultiPowerConsumer.java:309-322`; it resets on deconstruction (`:256-265`). The recipe applies it as
-`recipe.time × getTimeMultiplierForRecipe` (`TileMultiblockMachine.java:503`).
+`recipe.time × getTimeMultiplierForRecipe` (`TileMultiblockMachine.java:591`, `getTimeMultiplierForRecipe` `:619-621`).
 
 ### MECH-LVP-09 — energy: batteries, aggregation, adapters
 
@@ -324,10 +328,16 @@ as a **window property** (`sendInitialChanges` when a listener attaches, `isUpda
 back to `onChangeRecieved(local, value)` of the owning module [V] `inventory/ContainerModular.java:57-102`, `inventory/modules/ModuleBase.java:128-143,193-212`.
 A window property is a **16-bit value on the wire** (`writeShort`), so a module that carries a wider number must split it — `ModulePower`
 does (low/high halves); `ModuleProgress` and `ModuleSync` send an `int` unsplit [V] `SPacketWindowProperty.java:52`,
-`inventory/modules/ModulePower.java:66-118`, `inventory/modules/ModuleProgress.java:88-95`, `inventory/modules/ModuleSync.java:35`. The
+`inventory/modules/ModulePower.java:41-93`, `inventory/modules/ModuleProgress.java:88-95`, `inventory/modules/ModuleSync.java:35`. The
 change detector advances a variable's baseline only on a call in a **later tick**, so a changed value is sent on at least two
-consecutive ticks [V] `ModuleBase.java:128-143`. A button press reaches the tile through its `IToggleButton`/`IButtonInventory`
-callback on the client, then by an explicit `PacketMachine` to the server (`TileMultiPowerConsumer.java:383-389`). A slot's
+consecutive ticks [V] `ModuleBase.java:128-143`. `ModuleLiquidIndicator` overrides `isUpdateRequired` to query `needsUpdate` directly
+(no later-tick gate) and carries 3 lanes — low half of mB amount, high half of mB amount, registry fluid id — applied to its receiver
+tank as one target state on every received lane (INV-LVP-40) [V] `inventory/modules/ModuleLiquidIndicator.java:80-119,121-158,179-191`.
+`ModuleRecipeStatus` (used by cutting and rolling, [inventory-containers](./inventory-containers.md)) likewise overrides
+`isUpdateRequired` (`!tile.recipeReadoutTag().equals(sent)`) and sends its NBT readout via `PacketMachine` machine id
+`NET_RECIPE_READOUT` in `sendChanges` while its two display slots ride vanilla slot sync [V] `inventory/modules/ModuleRecipeStatus.java:90-108`.
+A button press reaches the tile through its `IToggleButton`/`IButtonInventory`
+callback on the client, then by an explicit `PacketMachine` to the server (`TileMultiPowerConsumer.java:398-403`). A slot's
 acceptance rule belongs to its `Slot` subclass: `ModuleSlotArray` builds plain `Slot`s, which never ask the inventory's
 `isItemValidForSlot` [V] `inventory/modules/ModuleSlotArray.java:61`.
 
@@ -384,7 +394,7 @@ applies (no migration); cross-reference [C1](../30-contracts/C1-nbt-persistence.
 |-------|------|------|
 | `TileMultiBlock` | `completeStructure`, `canRender` | `TileMultiBlock.java:546-560` |
 | `TileMultiPowerConsumer` | `completionTime`, `currentTime`, `powerPerTick`, `enabled`, `timeMult` (only if ≠ 1) | `TileMultiPowerConsumer.java:301-327`; also the network-data path |
-| `TileMultiblockMachine` | `outputItems`, `inputItems`, `outputFluids` (pending recipe); update packet adds `built`, `hadPowerLastTick` | `TileMultiblockMachine.java:538-620,66-98` |
+| `TileMultiblockMachine` | `outputItems`, `inputItems`, `outputFluids`, `inputFluids` (pending batch lists, each written only when non-null; `readFromNBT` nulls all four first and loads keys present, so an absent key means no held list); update packet/tag adds `built`, `hadPowerLastTick` and applies via `readFromNBT` | `TileMultiblockMachine.java:76-108,628-737` |
 | `TileMultiPowerProducer` | `enabled` | `TileMultiPowerProducer.java:129-139` |
 | `TilePointer` (every hatch/plug/placeholder) | `masterOffset` (packed BlockPos relative to this part; absent = none) | `TilePointer.java:138-169` |
 | `TilePlaceholder` | `ID` (**numeric** block id), `damage`, `tile` (replaced tile compound) | `TilePlaceholder.java:68-96` |
@@ -436,7 +446,7 @@ and vanilla `TileEntity.java:36-39` read; the resulting key was not printed in a
 - **INV-LVP-09 [V][SYS]** A placeholder and a ghost block persist the replaced block by its **numeric registry id**, so those saves are tied
   to the id table of that session's mod set. `tile/multiblock/TilePlaceholder.java:72,88`, `tile/TileSchematic.java:74`. FOR: INV-LVP-08.
 - **INV-LVP-10 [T][BEH]** A recipe's inputs leave the hatches when the recipe **starts**; its outputs reach the hatches when it **completes**;
-  deconstruction in between discards the pending outputs. `TileMultiblockMachine.java:174-189,574-584`.
+  deconstruction in between discards the pending outputs. `TileMultiblockMachine.java:183-206,582-617`.
   Pinned for items by `MachineItemRecipeLifetimeTest#itemInputsLeaveAtStartAndItemOutputsArriveOnlyAtCompletion`
   and `MachineItemRecipeLifetimeTest#breakingAPowerPortMidRecipeDiscardsItemOutputsAndAllowsANewBatch`;
   for fluids by `MachineLibraryGroupTest#aRecipeTakesItsInputsAtTheStartAndDeliversToTheOutputHatchesAtTheEnd`
@@ -456,7 +466,7 @@ and vanilla `TileEntity.java:36-39` read; the resulting key was not printed in a
   `RollingMachineRecipeEndToEndTest#rollingMachineRunsFirstRegisteredRecipe`,
   `MachineGuiClientGroupTest#cargoTransitsBetweenLinkedRailgunsClientSide`.
 - **INV-LVP-12 [T][BEH]** Machine speed is the product of the multipliers of the cells replaced at formation, reset to 1 on deconstruction;
-  recipe time never drops below one tick. `TileMultiPowerConsumer.java:109-138,274`, `TileMultiblockMachine.java:580`.
+  recipe time never drops below one tick. `TileMultiPowerConsumer.java:109-140,271-277`, `TileMultiblockMachine.java:591`.
   Pinned by `MachineLibraryGroupTest#aMachineRunsAtTheSpeedOfTheMotorItWasLastFormedWith`
   (different motors across formations of one controller) and
   `MachineRecipeSpeedFloorTest#acceleratingCellsMultiplyOncePerFormationAndRecipeTimeHasAOneTickFloor`:
@@ -468,8 +478,8 @@ and vanilla `TileEntity.java:36-39` read; the resulting key was not printed in a
   for what is still owed. `util/MultiBattery.java:26-37,68-80`; `MachineEnergyBoundaryTest`. Pinned by
   `MachineEnergyBoundaryTest#aMachineWithTwoPowerPlugsPaysItsRequestOnceInTotal`.
 - **INV-LVP-14 [T][BEH]** A `PowerMultiplier` ≠ 1 scales what a multiblock consumer — recipe machines included — must hold to run AND what it
-  spends, by the one figure `requiredPowerPerTick` / `usedPowerPerTick`. `TileMultiPowerConsumer.java:162,206-220`,
-  `TileMultiblockMachine.java:135`, `tile/TileEntityRFConsumer.java:119-124`.
+  spends, by the one figure `requiredPowerPerTick` / `usedPowerPerTick`. `TileMultiPowerConsumer.java:164,208-217`,
+  `TileMultiblockMachine.java:142`, `tile/TileEntityRFConsumer.java:119-124`.
   `GameDirSeed.libVulpesConfig` can now supply the actual integer `general/I:PowerMultiplier` in
   `config/libvulpes.cfg` before preInit. `MultiblockStartupPowerMultiplierTest#aStartupMultiplierControlsAdmissionAndSpendingForRecipesAndTerraforming`
   exercises a real boot at 3: a lathe, atmosphere terraformer and astrobody data processor must refuse
@@ -480,7 +490,7 @@ and vanilla `TileEntity.java:36-39` read; the resulting key was not printed in a
   debits the same figure), and the railgun's ordinary powered entry by
   `RailgunPoweredUpdateRegressionTest#aFundedOrdinaryUpdateMustDeliverCargoAndPayTheStartupScaledCost`.
 - **INV-LVP-15 [A]** Window-property values are 16 bits on the wire; a module sending more must split. `SPacketWindowProperty.java:52`,
-  `inventory/modules/ModulePower.java:66-104`. No test pins it: the client test that pinned the energy
+  `inventory/modules/ModulePower.java:41-93`. No test pins it: the client test that pinned the energy
   split across both word boundaries (`windowPropertiesReconstructEnergyAcrossBothWordBoundaries`) was
   lost in a branch merge; the generic 16-bit fold law survives under INV-RASM-14
   (`ShortWirePartsTest`), which does not drive `ModulePower`'s own encode/reconstruct pair.
@@ -546,11 +556,11 @@ and vanilla `TileEntity.java:36-39` read; the resulting key was not printed in a
 - **INV-LVP-31 [T][BEH]** One input stack is never promised to two ingredients: an ingredient is paid only from what
   earlier ingredients left of a slot, so a recipe listing an item twice needs two of it; and starting a recipe takes
   exactly the slots its check claimed, except an ingredient the machine keeps, which stays in its slot
-  (`tile/multiblock/TileMultiblockMachine.java:297-332,349-378`, host `TilePrecisionLaserEtcher.java:59-60`;
+  (`tile/multiblock/TileMultiblockMachine.java:308-344,361-389`, host `TilePrecisionLaserEtcher.java:59-60`;
   MECH-LVP-07). Pinned by `MachineLibraryGroupTest#anIngredientListedTwiceNeedsAndTakesTwoItems`,
   `…#theEtcherTakesWhatItsCheckClaimedAndKeepsItsLens`.
 - **INV-LVP-32 [T][BEH]** A recipe draws each fluid ingredient once in total, however many fluid input hatches could pay
-  it: each hatch is asked only for what is still owed (`tile/multiblock/TileMultiblockMachine.java:381-401`;
+  it: each hatch is asked only for what is still owed (`tile/multiblock/TileMultiblockMachine.java:392-414`;
   MECH-LVP-07). Pinned by `MachineLibraryGroupTest#aRecipeDrawsItsFluidOnceAcrossTwoFluidInputHatches`.
 - **INV-LVP-33 [T][BEH]** A controller whose part stands in a chunk that is not in memory refuses to form, and asking
   never loads that chunk (`tile/multiblock/TileMultiBlock.java:350`; MECH-LVP-03). Pinned by
@@ -561,7 +571,7 @@ and vanilla `TileEntity.java:36-39` read; the resulting key was not printed in a
   `MachineLibraryGroupTest#aPartUnloadingAcrossAChunkBorderUncompletesItsController`.
 - **INV-LVP-35 [T][BEH]** A recipe machine that is not complete tries to form again on its own every
   `FORMATION_RETRY_PERIOD_TICKS` of world time, so one whose part's chunk unloaded and came back forms again without a
-  click (`tile/multiblock/TileMultiblockMachine.java:127`, `tile/multiblock/TileMultiPowerConsumer.java:191-197`;
+  click (`tile/multiblock/TileMultiblockMachine.java:135`, `tile/multiblock/TileMultiPowerConsumer.java:194-199`;
   MECH-LVP-06). Pinned by `MachineLibraryGroupTest#aRecipeMachineWhosePartCameBackFormsAgainOnItsOwn`.
 - **INV-LVP-38 [T][SYS]** A SIMULATED extraction from an output plug changes nothing: it answers what a
   real one would take and leaves the stored energy where it was (`TilePlugBase#extractEnergy` passes
@@ -599,6 +609,9 @@ Assumptions: one of 24 (`[A]` on the tile-id domain above) — within the 10 % b
   bills such a machine for its refusals too. `tile/TileEntityRFConsumer.java:119-124`; the service
   station is the zero-declarer (0 without an assembler). Pinned by
   `RepairWelderTest#everyRefusalOfTheServiceStationIsItsOwnAnswerAndCostsNothing`.
+- **INV-LVP-40 [T][SYS]** The tank indicator module transports tank level and fluid identity over three 16-bit window-property lanes — lane 0 low 16 bits of mB amount, lane 1 high 16 bits of mB amount, lane 2 registry fluid id (`-1` when the tank has no fluid) — and each lane's dirty check is independent: `needsUpdate(localId)` compares that lane's current half or fluid id against its own previous baseline, `isUpdateRequired(localId)` returns `needsUpdate(localId)` without waiting for a later tick, and `sendChanges` updates that lane's own baseline on send (`inventory/modules/ModuleLiquidIndicator.java:80-101,178-191`). On the receiving side every `onChangeRecieved` stores that lane's word and reconciles all three received lanes together (`onChangeRecieved` `:108-119`, `reconcileTank` `:121-158`): target fluid is the registry fluid for the received id (or none for `-1`), target mB is 0 when target fluid is none or requested mB is `<= 0` and otherwise `min(requested, capacity)` — never a 1 mB floor over an empty request; target mB 0 drains any held mirror fluid to 0 mB; a differing fluid is fully drained before the new fluid is filled (no previous fluid refilled during or after the lane delivery that carries the new fluid id, and exact convergence to the declared fluid and mB once all three lanes have arrived in any order); and when target state already matches the mirror, no drain and no fill calls are made. An unregistered non-`-1` fluid id never substitutes another fluid and never leaves one standing from a fallback fill: the mirror is drained empty, and the module logs a WARN naming the unknown fluid id to logger `ModuleLiquidIndicator` at most once per module instance (`:57-65,130-137`), staying empty on subsequent lanes and further unknown ids. Pinned by `ModuleLiquidIndicatorTest#laneWordsReportEachHalfIndependentlyWithoutTickWait`, `ModuleLiquidIndicatorTest#mirrorConvergesToExactStateAcrossLaneOrdersAndDrainsToZero` and `ModuleLiquidIndicatorTest#switchingFluidAndUnknownIdsNeverLeaveOrInventWrongFluid`. REGIONS: `empty-initial-sync`, `high-word`, `lane-permutation`, `drain-to-zero`, `fluid-switch`, `unknown-fluid-id`, `repeat-application`. FOR: maintainer ruling 2026-12-23, *"ну так пофикси"* (gloss: ordered fix of the tank module and machine readout bugs).
+- **INV-LVP-41 [T][SYS]** `TileMultiblockMachine` batch-list NBT and readout wire codecs round-trip and clear symmetrically, without touching base machine codecs. `writeToNBT` writes `outputItems`, `inputItems`, `outputFluids` and `inputFluids` as `NBTTagList` compounds only when the corresponding list field is non-null, and `readFromNBT` first sets all four list fields to null and then loads only keys present via `hasKey` (`TileMultiblockMachine.java:628-737`). Consequently a live batch on a rolling machine with water serializes its list keys, its item input and output stacks, its `fluidInputs` list, `active` flag and `timeTicks` (`recipeReadoutTag`/`buildRecipeReadoutTag` `:740-788`) identically after `readFromNBT` into a fresh detached peer and `writeToNBT` again (with `inputFluids` key present on that live batch and `fluidInputs` count equal to the recipe's fluid ingredient count); and loading a batchless tag (from a fresh instance holding none of the four keys) into a peer that held a batch nulls all four list fields — `getInputs()` and `getOutputs()` null, neither `inputFluids` nor `outputFluids` re-serialized, readout `fluidInputs` count 0 and neither item compound holding a non-empty stack (`:690-691,694-736,750-773,790-798`). On `PacketMachine`, machine byte id `NET_RECIPE_READOUT` (`2`, `TileMultiblockMachine.java:41`) writes `buildRecipeReadoutTag()` as one `ByteBufUtils` NBT and decodes it into outer `readout` compound equal to the live server `recipeReadoutTag()` (`:809-826`), while base machine id `POWERERROR` (`1`) still writes and reads its single boolean (`hadPowerLastTick`) on a detached peer — byte count read `1`, flag preserved, no `readout` key (`TileMultiPowerConsumer.java:344-363`). The test observation verb runs `readFromNBT`/`useNetworkData` on detached peers so the world's live batch is never consumed by a read (`INV-LVP-41` codec checks are peer-local). Pinned by `MachineLibraryGroupTest#aBatchlessLoadClearsHeldListsAndBatchNbtRoundTrips` and `MachineLibraryGroupTest#recipeReadoutWireCodecCarriesSnapshotAndBaseIdsSurvive` (server). FOR: maintainer ruling 2026-12-23, *"ну так пофикси"* (ordered repair of the machine readout and NBT persistence bugs).
+- **INV-LVP-42 [T][BEH]** A formed, powered, enabled recipe machine's `recipeReadoutTag()` on the server describes the batch actually executing, and returns to idle after that single batch finishes. While running (`isRunning()` and `outputItemStacks != null`), `active` is true (`TileMultiblockMachine.java:748`), `itemInput` and `itemOutput` name the first non-empty stack of `inputItemStacks` and `outputItemStacks` (matching the executing recipe's declared item input and output ids, metadata and counts for item input and count for item output), `timeTicks` equals `completionTime` — the batch cycle length in ticks, equal to the recipe's declared time at unit time multiplier and equal to the machine's `totalProgress` (`TileMultiblockMachine.java:591`, `TileMultiPowerConsumer.java:72-79`); `fluidInputs` lists `inputFluidStacks` (`:594,763-773`) — empty (`count` 0) for a fluidless sawmill recipe (`LOG` meta 0 to 6 `PLANKS`) and holding water `100` mB (`fluid` water, `amount` 100, list length 1) for a rolling recipe taking one item input and `100` mB water — and `tankAmount` equals the mB actually remaining in the input fluid hatches after the once-per-batch start drain (`:392-414,778-786`), i.e. injected water minus recipe water (`900` from `1000` mB), cross-checked against `fluid stored` on the liquid hatch. After exactly one batch (exact declared item count placed into slot 0 of the input hatch, so none remains to re-trigger) completes (`completionTime` ticks plus slack), `processComplete` dumps the output count to the output hatch, nulls all four batch lists and `onInventoryUpdated` finds nothing further to run (`:191-206,582-617`), so readout `active` is false, `fluidInputCount` is 0, sawmill `itemInput` is empty and `machine info` `isRunning` is false, with the output hatch holding `outCount` of the recipe's output item. Pinned by `MachineLibraryGroupTest#serverRecipeReadoutTracksRunningBatchAndReturnsToIdle` (server, real `cutting` and `rolling-machine-passive` fixtures, ordinary `energy inject`, `fluid inject` and hatch item fill; multi-recipe chaining, `PowerMultiplier` other than 1 and mid-batch reload are not walked by that method). FOR: maintainer ruling 2026-12-23, *"ну так пофикси"* and the item-3 requirement to see recipes executing on the machines.
 
 ## Failure modes & edge cases
 
@@ -663,6 +676,9 @@ The file is libVulpes' own (`<REGISTRY_DOMAIN>.cfg`, not the host's) and is read
 | INV-LVP-27, MECH-LVP-16 (linker reset) | `LinkerBindingTest` (unit) |
 | INV-LVP-36 (reach aboard a moving ship) | `VSGroundFlightGroupTest#aSeatedPilotIsHeardAtAnySpeedOfHisShip` (client) |
 | INV-LVP-37 (screen identity and reach) | `MachineContainerAccessTest` (server); `MachineGuiClientGroupTest#aMachineScreenClosesWhenItsPlayerLeavesReach` (client) |
+| INV-LVP-40 | `ModuleLiquidIndicatorTest` (unit) |
+| INV-LVP-41 | `MachineLibraryGroupTest#aBatchlessLoadClearsHeldListsAndBatchNbtRoundTrips`, `MachineLibraryGroupTest#recipeReadoutWireCodecCarriesSnapshotAndBaseIdsSurvive` (server) |
+| INV-LVP-42 | `MachineLibraryGroupTest#serverRecipeReadoutTracksRunningBatchAndReturnsToIdle` (server) |
 
 No test located for: the restoration of a replaced block's tile, `ModuleBase` sync cadence, the material registry, the linker's unbound/other-dimension
 replies, a `PowerMultiplier` ≠ 1 (INV-LVP-14). (Searched `src/test/**` for

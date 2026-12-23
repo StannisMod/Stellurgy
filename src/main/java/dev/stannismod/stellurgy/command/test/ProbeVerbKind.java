@@ -315,6 +315,8 @@ enum ProbeVerbKind {
             case "machine first-ore-block":
             case "machine info":
             case "machine recipe-info":
+            case "machine recipe-readout":
+            case "machine batch-nbt-codec":
             case "machine chemical-recipe-state":
             case "machine drill-info":
             case "machine plug-info":

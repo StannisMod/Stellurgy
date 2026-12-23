@@ -11,6 +11,7 @@ import dev.stannismod.stellurgy.test.MachineInfo;
 import dev.stannismod.stellurgy.test.Reply;
 import dev.stannismod.stellurgy.test.contract.Pins;
 import dev.stannismod.stellurgy.test.contract.RedWitness;
+import dev.stannismod.stellurgy.test.contract.Wait;
 
 import static dev.stannismod.stellurgy.test.ArrangementFailure.arrangementFailed;
 import static dev.stannismod.stellurgy.test.ArrangementFailure.requireArranged;
@@ -28,11 +29,12 @@ import static org.junit.Assert.assertTrue;
  * (its recipe end to end, its structure validating); none of them holds the rules all of them share
  * and none of them owns.</p>
  *
- * <p>Every scenario but one stands a chemical reactor: it is the one shipped recipe machine with two
- * fluid input hatches, and it has the item hatches the other scenarios need. Its structure is two rows
- * deep — controller and power plugs in front, the hatches behind — which is what lets a chunk border
- * run between the controller and its item hatch. The one exception stands a precision laser etcher,
- * the machine whose recipes keep one of their ingredients.</p>
+ * <p>The formation, teardown, chunk-border and ingredient-claim scenarios stand a chemical reactor
+ * (with two scenarios standing other machines as their subject needs): it is a shipped recipe machine
+ * with two fluid input hatches and item hatches, and its structure is two rows deep — controller and
+ * power plugs in front, the hatches behind — which is what lets a chunk border run between the
+ * controller and its item hatch. The batch-list NBT/codec and live recipe-readout scenarios stand
+ * rolling and cutting mills, the two water-fed and fluidless recipes whose readout tags they pin.</p>
  *
  * <p>What this does not see: a player. Formation is asked through the probe's call of the
  * controller's own {@code attemptCompleteStructure}, a teardown is the controller block being
@@ -975,5 +977,315 @@ public class MachineLibraryGroupTest extends AbstractSharedServerTest {
         assertEquals("re-formed with a quarter-time motor, the recipe must take a quarter of its time ("
                         + recipeTime + " ticks) — the first motor's multiplier must not still be applied",
                 quarterTime, machine(reactor).reply().integer("totalProgress"));
+    }
+
+    // ---- batch NBT / wire codec and live recipe readout -----------------------------------------
+
+    /** Positions, declared recipe values and hatch coordinates of one formed mill. */
+    private static final class MillStation {
+        int dim, cx, cy, cz;
+        int[] inputPos, outputPos, powerPos, liquidPos;
+        Reply recipe;
+        String inItem, outItem;
+        int inMeta, inCount, outCount, waterMb, waterFilled, cycle;
+    }
+
+    private static String coordsOf(int[] pos) {
+        return pos[0] + " " + pos[1] + " " + pos[2];
+    }
+
+    private Reply sawmillLogRecipe() throws Exception {
+        Reply first = read("stellurgytest machine recipe-info TileCuttingMachine 0");
+        requireArranged("sawmill recipe list readable without error: " + first, !first.has("error"));
+        int total = first.integer("totalRecipes");
+        Reply chosen = null;
+        for (int i = 0; i < total; i++) {
+            Reply cand = read("stellurgytest machine recipe-info TileCuttingMachine " + i);
+            requireArranged("sawmill recipe index " + i + " read without error", !cand.has("error"));
+            String[] ings = cand.objectArray("ingredients");
+            String[] fluids = cand.objectArray("fluidIngredients");
+            String[] outs = cand.objectArray("outputs");
+            if (chosen == null && ings.length == 1 && fluids.length == 0 && outs.length == 1) {
+                Reply in0 = Reply.of(ings[0]);
+                Reply out0 = Reply.of(outs[0]);
+                if ("minecraft:log".equals(in0.text("item")) && in0.integer("meta") == 0
+                        && "minecraft:planks".equals(out0.text("item"))) {
+                    chosen = cand;
+                }
+            }
+        }
+        requireArranged("sawmill LOG meta 0 -> PLANKS fluidless recipe must be registered", chosen != null);
+        return chosen;
+    }
+
+    private Reply rollingWaterRecipe() throws Exception {
+        Reply first = read("stellurgytest machine recipe-info TileRollingMachine 0");
+        requireArranged("rolling recipe list readable without error: " + first, !first.has("error"));
+        int total = first.integer("totalRecipes");
+        Reply chosen = null;
+        for (int i = 0; i < total; i++) {
+            Reply cand = read("stellurgytest machine recipe-info TileRollingMachine " + i);
+            requireArranged("rolling recipe index " + i + " read without error", !cand.has("error"));
+            String[] fluids = cand.objectArray("fluidIngredients");
+            String[] ings = cand.objectArray("ingredients");
+            String[] outs = cand.objectArray("outputs");
+            if (chosen == null && fluids.length == 1 && ings.length == 1 && outs.length == 1) {
+                Reply f0 = Reply.of(fluids[0]);
+                Reply in0 = Reply.of(ings[0]);
+                Reply out0 = Reply.of(outs[0]);
+                int meta = in0.integer("meta");
+                if ("water".equals(f0.text("fluid")) && f0.integer("amount") == 100
+                        && cand.integer("power") == 20 && cand.integer("time") == 300
+                        && meta >= 0 && meta < 32767
+                        && in0.integer("count") >= 1 && out0.integer("count") >= 1
+                        && !in0.text("item").isEmpty() && !in0.text("item").equals(out0.text("item"))) {
+                    chosen = cand;
+                }
+            }
+        }
+        requireArranged("rolling 20FE/t 300t water-100 single-in/out recipe must be registered",
+                chosen != null);
+        return chosen;
+    }
+
+    /** Builds, forms, fills one batch into, powers and switches on one mill through probe verbs. */
+    private MillStation arrangeRunningMill(FixtureSite site, boolean rolling, String label) throws Exception {
+        site.requireClear(c -> arrange(c).raw(), 8, 12, label + " working volume");
+        int dim = site.dim, x = site.x, y = site.y + 4, z = site.z;
+        Reply fixture = arrange("stellurgytest fixture machine "
+                + (rolling ? "rolling-machine-passive" : "cutting") + " " + dim + " " + x + " " + y + " " + z)
+                .requireOk(label + " fixture placement");
+        if (rolling) {
+            requireArranged(label + " rolling fixture must resolve every cell: " + fixture,
+                    fixture.integer("unresolved") == 0);
+        }
+        int[] cpos = fixture.requireBlockPos("controllerPos");
+        MillStation mill = new MillStation();
+        mill.dim = dim;
+        mill.cx = cpos[0];
+        mill.cy = cpos[1];
+        mill.cz = cpos[2];
+        mill.inputPos = fixture.requireBlockPos("inputPos");
+        mill.outputPos = fixture.requireBlockPos("outputPos");
+        mill.powerPos = fixture.requireBlockPos("powerPos");
+        if (rolling) {
+            requireArranged(label + " rolling fixture reports a liquid input hatch", fixture.has("liquidInputPos"));
+            mill.liquidPos = fixture.requireBlockPos("liquidInputPos");
+        }
+
+        Reply formed = act("stellurgytest machine try-complete " + dim + " " + coordsOf(cpos))
+                .requireOk(label + " formation");
+        requireArranged(label + " structure must be complete after try-complete: " + formed, formed.bool("isComplete"));
+
+        mill.recipe = rolling ? rollingWaterRecipe() : sawmillLogRecipe();
+        String[] ings = mill.recipe.objectArray("ingredients");
+        String[] outs = mill.recipe.objectArray("outputs");
+        Reply in0 = Reply.of(ings[0]);
+        Reply out0 = Reply.of(outs[0]);
+        mill.inItem = in0.text("item");
+        mill.inMeta = in0.integer("meta");
+        mill.inCount = in0.integer("count");
+        mill.outItem = out0.text("item");
+        mill.outCount = out0.integer("count");
+        mill.cycle = mill.recipe.integer("time");
+        if (rolling) {
+            mill.waterMb = Reply.of(mill.recipe.objectArray("fluidIngredients")[0]).integer("amount");
+        }
+
+        int neededFe = Math.max(1, mill.recipe.integer("power")) * Math.max(1, mill.cycle);
+        int perPort = Math.max(100000, neededFe * 4);
+        int totalStored = 0;
+        if (rolling && fixture.has("powerPositions")) {
+            int[][] ports = fixture.blockPosArray("powerPositions");
+            for (int p = 0; p < ports.length; p++) {
+                Reply inj = arrange("stellurgytest energy inject " + dim + " " + coordsOf(ports[p]) + " " + perPort)
+                        .requireOk(label + " power inject");
+                totalStored += inj.integer("stored");
+            }
+        } else {
+            Reply inj = arrange("stellurgytest energy inject " + dim + " " + coordsOf(mill.powerPos) + " " + perPort)
+                    .requireOk(label + " power inject");
+            totalStored = inj.integer("stored");
+        }
+        requireArranged(label + " injected energy must cover one batch (" + totalStored + " of " + neededFe + ")",
+                totalStored >= neededFe);
+
+        if (rolling) {
+            int injectedWater = 1000;
+            Reply fillFluid = arrange("stellurgytest fluid inject " + dim + " " + coordsOf(mill.liquidPos)
+                    + " water " + injectedWater).requireOk(label + " water inject");
+            requireArranged(label + " fluid hatch must accept 1000 mB water: " + fillFluid,
+                    fillFluid.integer("filled") == injectedWater);
+            FluidStored hatchWater = FluidStored.of(read("stellurgytest fluid stored " + dim + " "
+                    + coordsOf(mill.liquidPos)).raw());
+            requireArranged(label + " hatch must hold the 1000 mB water before start",
+                    hatchWater.amountOf("water") == injectedWater);
+            mill.waterFilled = injectedWater;
+        }
+
+        arrange("stellurgytest hatch fill " + dim + " " + coordsOf(mill.inputPos) + " 0 "
+                + mill.inItem + " " + mill.inCount + " " + mill.inMeta).requireOk(label + " item fill");
+        Reply enabled = arrange("stellurgytest machine set-enabled " + dim + " " + mill.cx + " " + mill.cy + " "
+                + mill.cz + " true").requireOk(label + " switch on");
+        requireArranged(label + " machine enabled flag must be true after set-enabled: " + enabled,
+                enabled.bool("enabled"));
+        return mill;
+    }
+
+    private Reply recipeReadout(int dim, int x, int y, int z) throws Exception {
+        return read("stellurgytest machine recipe-readout " + dim + " " + x + " " + y + " " + z)
+                .requireOk("machine recipe-readout");
+    }
+
+    private int hatchItemCount(int dim, int[] pos, String itemId) throws Exception {
+        Reply hatch = read("stellurgytest hatch read " + dim + " " + coordsOf(pos));
+        requireArranged("hatch read returned slots without error: " + hatch, !hatch.has("error"));
+        int total = 0;
+        for (String slotJson : hatch.objectArray("slots")) {
+            Reply slot = Reply.of(slotJson);
+            if (itemId.equals(slot.text("item"))) {
+                total += slot.integer("count");
+            }
+        }
+        return total;
+    }
+
+    @Pins("INV-LVP-41")
+    @RedWitness(verdict = "readFromNBT clears held output list", member = "TileMultiblockMachine#readFromNBT",
+            at = "outputItemStacks = null;", replacedBy = "",
+            fails = "NBT-CLEAR output list null after batchless read", on = "2026-12-23")
+    @RedWitness(verdict = "writeToNBT writes inputFluids", member = "TileMultiblockMachine#writeToNBT",
+            at = "nbt.setTag(\"inputFluids\", list);", replacedBy = "",
+            fails = "NBT-ROUNDTRIP inputFluids key written on live batch", on = "2026-12-23")
+    @Test
+    public void aBatchlessLoadClearsHeldListsAndBatchNbtRoundTrips() throws Exception {
+        MillStation mill = arrangeRunningMill(site(), true, "batch NBT round-trip rolling");
+        Reply codec = read("stellurgytest machine batch-nbt-codec " + mill.dim + " " + mill.cx + " " + mill.cy
+                + " " + mill.cz).requireOk("batch-nbt-codec reply");
+
+        assertTrue("NBT-ROUNDTRIP running batch writes inputItems", codec.bool("roundtripInputItemsKeyBefore"));
+        assertTrue("NBT-ROUNDTRIP inputFluids key written on live batch", codec.bool("roundtripInputFluidsKeyBefore"));
+        int keysBefore = (codec.bool("roundtripInputItemsKeyBefore") ? 1 : 0)
+                | (codec.bool("roundtripOutputItemsKeyBefore") ? 2 : 0)
+                | (codec.bool("roundtripInputFluidsKeyBefore") ? 4 : 0)
+                | (codec.bool("roundtripOutputFluidsKeyBefore") ? 8 : 0);
+        int keysAfter = (codec.bool("roundtripInputItemsKeyAfter") ? 1 : 0)
+                | (codec.bool("roundtripOutputItemsKeyAfter") ? 2 : 0)
+                | (codec.bool("roundtripInputFluidsKeyAfter") ? 4 : 0)
+                | (codec.bool("roundtripOutputFluidsKeyAfter") ? 8 : 0);
+        assertEquals("NBT-ROUNDTRIP all four batch list key flags preserved", keysBefore, keysAfter);
+        assertTrue("NBT-ROUNDTRIP item input stack preserved", codec.bool("roundtripItemInputSame"));
+        assertTrue("NBT-ROUNDTRIP item output stack preserved", codec.bool("roundtripItemOutputSame"));
+        assertTrue("NBT-ROUNDTRIP fluid inputs list preserved", codec.bool("roundtripFluidInputsSame"));
+        assertEquals("NBT-ROUNDTRIP fluid input count matches recipe", mill.recipe.objectArray("fluidIngredients").length,
+                codec.integer("roundtripFluidCountAfter"));
+        assertTrue("NBT-ROUNDTRIP active flag preserved", codec.bool("roundtripActiveSame"));
+        assertTrue("NBT-ROUNDTRIP timeTicks preserved", codec.bool("roundtripTimeTicksSame"));
+
+        requireArranged("premise: peer held batch lists before the batchless load",
+                codec.bool("beforeClearHadInputs") && codec.bool("beforeClearHadInputFluids"));
+        assertFalse("NBT-CLEAR idle tag carries no batch list keys", codec.bool("idleTagHasBatchKeys"));
+        assertTrue("NBT-CLEAR input list null after batchless read", codec.bool("inputsNullAfterClear"));
+        assertTrue("NBT-CLEAR output list null after batchless read", codec.bool("outputsNullAfterClear"));
+        assertTrue("NBT-CLEAR inputFluids null after batchless read", codec.bool("inputFluidsNullAfterClear"));
+        assertTrue("NBT-CLEAR outputFluids null after batchless read", codec.bool("outputFluidsNullAfterClear"));
+        assertEquals("NBT-CLEAR readout fluidInputs empty after clear", 0, codec.integer("fluidInputsCountAfterClear"));
+        assertFalse("NBT-CLEAR readout itemInput not a stack after clear", codec.bool("itemInputNonEmptyAfterClear"));
+        assertFalse("NBT-CLEAR readout itemOutput not a stack after clear", codec.bool("itemOutputNonEmptyAfterClear"));
+    }
+
+    @Pins("INV-LVP-41")
+    @RedWitness(verdict = "wire id 2 carries recipe readout tag", member = "TileMultiblockMachine#writeDataToNetwork",
+            at = "ByteBufUtils.writeTag(out, buildRecipeReadoutTag());",
+            replacedBy = "ByteBufUtils.writeTag(out, new NBTTagCompound());",
+            fails = "WIRE-READOUT wire readout equals live server snapshot", on = "2026-12-23")
+    @Test
+    public void recipeReadoutWireCodecCarriesSnapshotAndBaseIdsSurvive() throws Exception {
+        MillStation mill = arrangeRunningMill(site(), true, "wire codec rolling");
+        Reply codec = read("stellurgytest machine batch-nbt-codec " + mill.dim + " " + mill.cx + " " + mill.cy
+                + " " + mill.cz).requireOk("batch-nbt-codec wire reply");
+
+        assertTrue("WIRE-READOUT outer readout compound present", codec.bool("wireHasReadoutCompound"));
+        assertTrue("WIRE-READOUT wire readout equals live server snapshot", codec.bool("wireReadoutEqualsLive"));
+        assertEquals("WIRE-READOUT wire fluid input count matches recipe",
+                mill.recipe.objectArray("fluidIngredients").length, codec.integer("wireReadoutFluidCount"));
+        assertTrue("BASE-CODEC power-error flag round-trips on its own packet id", codec.bool("basePowerErrorFlagKept"));
+        assertTrue("BASE-CODEC power-error payload has no readout compound", codec.bool("basePowerErrorHasNoReadout"));
+        assertEquals("BASE-CODEC power-error packet reads back one byte", 1, codec.integer("basePowerErrorBytesRead"));
+    }
+
+    @Pins("INV-LVP-42")
+    @RedWitness(verdict = "fluid ingredients captured into batch readout",
+            member = "TileMultiblockMachine#onInventoryUpdated",
+            at = "inputFluidStacks = new LinkedList<>(recipe.getFluidIngredients());", replacedBy = "",
+            fails = "ROLL-LIVE fluidInputs water count", on = "2026-12-23")
+    @RedWitness(verdict = "readout reports batch cycle length", member = "TileMultiblockMachine#buildRecipeReadoutTag",
+            at = "tag.setInteger(\"timeTicks\", completionTime);", replacedBy = "tag.setInteger(\"timeTicks\", 0);",
+            fails = "CUT-LIVE timeTicks equals recipe cycle", on = "2026-12-23")
+    @Wait(shape = Wait.Shape.EXPERIMENT, at = "GameTicks.advance(client(), GameTicks.server(), cut.cycle + 20);",
+            why = "the number IS the dose: one declared sawmill cycle plus 20 ticks of slack, and the verdict is what that dose does — one batch completed, its output in the hatch, and the machine idle again; server batch completion publishes no record to link on")
+    @Wait(shape = Wait.Shape.EXPERIMENT, at = "GameTicks.advance(client(), GameTicks.server(), roll.cycle + 20);",
+            why = "the number IS the dose: one declared rolling cycle plus 20 ticks of slack, and the verdict is what that dose does — one batch completed, its plate in the hatch, water and readout idle again; server batch completion publishes no record to link on")
+    @Test
+    public void serverRecipeReadoutTracksRunningBatchAndReturnsToIdle() throws Exception {
+        MillStation cut = arrangeRunningMill(plot().siteAt(14, 20), false, "cutting readout cycle");
+        Reply liveCut = recipeReadout(cut.dim, cut.cx, cut.cy, cut.cz);
+        assertTrue("CUT-LIVE active true while batch runs", liveCut.bool("active"));
+        assertEquals("CUT-LIVE itemInput matches executing recipe", cut.inItem, liveCut.text("itemInput"));
+        assertEquals("CUT-LIVE itemInputMeta matches executing recipe", cut.inMeta, liveCut.integer("itemInputMeta"));
+        assertEquals("CUT-LIVE itemInputCount matches executing recipe", cut.inCount, liveCut.integer("itemInputCount"));
+        assertEquals("CUT-LIVE itemOutput matches executing recipe", cut.outItem, liveCut.text("itemOutput"));
+        assertEquals("CUT-LIVE itemOutputCount matches executing recipe", cut.outCount, liveCut.integer("itemOutputCount"));
+        assertEquals("CUT-LIVE fluidInputs empty for sawmill", 0, liveCut.integer("fluidInputCount"));
+        assertEquals("CUT-LIVE timeTicks equals recipe cycle", cut.cycle, liveCut.integer("timeTicks"));
+        Reply cutInfo = read("stellurgytest machine info " + cut.dim + " " + cut.cx + " " + cut.cy + " " + cut.cz);
+        requireArranged("cutting machine info while running has no error: " + cutInfo, !cutInfo.has("error"));
+        assertTrue("CUT-LIVE machine info isRunning true while batch runs", cutInfo.bool("isRunning"));
+        assertEquals("CUT-LIVE readout timeTicks matches progress total", cutInfo.integer("totalProgress"),
+                liveCut.integer("timeTicks"));
+
+        GameTicks.advance(client(), GameTicks.server(), cut.cycle + 20);
+
+        Reply idleCut = recipeReadout(cut.dim, cut.cx, cut.cy, cut.cz);
+        assertFalse("CUT-IDLE readout active false once single batch finishes", idleCut.bool("active"));
+        assertEquals("CUT-IDLE fluidInputs remain empty", 0, idleCut.integer("fluidInputCount"));
+        assertFalse("CUT-IDLE readout itemInput empty after batch", idleCut.bool("hasItemInput"));
+        Reply idleCutInfo = read("stellurgytest machine info " + cut.dim + " " + cut.cx + " " + cut.cy + " " + cut.cz);
+        requireArranged("cutting machine info after batch has no error: " + idleCutInfo, !idleCutInfo.has("error"));
+        assertFalse("CUT-IDLE machine info isRunning false after batch", idleCutInfo.bool("isRunning"));
+        assertEquals("CUT-OUTPUT hatch holds recipe output after batch",
+                cut.outCount, hatchItemCount(cut.dim, cut.outputPos, cut.outItem));
+
+        MillStation roll = arrangeRunningMill(plot().siteAt(44, 20), true, "rolling readout cycle");
+        Reply liveRoll = recipeReadout(roll.dim, roll.cx, roll.cy, roll.cz);
+        assertTrue("ROLL-LIVE active true while rolling batch runs", liveRoll.bool("active"));
+        assertEquals("ROLL-LIVE itemInput matches executing recipe", roll.inItem, liveRoll.text("itemInput"));
+        assertEquals("ROLL-LIVE itemOutput matches executing recipe", roll.outItem, liveRoll.text("itemOutput"));
+        assertEquals("ROLL-LIVE itemOutputCount matches executing recipe", roll.outCount,
+                liveRoll.integer("itemOutputCount"));
+        assertEquals("ROLL-LIVE fluidInputs water count", roll.recipe.objectArray("fluidIngredients").length,
+                liveRoll.integer("fluidInputCount"));
+        Reply f0 = Reply.of(liveRoll.objectArray("fluidInputs")[0]);
+        assertEquals("ROLL-LIVE fluidInputs first fluid is water", "water", f0.text("fluid"));
+        assertEquals("ROLL-LIVE fluidInputs water amount", roll.waterMb, f0.integer("amount"));
+        assertEquals("ROLL-LIVE timeTicks equals recipe cycle", roll.cycle, liveRoll.integer("timeTicks"));
+
+        FluidStored hatchWater = FluidStored.of(read("stellurgytest fluid stored " + roll.dim + " "
+                + coordsOf(roll.liquidPos)).raw());
+        assertEquals("ROLL-LIVE readout tankAmount matches input hatch water",
+                hatchWater.amountOf("water"), liveRoll.integer("tankAmount"));
+        assertEquals("ROLL-LIVE tankAmount equals injected minus recipe water",
+                roll.waterFilled - roll.waterMb, liveRoll.integer("tankAmount"));
+
+        GameTicks.advance(client(), GameTicks.server(), roll.cycle + 20);
+
+        Reply idleRoll = recipeReadout(roll.dim, roll.cx, roll.cy, roll.cz);
+        assertFalse("ROLL-IDLE readout active false once single batch finishes", idleRoll.bool("active"));
+        assertEquals("ROLL-IDLE inputFluids cleared after batch completion", 0, idleRoll.integer("fluidInputCount"));
+        Reply idleRollInfo = read("stellurgytest machine info " + roll.dim + " " + roll.cx + " " + roll.cy + " " + roll.cz);
+        requireArranged("rolling machine info after batch has no error: " + idleRollInfo, !idleRollInfo.has("error"));
+        assertFalse("ROLL-IDLE machine info isRunning false after batch", idleRollInfo.bool("isRunning"));
+        assertEquals("ROLL-OUTPUT hatch holds rolled output after batch",
+                roll.outCount, hatchItemCount(roll.dim, roll.outputPos, roll.outItem));
     }
 }

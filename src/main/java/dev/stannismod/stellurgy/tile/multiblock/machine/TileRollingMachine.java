@@ -2,10 +2,15 @@ package dev.stannismod.stellurgy.tile.multiblock.machine;
 
 import dev.stannismod.stellurgy.api.StellurgyBlocks;
 import dev.stannismod.stellurgy.inventory.TextureResources;
+import dev.stannismod.stellurgy.inventory.modules.ModuleRecipeStatus;
 import dev.stannismod.stellurgy.libvulpes.api.LibVulpesBlocks;
 import dev.stannismod.stellurgy.libvulpes.inventory.modules.ModuleBase;
+import dev.stannismod.stellurgy.libvulpes.inventory.modules.ModuleLiquidIndicator;
 import dev.stannismod.stellurgy.libvulpes.inventory.modules.ModuleProgress;
+import dev.stannismod.stellurgy.libvulpes.tile.multiblock.hatch.TileFluidHatch;
 import dev.stannismod.stellurgy.tile.heat.TileWasteHeatMachine;
+import net.minecraftforge.fluids.FluidTank;
+import net.minecraftforge.fluids.capability.IFluidHandler;
 import dev.stannismod.stellurgy.util.AudioRegistry;
 import net.minecraft.block.state.IBlockState;
 import net.minecraft.entity.player.EntityPlayer;
@@ -40,7 +45,19 @@ public class TileRollingMachine extends TileWasteHeatMachine {
         List<ModuleBase> modules = super.getModules(ID, player);
 
         modules.add(new ModuleProgress(70, 20, 0, TextureResources.rollingMachineProgressBar, this));
+        modules.add(new ModuleRecipeStatus(178, 0, this, true));
+        modules.add(new ModuleLiquidIndicator(188, 92, liquidTankForGui()));
         return modules;
+    }
+
+    /** Server reads the live input hatch's tank; the client mirror tank belongs to this screen only. */
+    private IFluidHandler liquidTankForGui() {
+        int mirrorCapacity = (int) (16000 * TileFluidHatch.capacityMultiplier);
+        if (world != null && world.isRemote)
+            return new FluidTank(mirrorCapacity);
+        if (!fluidInPorts.isEmpty())
+            return fluidInPorts.get(0);
+        return new FluidTank(mirrorCapacity);
     }
 
 

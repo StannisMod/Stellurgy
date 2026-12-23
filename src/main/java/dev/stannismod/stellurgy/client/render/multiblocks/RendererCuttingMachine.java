@@ -47,35 +47,28 @@ public class RendererCuttingMachine extends TileEntitySpecialRenderer {
 
         if (multiBlockTile.isRunning()) {
 
-            float progress = multiBlockTile.getProgress(0) / (float) multiBlockTile.getTotalProgress(0);
+            float progress = multiBlockTile.getTotalProgress(0) > 0
+                    ? multiBlockTile.getProgress(0) / (float) multiBlockTile.getTotalProgress(0) : 0f;
             float tray;
             tray = 2.2f * progress;
 
 
-            List<ItemStack> inputList = multiBlockTile.getInputs();
-            if (inputList != null && !inputList.isEmpty() && progress < 0.65) {
-                ItemStack inputStack = ItemStack.EMPTY;
-                for (ItemStack stack : inputList) {
-                    if (!stack.isEmpty() && inputStack.isEmpty())
-                        inputStack = stack;
+            // The saw bed's upward face is at model y = 0.93; Rx(90) maps local -z onto model y, so -0.95 rests on it.
+            ItemStack workpiece = ItemStack.EMPTY;
+            List<ItemStack> workpieceList = progress < 0.65 ? multiBlockTile.getInputs() : multiBlockTile.getOutputs();
+            if (workpieceList != null) {
+                for (ItemStack stack : workpieceList) {
+                    if (stack != null && !stack.isEmpty()) {
+                        workpiece = stack;
+                        break;
+                    }
                 }
-
-                GL11.glPushMatrix();
-                GL11.glRotatef(90, 1, 0, 0);
-                GL11.glTranslated(1f, tray + .45, -1.05);
-                RenderHelper.renderItem(multiBlockTile, inputStack, Minecraft.getMinecraft().getRenderItem());
-                GL11.glPopMatrix();
             }
-
-
-            List<ItemStack> outputList = multiBlockTile.getOutputs();
-            if (outputList != null && !outputList.isEmpty() && progress >= 0.65) {
-                ItemStack stack = outputList.get(0);
-
+            if (!workpiece.isEmpty()) {
                 GL11.glPushMatrix();
                 GL11.glRotatef(90, 1, 0, 0);
-                GL11.glTranslated(1f, tray + .45, -1.05);
-                RenderHelper.renderItem(multiBlockTile, stack, Minecraft.getMinecraft().getRenderItem());
+                GL11.glTranslated(1f, tray + .45, -0.95);
+                RenderHelper.renderItem(multiBlockTile, workpiece, Minecraft.getMinecraft().getRenderItem());
                 GL11.glPopMatrix();
             }
 

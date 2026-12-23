@@ -45,7 +45,7 @@ calls (`WavefrontObject.java:321-398`); `renderAll` likewise iterates zero group
 from an empty `groupObjects` (`WavefrontObject.java:314-318`).
 A `renderOnly`/`renderPart` group name absent from a non-empty model likewise matches nothing
 (`WavefrontObject.java:328-336,350-356`). Constructor-time model calls (`RendererLathe.java:23-25`'s
-`renderOnly("Hull")` inside `glNewList`, `RendererRollingMachine.java:21`'s `renderOnly("Hull")`)
+`renderOnly("Hull")` inside `glNewList`, `RendererRollingMachine.java:26`'s `renderOnly("Hull")`)
 therefore also run safely on a degraded model without dereferencing null.
 
 **MECH-CLR-24 — animation drivers.** Two families: *progress-driven* (recipe progress) —
@@ -67,12 +67,12 @@ loaded into an `orbitRing` instance field of
 |------------|----------|---------------|
 | `TileRocketAssemblingMachine` | `RendererRocketAssemblingMachine` | draws the scanned rocket bounds/build preview (`:24`) |
 | `TilePrecisionAssembler` | `RendererPrecisionAssembler` | progress-driven |
-| `TileCuttingMachine` | `RendererCuttingMachine` | progress-driven; groups `Hull` and `Saw` (`Saw` spins about model X through `(1, 1, 1.5)` when `isRunning()`, `RendererCuttingMachine.java:48-97`); swatch texture `textures/models/cuttingmachine.png` (`:21`, 512px planar swatch atlas) |
+| `TileCuttingMachine` | `RendererCuttingMachine` | progress-driven; groups `Hull` and `Saw` (`Saw` spins about model X through `(1, 1, 1.5)` when `isRunning()`, `RendererCuttingMachine.java:48-90`); draws the input workpiece stack on the saw bed while `progress < 0.65` and the output stack at `progress >= 0.65` (INV-CLR-28, `RendererCuttingMachine.java:50-73`); swatch texture `textures/models/cuttingmachine.png` (`:21`); GUI adds `ModuleProgress` and `ModuleRecipeStatus` without tank label (`TileCuttingMachine.java:75-82`) |
 | `TileCrystallizer` | `RendererCrystallizer` | progress-driven |
 | `TileObservatory` | `RendererObservatory` | |
 | `TileAstrobodyDataProcessor` | `RenderAstrobodyDataProcessor` | |
 | `TileLathe` | `RendererLathe` | progress-driven; tool/shaft/rod spin + material colour |
-| `TileRollingMachine` | `RendererRollingMachine` | progress-driven; groups `Hull`, `Roller_1`, `Roller_2` (`Roller_2` drawn twice: lower at `(1.9375, 0.6875, 0)` and counter-rotating upper at `(1.65625, 1.125, 0)`, `Roller_1` at `(1.375, 0.6875, 0)`, all about model Z, `RendererRollingMachine.java:41-84`); swatch texture `textures/models/rollingmachine.png` (`:17`, 64px centre swatch) |
+| `TileRollingMachine` | `RendererRollingMachine` | progress-driven; groups `Hull`, `Roller_1`, `Roller_2` (`Roller_2` drawn twice: lower at `(1.9375, 0.6875, 0)` and counter-rotating upper at `(1.65625, 1.125, 0)`, `Roller_1` at `(1.375, 0.6875, 0)`, all about model Z, `RendererRollingMachine.java:52-68`); draws the input sheet at the nip while `progress < 0.65` and the output sheet at `progress >= 0.65` (INV-CLR-28, `RendererRollingMachine.java:70-103`); swatch texture `textures/models/rollingmachine.png` (`:22`); GUI adds `ModuleProgress`, `ModuleRecipeStatus` with tank mB text and `ModuleLiquidIndicator` below it (`TileRollingMachine.java:44-50`) |
 | `TileElectrolyser` | `RendererElectrolyser` | |
 | `TileChemicalReactor` | `RendererChemicalReactor` | OBJ path passed to ctor |
 | `TileSchematic` (libVulpes) | `RendererPhantomBlock` | ghost preview block |
@@ -104,7 +104,7 @@ the tile (progress/enabled) or wall-clock; no client-side persistence.
 ## Integration seams
 
 - **← multiblock-machines / infrastructure-tiles**: each TESR reads its tile's `canRender()`,
-  `isRunning()`, `getProgress()/getTotalProgress()`, `getOutputs()`, `getMachineEnabled()`,
+  `isRunning()`, `getProgress()/getTotalProgress()`, `getInputs()/getOutputs()`, `getMachineEnabled()`,
   `getPowerMadeLastTick()`, `getFluid()`.
 - **← backward-compat**: `WavefrontObject` OBJ parser.
 - **← libVulpes**: `RotatableBlock.getFront`, `TileMultiblockMachine`, `TileMultiPowerConsumer`,
@@ -144,6 +144,7 @@ the tile (progress/enabled) or wall-clock; no client-side persistence.
   `ModelResourceLoaderTest#aMalformedObjResourceIsLoggedAndDegradesWithoutThrowing`,
   `ModelResourceLoaderTest#anObjWithOutOfRangeFaceIndexDegradesWithoutThrowing`.
   REGIONS: `missing resource`, `malformed OBJ`. FOR: INV-CLR-17 — a machine whose model asset cannot be drawn draws nothing instead of aborting the client.
+- **INV-CLR-28 [T][BEH]** On a formed cutting or rolling machine with `canRender()` true, the tile special renderer submits a world workpiece stack to `RenderHelper.renderItem` iff the machine `isRunning()` and the selected list holds a non-empty stack, chosen by batch progress fraction `progress = getTotalProgress(0) > 0 ? getProgress(0)/(float)getTotalProgress(0) : 0` (`RendererCuttingMachine.java:35-73`, `RendererRollingMachine.java:34-103`): while `progress < 0.65` both renderers pick from `getInputs()` (cutting at saw bed translate `(1, 2.2*progress + 0.45, -0.95)` after `Rx(90)`; rolling flat across the nip and feed/outfeed tables at `(1.65625, 0.935, 3.5)` with `scale(5.6, 3.0, 1)` (model `x` span `~[0.26, 3.06]`, `z` span `[2.75, 4.25]`)), and for `progress >= 0.65` both pick from `getOutputs()`; the first non-null non-empty stack of that list is drawn (nothing when the list is null or all its stacks are empty); while `isRunning()` is false no workpiece is submitted. Pinned on real running and completing batches with `canRender()` true by `MachineRecipeGuiClientGroupTest#aCuttingWorkpieceAndPanelFollowRunningToIdle` and `MachineRecipeGuiClientGroupTest#aRollingWorkpieceAndMbsFollowNipWindowToIdle`, which observe each stack actually passed to `RenderHelper.renderItem` in the input phase (`progress < 0.65`, item = recipe input), the output phase (`progress >= 0.65`, item = recipe output) and after batch completion (no stack passed, recorded item empty). The `canRender() == false` early return (`RendererCuttingMachine.java:35-36`, `RendererRollingMachine.java:34-35`) and null/all-empty-list guards are code-read (`[V]` tags above), not separately toggled in those two methods. FOR: maintainer ruling 2026-12-23, *"ну так пофикси"*, and the item-3 requirement to see the world workpiece of the recipe executing on the machine.
 
 ## Failure modes & edge cases
 
@@ -152,13 +153,18 @@ the tile (progress/enabled) or wall-clock; no client-side persistence.
 - [V] `RenderTank` no-ops cleanly when the tank fluid is null. `RenderTank.java:29`.
 - [V] Three machine model locations are written with camelCase literals while their packaged
   `.obj` filenames are all-lowercase: `RendererCuttingMachine.java:27` (`cuttingMachine.obj`),
-  `RendererRollingMachine.java:20` (`rollingMachine.obj`) and `RenderTerraformerAtm.java:24`
+  `RendererRollingMachine.java:25` (`rollingMachine.obj`) and `RenderTerraformerAtm.java:24`
   (`terraformerAtm.obj`). `ResourceLocation` lowercases its path on construction, and both
   `ModelResourceLoader` (`ModelResourceLoader.java:53`) and `WavefrontObject`
   (`WavefrontObject.java:71-72,92`) read that lowercased path, so the lookup names the lowercase
   asset on jar-backed resource packs as well as directory packs.
 
 ## Test coverage
+
+`MachineRecipeGuiClientGroupTest#aCuttingWorkpieceAndPanelFollowRunningToIdle` and
+`#aRollingWorkpieceAndMbsFollowNipWindowToIdle` (client, framebuffer FBO) pin `INV-CLR-28` on real
+powered sawmill and rolling batches, recording each stack handed to `RenderHelper.renderItem` at
+`progress < 0.65` and `progress >= 0.65` and the empty item once idle, plus running and idle PNG captures.
 
 `LatheAnimationClientGroupTest` compares the real TESR's tool translation and shaft/rod rotations
 at equal work fractions across two durations, including the return stroke, and requires motion
@@ -170,7 +176,7 @@ machine TESRs on valid assets on a booted client, observing their `WavefrontObje
 `#capture02TheFormedRollingMachineLoadsAndDrawsItsReplacementModel` form each structure by a client use-key click,
 read the renderer's loaded `model` field (`CuttingModelAccessor`/`RollingModelAccessor`) and assert its group names,
 `POSITION_TEX_NORMAL` draw modes, per-group face counts and moving-group AABB envelopes against the pivots its renderer
-translates to (`RendererCuttingMachine.java:87-91`, `RendererRollingMachine.java:48-62`). Armed `MetalworkingPoseArming`
+translates to (`RendererCuttingMachine.java:80-83`, `RendererRollingMachine.java:53-67`). Armed `MetalworkingPoseArming`
 windows apply a non-symmetric work-progress snapshot around each matching render and restore it at return. The methods
 capture idle, working and 16-block (`1280x720`, FOV `70`) framebuffer views; palette/pixel appearance is reviewed from
 those pictures rather than asserted as pixel values (`V0MetalworkingModelCaptureGroupTest.java:81,232,388,419`). [V]

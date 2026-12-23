@@ -348,6 +348,13 @@
     "MixinTopProbeReplyEvents",
     "TopProbeReplyAccessor",
     "TopElementPanelAccessor",
-    "TopElementTextAccessor"
+    "TopElementTextAccessor",
+    "MixinCuttingWorkpieceDraw",
+    "MixinRollingWorkpieceDraw",
+    "MixinRecipeStatusRender",
+    "ModuleRecipeStatusTileAccess",
+    "ModuleBaseSlotsAccess",
+    "MixinModuleTooltipObserve",
+    "MixinGuiScreenTooltipObserve"
   ]
 }

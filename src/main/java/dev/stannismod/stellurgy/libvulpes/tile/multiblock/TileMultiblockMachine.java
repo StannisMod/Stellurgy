@@ -19,6 +19,8 @@ import net.minecraft.tileentity.TileEntity;
 import net.minecraft.util.math.BlockPos;
 import net.minecraft.world.World;
 import net.minecraftforge.fluids.FluidStack;
+import net.minecraftforge.fluids.capability.IFluidTankProperties;
+import net.minecraftforge.fml.common.network.ByteBufUtils;
 import net.minecraftforge.fml.relauncher.Side;
 import net.minecraftforge.oredict.OreDictionary;
 
@@ -35,9 +37,14 @@ public abstract class TileMultiblockMachine extends TileMultiPowerConsumer {
 		POWERERROR
 	}
 
+	/** Server-to-client machine packet id carrying the open screen's recipe readout NBT. */
+	public static final byte NET_RECIPE_READOUT = 2;
+
 	private List<ItemStack> inputItemStacks;
 	private List<ItemStack> outputItemStacks;
 	private List<FluidStack> outputFluidStacks;
+	private List<FluidStack> inputFluidStacks;
+	private NBTTagCompound clientRecipeReadout = new NBTTagCompound();
 
 	private boolean smartInventoryUpgrade = true;
 	//When using smart inventories sometimes setInventory content calls need to be made
@@ -89,6 +96,7 @@ public abstract class TileMultiblockMachine extends TileMultiPowerConsumer {
 		super.handleUpdateTag(nbt);
 		canRender = nbt.getBoolean("built");
 		hadPowerLastTick = nbt.getBoolean("hadPowerLastTick");
+		readFromNBT(nbt);
 	}
 
 	@Override
@@ -173,8 +181,10 @@ public abstract class TileMultiblockMachine extends TileMultiPowerConsumer {
 	 */
 	@Override
 	public void deconstructMultiBlock(World world, BlockPos destroyedPos, boolean blockBroken, IBlockState state) {
+		inputItemStacks = null;
 		outputItemStacks = null;
 		outputFluidStacks = null;
+		inputFluidStacks = null;
 		super.deconstructMultiBlock(world, destroyedPos, blockBroken, state);
 	}
 
@@ -187,6 +197,7 @@ public abstract class TileMultiblockMachine extends TileMultiPowerConsumer {
 		inputItemStacks = null;
 		outputItemStacks = null;
 		outputFluidStacks = null;
+		inputFluidStacks = null;
 
 		onInventoryUpdated();
 
@@ -580,6 +591,7 @@ public abstract class TileMultiblockMachine extends TileMultiPowerConsumer {
 				completionTime = Math.max((int)(getTimeMultiplierForRecipe(recipe)*recipe.getTime()), 1);
 				outputItemStacks = recipe.getOutput();
 				outputFluidStacks = recipe.getFluidOutputs();
+				inputFluidStacks = new LinkedList<>(recipe.getFluidIngredients());
 
 				List<List<ItemStack>> ingredients = recipe.getIngredients();
 				for (List<ItemStack> ingredient : ingredients) {
@@ -653,12 +665,30 @@ public abstract class TileMultiblockMachine extends TileMultiPowerConsumer {
 			}
 			nbt.setTag("outputFluids", list);
 		}
+
+		if(inputFluidStacks != null) {
+			NBTTagList list = new NBTTagList();
+			for(FluidStack fStack : inputFluidStacks) {
+				if(fStack != null) {
+					NBTTagCompound tag = new NBTTagCompound();
+					fStack.writeToNBT(tag);
+					list.appendTag(tag);
+				}
+			}
+			nbt.setTag("inputFluids", list);
+		}
 		return nbt;
 	}
 
 	@Override
 	public void readFromNBT(NBTTagCompound nbt) {
 		super.readFromNBT(nbt);
+
+		//A tag without a list means no batch is held, never that the previous tag's list survives.
+		outputItemStacks = null;
+		inputItemStacks = null;
+		outputFluidStacks = null;
+		inputFluidStacks = null;
 
 		//Load output items being processed if applicable
 		if(nbt.hasKey("outputItems")) {
@@ -694,6 +724,77 @@ public abstract class TileMultiblockMachine extends TileMultiPowerConsumer {
 				outputFluidStacks.add(FluidStack.loadFluidStackFromNBT(tag));
 			}
 		}
+
+		if(nbt.hasKey("inputFluids")) {
+			inputFluidStacks = new LinkedList<>();
+			NBTTagList list = nbt.getTagList("inputFluids", 10);
+
+			for(int i = 0; i < list.tagCount(); i++) {
+				NBTTagCompound tag = list.getCompoundTagAt(i);
+				inputFluidStacks.add(FluidStack.loadFluidStackFromNBT(tag));
+			}
+		}
+	}
+
+	/** The snapshot the machine's open recipe panel renders; on the client it is the last tag sent for it. */
+	public NBTTagCompound recipeReadoutTag() {
+		if (world != null && world.isRemote)
+			return clientRecipeReadout;
+		return buildRecipeReadoutTag();
+	}
+
+	private NBTTagCompound buildRecipeReadoutTag() {
+		NBTTagCompound tag = new NBTTagCompound();
+		tag.setBoolean("active", isRunning() && outputItemStacks != null);
+
+		ItemStack input = firstNonEmpty(inputItemStacks);
+		if (input != null) {
+			NBTTagCompound inputTag = new NBTTagCompound();
+			input.writeToNBT(inputTag);
+			tag.setTag("itemInput", inputTag);
+		}
+		ItemStack output = firstNonEmpty(outputItemStacks);
+		if (output != null) {
+			NBTTagCompound outputTag = new NBTTagCompound();
+			output.writeToNBT(outputTag);
+			tag.setTag("itemOutput", outputTag);
+		}
+
+		NBTTagList fluids = new NBTTagList();
+		if (inputFluidStacks != null) {
+			for (FluidStack fluid : inputFluidStacks) {
+				if (fluid != null) {
+					NBTTagCompound fluidTag = new NBTTagCompound();
+					fluid.writeToNBT(fluidTag);
+					fluids.appendTag(fluidTag);
+				}
+			}
+		}
+		tag.setTag("fluidInputs", fluids);
+		tag.setInteger("timeTicks", completionTime);
+
+		int tankAmount = 0;
+		int tankCapacity = 0;
+		for (IFluidHandlerInternal port : fluidInPorts) {
+			for (IFluidTankProperties prop : port.getTankProperties()) {
+				tankCapacity += prop.getCapacity();
+				if (prop.getContents() != null)
+					tankAmount += prop.getContents().amount;
+			}
+		}
+		tag.setInteger("tankAmount", tankAmount);
+		tag.setInteger("tankCapacity", tankCapacity);
+		return tag;
+	}
+
+	private static ItemStack firstNonEmpty(List<ItemStack> stacks) {
+		if (stacks != null) {
+			for (ItemStack stack : stacks) {
+				if (stack != null && !stack.isEmpty())
+					return stack;
+			}
+		}
+		return ItemStack.EMPTY;
 	}
 
 	public boolean attemptCompleteStructure() {
@@ -706,18 +807,32 @@ public abstract class TileMultiblockMachine extends TileMultiPowerConsumer {
 
 	@Override
 	public void writeDataToNetwork(ByteBuf out, byte id) {
+		if (id == NET_RECIPE_READOUT) {
+			ByteBufUtils.writeTag(out, buildRecipeReadoutTag());
+			return;
+		}
 		super.writeDataToNetwork(out, id);
 	}
 
 	@Override
 	public void readDataFromNetwork(ByteBuf in, byte packetId,
 			NBTTagCompound nbt) {
+		if (packetId == NET_RECIPE_READOUT) {
+			NBTTagCompound read = ByteBufUtils.readTag(in);
+			nbt.setTag("readout", read == null ? new NBTTagCompound() : read);
+			return;
+		}
 		super.readDataFromNetwork(in, packetId, nbt);
 	}
 
 	@Override
 	public void useNetworkData(EntityPlayer player, Side side, byte id,
 			NBTTagCompound nbt) {
+		if (id == NET_RECIPE_READOUT) {
+			if (side.isClient() && nbt.hasKey("readout", 10))
+				clientRecipeReadout = nbt.getCompoundTag("readout");
+			return;
+		}
 		super.useNetworkData(player, side, id, nbt);
 	}
 }
