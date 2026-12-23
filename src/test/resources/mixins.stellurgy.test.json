@@ -238,6 +238,8 @@
     "MixinProbeImpactEvents"
   ],
   "client": [
+    "M2PowerBeaconModelCensusEvents",
+    "M2BeaconSpinRotationEvents",
     "MixinRemoteSlotReleaseEvents",
     "MixinPlanetNbtReadEvents",
     "DeckHostPacketView",
