@@ -362,6 +362,8 @@
     "M1ObservatoryCensusEvents",
     "M1BiomeScannerCensusEvents",
     "M3ChemAModelCensusEvents",
-    "M5FocalModelCensusEvents"
+    "M5FocalModelCensusEvents",
+    "M6SpaceElevatorModelCensusEvents",
+    "M6SpaceElevatorCapsuleDrawEvents"
   ]
 }
