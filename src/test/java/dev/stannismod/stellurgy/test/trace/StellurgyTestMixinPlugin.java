@@ -165,6 +165,7 @@ public class StellurgyTestMixinPlugin implements IMixinConfigPlugin {
             "MixinProbeImpactEvents",
             "MixinTacticalPictureDisplayEvents", "MixinModuleTextBoxReadAccess",
             "CuttingModelAccessor", "RollingModelAccessor",
+            "M9AstrobodyModelCensusEvents",
             "MixinCuttingWorkpieceDraw", "MixinRollingWorkpieceDraw", "MixinRecipeStatusRender",
             "ModuleRecipeStatusTileAccess", "ModuleBaseSlotsAccess",
             "MixinModuleTooltipObserve", "MixinGuiScreenTooltipObserve",
