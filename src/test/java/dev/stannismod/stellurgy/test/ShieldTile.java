@@ -216,6 +216,12 @@ public final class ShieldTile {
         return (long) reply.number("feStored");
     }
 
+    /** A generator's per-tick conversion cap in its current tier and condition (FE and shield energy alike). */
+    public long conversionPerTick() {
+        require(GENERATOR, "`conversionPerTick` is a generator's field");
+        return (long) reply.number("conversionPerTick");
+    }
+
     /** A cable's transport cap. See the class note: this is NOT the emitter's recharge cap. */
     public long cableThroughput() {
         require(CABLE, "`throughput` here is a cable's transport cap");

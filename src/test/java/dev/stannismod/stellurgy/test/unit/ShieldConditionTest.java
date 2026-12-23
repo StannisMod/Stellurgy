@@ -49,6 +49,48 @@ public class ShieldConditionTest {
     private static final double PENALTY = 0.5D;
     private static final int MIN_RADIUS = 1;
 
+    /**
+     * Pins INV-SHD-27: one pure per-tick tier law rates emitter recharge, generator conversion and
+     * cable transport - {@code max(1, round(base * (1 + tierStep * tier)))} - with tier 0 unchanged,
+     * the step taken from the argument rather than fixed inside, and monotonic growth in tier.
+     */
+    @Pins("INV-SHD-27")
+    @RedWitness(member = "ShieldCondition#scaledByTier",
+            at = "double scaled = base * (1.0D + tierStep * tier);",
+            replacedBy = "double scaled = base;",
+            fails = "rated per-tick throughput must scale by base * (1 + tierStep * tier)", on = "2026-12-22")
+    @Test
+    public void perTickThroughputScalesByTierStep() {
+        String head = "rated per-tick throughput must scale by base * (1 + tierStep * tier)";
+        int[] defaultLadder = {4_000, 6_000, 8_000, 10_000};
+        for (int tier = 0; tier < defaultLadder.length; tier++) {
+            int got = ShieldCondition.scaledByTier(4_000, tier, 0.5D);
+            assertEquals(head + " (base=4000, tier=" + tier + ", step=0.5)", defaultLadder[tier], got);
+        }
+
+        int[] bases = {1, 3, 1_001, 4_000, 20_000};
+        double[] steps = {0.0D, 0.25D, 0.5D, 1.0D};
+        for (int base : bases) {
+            for (double step : steps) {
+                int previous = -1;
+                for (int tier = 0; tier <= 7; tier++) {
+                    int expected = (int) Math.max(1L, Math.round(base * (1.0D + step * tier)));
+                    int got = ShieldCondition.scaledByTier(base, tier, step);
+                    assertEquals(head + " (base=" + base + ", tier=" + tier + ", step=" + step + ")",
+                            expected, got);
+                    assertTrue("tier 0 must leave a positive base unchanged: base=" + base + " gave " + got,
+                            tier != 0 || got == base);
+                    assertTrue("rated per-tick throughput must stay positive (base=" + base + ", tier="
+                            + tier + ", step=" + step + " gave " + got + ")", got >= 1);
+                    assertTrue("rated per-tick throughput must never fall as tier rises (base=" + base
+                            + ", step=" + step + ", tier " + (tier - 1) + " gave " + previous + ", tier "
+                            + tier + " gave " + got + ")", got >= previous);
+                    previous = got;
+                }
+            }
+        }
+    }
+
     /** A node's delivery only ever walks downward, and it stops at nothing rather than at less. */
     @Test
     public void deliveryFallsWithConditionAndNeverBelowNothing() {

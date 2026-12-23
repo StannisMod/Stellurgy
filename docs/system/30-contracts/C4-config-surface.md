@@ -439,9 +439,9 @@ MECH-SHD-25 and the energy-containment unit's C32.
 | `shieldEnergyResistanceBias` | shield | `0.5` | The network default of the energy-vs-physical resistance balance (MECH-SHD-16); a console's slider overrides and persists it per console |
 | `shieldTierEfficiencyStep` | shield | `0.2` | Energy-efficiency step per emitter tier above Tier 0 |
 | `emitterRechargeThroughputBase` | shield | `4000` | Per-tick shield-energy recharge of a Tier 0 emitter — the per-zone regeneration bottleneck no supply behind it can beat (MECH-SHD-05) |
-| `emitterThroughputTierStep` | shield | `0.5` | Fraction of the base recharge throughput each emitter tier above Tier 0 adds |
+| `emitterThroughputTierStep` | shield | `0.5` | Fraction of base throughput each tier above Tier 0 adds in the shared law `base × (1 + step × tier)` for emitter recharge, generator conversion and cable transport (MECH-SHD-05, MECH-SHD-22, INV-SHD-27), and the tier factor of the containment unit and plasma chamber |
 | `emitterMaintenanceEnergyPerSurfaceArea` | shield | `12.0` | Passive holding cost — this × π × radius² per tick, the small draw of the two (MECH-SHD-06) |
-| `cableThroughputPerTick` | shield | `20000` | One cable's per-tick transport cap — the limiter of last resort, deliberately above a single emitter's recharge (INV-SHD-12) |
+| `cableThroughputPerTick` | shield | `20000` | Tier-0 base of one cable's per-tick transport cap, scaled by tier via `emitterThroughputTierStep` and by condition before binding the network edge — the limiter of last resort, deliberately above a single emitter's recharge base (INV-SHD-12, INV-SHD-28) |
 | `generatorShieldBuffer` | buffers | `16000` | Shield-energy smoothing buffer inside a generator: a few ticks of FE→shield conversion, not a reserve |
 | `generatorFeBuffer` | buffers | `16000` | Raw-FE intake buffer inside a generator; small so a generator cannot hoard FE |
 | `emitterCoilBuffer` | buffers | `40000` | The emitter's field-hold coil; activation is a fraction of this value |

@@ -31,8 +31,8 @@ public class ShieldLimiterBalanceTest extends AbstractSharedServerTest {
     /** Pins INV-SHD-12 (a single cable carries more than a single emitter can absorb). */
     @Pins("INV-SHD-12")
     @RedWitness(member = "TileEntityShieldCable#getThroughputPerTick",
-            at = "dev.stannismod.stellurgy.affs.config.ModConfig.cableThroughputPerTick);",
-            replacedBy = "dev.stannismod.stellurgy.affs.config.ModConfig.cableThroughputPerTick / 10);",
+            at = "return ShieldCondition.derate(world, pos, ratedThroughputPerTick());",
+            replacedBy = "return ShieldCondition.derate(world, pos, ratedThroughputPerTick() / 10);",
             fails = "a single cable (", on = "2026-10-19")
     @Test
     public void cableCarriesMoreThanASingleEmitterAbsorbs() throws Exception {

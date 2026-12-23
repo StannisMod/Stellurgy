@@ -1,5 +1,6 @@
 package dev.stannismod.stellurgy.test.server;
 
+import dev.stannismod.stellurgy.affs.config.ModConfig;
 import dev.stannismod.stellurgy.test.FixtureSite;
 import dev.stannismod.stellurgy.test.Reply;
 import dev.stannismod.stellurgy.test.ShieldTile;
@@ -9,6 +10,7 @@ import org.junit.Test;
 
 import java.util.List;
 
+import static dev.stannismod.stellurgy.test.ArrangementFailure.requireArranged;
 import static org.junit.Assert.assertEquals;
 import static org.junit.Assert.assertTrue;
 
@@ -67,6 +69,97 @@ public class ShieldZoneThroughputTest extends AbstractSharedServerTest {
         long tp1 = tier1.rechargeThroughput();
         assertTrue("a higher-tier emitter must have strictly greater recharge throughput (tier0=" + tp0
                 + " tier1=" + tp1 + "): the tier progression does not scale throughput", tp1 > tp0);
+    }
+
+    /**
+     * Pins INV-SHD-28 (wiring of INV-SHD-27's law into live tiles): a generator's conversion cap per
+     * tick and a cable's transport cap per tick scale with the placed block tier by the SAME law as
+     * the emitter's recharge cap - each organ's measured tier-0 base times {@code (1 + step * tier)},
+     * with the configured {@code emitterThroughputTierStep} - and a generator's Forge Energy intake
+     * accepts one whole tier-rated batch in a single push. All quantities read here are tick-independent:
+     * caps are pure reads, intake pushes run atomically on the server thread into isolated generators
+     * that started with empty stores, and no cable or network node touches another's position.
+     */
+    @Pins("INV-SHD-28")
+    @RedWitness(verdict = "generator", member = "TileEntityShieldGenerator#getConversionPerTick",
+            at = "return ShieldCondition.derate(world, pos, ratedConversionPerTick());",
+            replacedBy = "return CONVERSION_PER_TICK;",
+            fails = "a shield generator's conversion rate must follow its block tier under the shared tier law", on = "2026-12-22")
+    @RedWitness(verdict = "cable", member = "TileEntityShieldCable#getThroughputPerTick",
+            at = "return ShieldCondition.derate(world, pos, ratedThroughputPerTick());",
+            replacedBy = "return ShieldCondition.derate(world, pos, ModConfig.cableThroughputPerTick);",
+            fails = "a shield cable's transport rate must follow its block tier under the shared tier law", on = "2026-12-22")
+    @Test
+    public void generatorConversionAndCableThroughputScaleByTheEmitterTierLaw() throws Exception {
+        FixtureSite site = clearedSite(4, 3, "tier-law generators, cables and emitters");
+        final double tierStep = ModConfig.emitterThroughputTierStep;
+        requireArranged("tier growth is not observable with emitterThroughputTierStep <= 0 (configured "
+                + tierStep + ")", tierStep > 0.0D);
+
+        int y = site.y + 1;
+        ShieldTile[] gens = new ShieldTile[4];
+        ShieldTile[] cables = new ShieldTile[4];
+        ShieldTile[] emitters = new ShieldTile[4];
+        for (int tier = 0; tier <= 3; tier++) {
+            int z = site.z + 1 + 2 * tier;
+            int gx = site.x + 1, cx = site.x + 3, ex = site.x + 5;
+            requireArranged("placing tier " + tier + " generator", arrange("stellurgytest place "
+                    + site.dim + " " + gx + " " + y + " " + z + " affs:shield_generator " + tier).bool("placed"));
+            requireArranged("placing tier " + tier + " cable", arrange("stellurgytest place "
+                    + site.dim + " " + cx + " " + y + " " + z + " affs:shield_cable " + tier).bool("placed"));
+            requireArranged("placing tier " + tier + " emitter", arrange("stellurgytest place "
+                    + site.dim + " " + ex + " " + y + " " + z + " affs:field_generator " + tier).bool("placed"));
+
+            gens[tier] = ShieldTile.at(c -> read(c).raw(), site.dim, gx, y, z)
+                    .require(ShieldTile.GENERATOR, "generator position for tier " + tier);
+            cables[tier] = ShieldTile.at(c -> read(c).raw(), site.dim, cx, y, z)
+                    .require(ShieldTile.CABLE, "cable position for tier " + tier);
+            emitters[tier] = ShieldTile.at(c -> read(c).raw(), site.dim, ex, y, z)
+                    .require(ShieldTile.EMITTER, "emitter position for tier " + tier);
+        }
+
+        long genBase = gens[0].conversionPerTick();
+        long cableBase = cables[0].cableThroughput();
+        long emitterBase = emitters[0].rechargeThroughput();
+        requireArranged("tier-0 bases must be positive (gen=" + genBase + ", cable=" + cableBase
+                + ", emitter=" + emitterBase + ")", genBase > 0 && cableBase > 0 && emitterBase > 0);
+
+        for (int tier = 0; tier <= 3; tier++) {
+            int expectedConv = (int) Math.max(1L, Math.round(genBase * (1.0D + tierStep * tier)));
+            assertEquals("a shield generator's conversion rate must follow its block tier under the shared tier law"
+                    + " (tier=" + tier + ", base=" + genBase + ", step=" + tierStep + ")",
+                    expectedConv, gens[tier].conversionPerTick());
+
+            requireArranged("tier " + tier + " generator must stand with empty stores before its intake"
+                    + " push (fe=" + gens[tier].feStored() + ", shield=" + gens[tier].shieldStored() + ")",
+                    gens[tier].feStored() == 0L && gens[tier].shieldStored() == 0L);
+            Reply push = arrange("stellurgytest energy inject " + site.dim + " " + (site.x + 1) + " " + y
+                    + " " + (site.z + 1 + 2 * tier) + " " + expectedConv);
+            requireArranged("tier " + tier + " generator FE buffer capacity must hold one tier-rated intake"
+                    + " (max=" + push.integerOr("max", -1) + ", expected=" + expectedConv + ")", push.has("max")
+                    && push.integer("max") >= expectedConv);
+            assertEquals("a shield generator's FE intake must accept one tier-rated batch in a single push"
+                    + " (tier=" + tier + ", requested=" + expectedConv + ", reply=" + push.raw() + ")",
+                    expectedConv, push.integer("accepted"));
+        }
+
+        for (int tier = 0; tier <= 3; tier++) {
+            long expectedCable = Math.max(1L, Math.round(cableBase * (1.0D + tierStep * tier)));
+            assertEquals("a shield cable's transport rate must follow its block tier under the shared tier law"
+                    + " (tier=" + tier + ", base=" + cableBase + ", step=" + tierStep + ")",
+                    expectedCable, cables[tier].cableThroughput());
+            assertTrue("a tier-" + tier + " cable must still carry more than one tier-" + tier
+                    + " emitter absorbs so plumbing does not invert the limiter order (cable="
+                    + cables[tier].cableThroughput() + ", emitter=" + emitters[tier].rechargeThroughput() + ")",
+                    cables[tier].cableThroughput() > emitters[tier].rechargeThroughput());
+        }
+
+        for (int tier = 0; tier <= 3; tier++) {
+            long expectedEmitter = Math.max(1L, Math.round(emitterBase * (1.0D + tierStep * tier)));
+            assertEquals("emitter recharge control must follow the same tier law (tier=" + tier
+                    + ", base=" + emitterBase + ", step=" + tierStep + ")", expectedEmitter,
+                    emitters[tier].rechargeThroughput());
+        }
     }
 
     /** Pins INV-SHD-03 (an emitter never receives more than its recharge throughput in a tick). */

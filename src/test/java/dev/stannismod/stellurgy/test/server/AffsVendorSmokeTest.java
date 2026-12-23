@@ -101,13 +101,13 @@ public class AffsVendorSmokeTest extends AbstractSharedServerTest {
         for (int meta = 0; meta <= 3; meta++) {
             expectRecipe(failures, "affs:containment_unit", meta, 1, 1);
         }
-        // The generator's and the cable's tier variants are cosmetic — no tile reads them —
-        // so an upgrade recipe would sell nothing; tier 0 is their whole sheet.
+        // The generator's and the cable's tier ladders are live - their tiles read TIER for conversion
+        // and transport throughput - so tiers 1-3 carry the family's dilithium upgrade step (one to one).
         expectRecipe(failures, "affs:shield_generator", 0, 1, 1);
         expectRecipe(failures, "affs:shield_cable", 0, 1, 4);
         for (int meta = 1; meta <= 3; meta++) {
-            expectRecipe(failures, "affs:shield_generator", meta, 0, 0);
-            expectRecipe(failures, "affs:shield_cable", meta, 0, 0);
+            expectRecipe(failures, "affs:shield_generator", meta, 1, 1);
+            expectRecipe(failures, "affs:shield_cable", meta, 1, 1);
         }
         // The rest of the line: one recipe each, the wall member and the plumbing batched.
         expectRecipe(failures, "affs:shield_accumulator", 0, 1, 1);
@@ -149,7 +149,7 @@ public class AffsVendorSmokeTest extends AbstractSharedServerTest {
     /**
      * One census row: {@code expected} registered recipes outputting {@code item} at
      * {@code meta}, the first of them batched {@code batch} — a row expected zero checks
-     * absence (the admin block, the cosmetic tiers) and reads no batch.
+     * absence (the admin block) and reads no batch.
      */
     private void expectRecipe(StringBuilder failures, String item, int meta, int expected, int batch)
             throws Exception {

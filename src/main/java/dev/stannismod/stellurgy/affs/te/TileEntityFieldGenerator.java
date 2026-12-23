@@ -358,9 +358,8 @@ public class TileEntityFieldGenerator extends TileEntity implements ITickable, F
      * accumulator behind a small emitter cannot over-regenerate.
      */
     public int getRechargeThroughput() {
-        double scaled = ModConfig.emitterRechargeThroughputBase
-                * (1.0D + ModConfig.emitterThroughputTierStep * getTier());
-        return Math.max(1, (int) Math.round(scaled));
+        return ShieldCondition.scaledByTier(ModConfig.emitterRechargeThroughputBase, getTier(),
+                ModConfig.emitterThroughputTierStep);
     }
 
     @Override

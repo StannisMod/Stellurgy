@@ -61,10 +61,11 @@ public final class ModConfig {
     /** Effectively final, process lifetime: written only by ModConfig.sync. */
     public static double contourMaintenanceEnergyPerFieldBlock = 4.0D;
 
-    // Per-emitter recharge throughput. An emitter can only pour energy into its zone of the
-    // field at a bounded rate; this is the shield's per-zone regeneration bottleneck (the "interesting"
-    // limiter). Base rate per tick, scaled up per emitter tier so larger/denser emitters regenerate
-    // faster. The network never routes an emitter more than this per tick.
+    // Emitter recharge throughput base and the shared tier step. An emitter can only pour energy into
+    // its zone of the field at a bounded rate; this is the shield's per-zone regeneration bottleneck
+    // (the "interesting" limiter). The tier step scales emitter recharge, shield generator conversion
+    // and shield cable transport by one law (base * (1 + step * tier)) so upgrading tiers keeps their
+    // relative proportions. The network never routes an emitter more than its own throughput per tick.
     /** Effectively final, process lifetime: written only by ModConfig.sync. */
     public static int emitterRechargeThroughputBase = 4_000;
     /** Effectively final, process lifetime: written only by ModConfig.sync. */
@@ -282,8 +283,9 @@ public final class ModConfig {
                 0.5F,
                 0.0F,
                 Float.MAX_VALUE,
-                "Each emitter tier above Tier 0 adds this fraction of the base throughput. Tier 0 uses the "
-                        + "base rate, Tier 1 uses base x (1 + step), etc. — higher-tier emitters regenerate faster."
+                "Each tier above Tier 0 adds this fraction of the base throughput to emitter recharge, "
+                        + "shield generator conversion and shield cable transport (one shared law: base x (1 + step * tier)). "
+                        + "Higher-tier emitters regenerate, generators convert and cables transport faster."
         );
 
         emitterMaintenanceEnergyPerSurfaceArea = configuration.getFloat(
@@ -302,7 +304,8 @@ public final class ModConfig {
                 20_000,
                 1,
                 Integer.MAX_VALUE,
-                "Per-tick shield-energy transport capacity of one cable. Kept well above a single emitter's "
+                "Tier-0 per-tick shield-energy transport capacity of one cable (scaled up by tier by "
+                        + "emitterThroughputTierStep, and by condition). Kept well above a single emitter's "
                         + "recharge throughput on purpose: normal builds should be limited by where you put "
                         + "your emitters, not by pipe-sizing. Lower it to make plumbing a real constraint."
         );
