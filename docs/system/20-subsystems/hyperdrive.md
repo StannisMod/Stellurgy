@@ -274,6 +274,13 @@ production caller exists yet**: the emergency exit that would invoke it is a pla
 energy, hull outside the window and the gate's verdict every 20 ticks server-side and syncs the result
 as TEXT. Every number in it is server-authoritative; a client that recomputed it would be showing a
 guess the pilot is about to commit to. [V] `TileNavigationComputer.java` (`computeForecast`).
+The lines themselves are decided by a pure law over one snapshot, so the decision is testable without
+a boot: with no snapshot there is exactly one muted no-forecast line; off the ship exactly one hard
+not-on-ship line; a direct crossing spends one burst and takes no time, so it gets the direct-mode
+lines and never an ETA or flight-energy line; a hyperspace target gets both when the snapshot carried
+them; whatever the mode, the verdict is the linked forecast's last line and its only one.
+[V] `NavForecastLines.java:30-83`. [T]
+`NavForecastAndCardUnitTest#forecastLinesFollowTheDirectAndHyperspaceModes`.
 
 ## The gate
 
