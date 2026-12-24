@@ -542,6 +542,15 @@ tasks.register('replayHarnessWitnesses', JavaExec) {
     if (project.hasProperty('witnessTest')) {
         args '--test', project.property('witnessTest')
     }
+    // The children this task's replay JVM spawns build their own gradle command lines, so the caller's
+    // -P pins never reach them: a window-dependent client record would replay at the child's 640x480
+    // default and report DIFFERENT on cursor geometry alone. Forward the client pins to the replay
+    // JVM, which appends them to every child command it spawns.
+    ['clientWindowWidth', 'clientWindowHeight', 'clientGuiScale', 'clientFbo', 'clientLang'].each { knob ->
+        if (project.hasProperty(knob)) {
+            systemProperty 'witness.' + knob, project.property(knob).toString()
+        }
+    }
     dependsOn 'checkTestBindings'
 }
 tasks.named('check') {

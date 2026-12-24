@@ -240,7 +240,13 @@ implementations `[V]`.
   sabotage still reddens its method, and a dead record passes it green (INV-TST-21). A REPLAY
   is RUN-fresh: the record's replacement applied, its method run, its quoted failure required
   (`build.gradle:472-479`, `replayHarnessWitnesses`) — the only gate that measures the record's
-  truth, at a booted tier per shard. Between them a REVIEW reads the record against the current
+  truth, at a booted tier per shard. A replay child builds its own gradle command line, so the
+  caller's client pins (window, scale, FBO, language) reach it only through an explicit `-P`
+  forward off the replay task's `witness.*` system properties (`build.gradle:547-553`,
+  `WitnessReplay.throughGradle:808-821` — `test/contract/WitnessReplay.java`): a child gradle
+  sees neither the parent's `-P` flags nor its project-property environment, and without the
+  forward a window-dependent client record replays at the child's 640x480 default and reports
+  DIFFERENT on cursor geometry alone. Between them a REVIEW reads the record against the current
   code — the quoted assert's order in the method, the sabotage against the scenario's
   preconditions, the anchor against the mixin config — and is the default gate; a replay is
   spent on an edited record, a sampled audit of a merge wave, or a structurally changed member.
