@@ -3079,11 +3079,16 @@ public class M1PlanetToPlanetMilestoneE2ETest extends AbstractPlayerE2ETest {
 
     /**
      * Select the map entry at {@code candidate} and press Set target on it, with nothing but the
-     * pilot's own typing and clicks: the entry's own name into the search box (capped to the box's
-     * width), one Find click per search match ahead of it, the one NET_INSPECT the last Find click
-     * sends linked on for the candidate's own index, and then the Set target press — whose
-     * {@code nav_target_picked} answer is the CALLER's link, kept there so this helper never
-     * swallows the record the caller is waiting on.
+     * pilot's own typing and clicks. Two roads, because the search box matches recorded NAMES only:
+     * a record written without a resolved body dimension — the telescope writes a star that way, a
+     * point in space no dimension names — carries an empty name, and an empty query is not a
+     * request to select everything. A NAMED entry is selected by typing its own name into the
+     * search box (capped to the box's width) and clicking Find once per search match ahead of it,
+     * the one NET_INSPECT the last Find click sends linked on for the candidate's own index. An
+     * UNNAMED entry is selected by clicking the map cluster pin whose label entry is that record,
+     * the one NET_INSPECT the click sends linked on the same way. Both roads end with the Set
+     * target press — whose {@code nav_target_picked} answer is the CALLER's link, kept there so
+     * this helper never swallows the record the caller is waiting on.
      */
     private void selectCandidateAndSetTarget(int candidate, Events events, String consolePos, int budget)
             throws Exception {
@@ -3094,9 +3099,33 @@ public class M1PlanetToPlanetMilestoneE2ETest extends AbstractPlayerE2ETest {
         com.google.gson.JsonArray entries = navMap.getAsJsonArray("entries");
         requireArranged("the entry this leg is about must be on the map: candidate=" + candidate
                 + " entries=" + entries, candidate >= 0 && candidate < entries.size());
-        String name = entries.get(candidate).getAsJsonObject().get("name").getAsString();
-        requireArranged("a map entry must carry a name to search by: " + entries.get(candidate),
-                name != null && !name.trim().isEmpty());
+        JsonObject targetEntry = entries.get(candidate).getAsJsonObject();
+        String name = targetEntry.get("name").getAsString();
+        if (name == null || name.trim().isEmpty()) {
+            com.google.gson.JsonArray nodes = navMap.getAsJsonArray("nodes");
+            requireArranged("the star map must report its cluster nodes to click a pin by: " + navMap,
+                    nodes != null);
+            JsonObject node = null;
+            for (int i = 0; i < nodes.size(); i++) {
+                JsonObject n = nodes.get(i).getAsJsonObject();
+                if (node == null && n.get("labelEntryIndex").getAsInt() == candidate) {
+                    node = n;
+                }
+            }
+            requireArranged("an unnamed map entry must be reachable by clicking its cluster pin: candidate="
+                    + candidate + " nodes=" + nodes + " entries=" + entries, node != null);
+            long mIns = events.mark();
+            input().click(node.get("screenX").getAsInt(), node.get("screenY").getAsInt(), 0);
+            events.awaitRecordWithFields(mIns, "nav_command_received",
+                    "clicking an unnamed entry's pin must deliver NET_INSPECT for that entry",
+                    budget, "pos", consolePos, "id", "8", "inspect", Integer.toString(candidate));
+            assertEquals("clicking the unnamed entry's pin must select that entry on the map: "
+                            + client().reportButtons().getAsJsonObject("navMap"),
+                    candidate, client().reportButtons().getAsJsonObject("navMap")
+                            .get("selectedCrystalIndex").getAsInt());
+            input().clickButtonAt(25);
+            return;
+        }
         String q = name.length() > 60 ? name.substring(0, 60).trim() : name.trim();
         String needle = q.toLowerCase(java.util.Locale.ROOT);
         int matchCount = 0;
