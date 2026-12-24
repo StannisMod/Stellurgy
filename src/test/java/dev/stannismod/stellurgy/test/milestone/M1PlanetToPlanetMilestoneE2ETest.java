@@ -1844,16 +1844,18 @@ public class M1PlanetToPlanetMilestoneE2ETest extends AbstractPlayerE2ETest {
     }
 
     /**
-     * Wait, seated, until the hull's pose on the client has come to rest after a crossing into a space
-     * cell, so the pilot stands up onto a standing deck and walks it toward a point that stays put.
+     * Cut the ship's throttle while seated and wait until the hull's pose on the client has come to a
+     * hover, so the pilot stands up onto a stationary deck and walks it toward a point that stays put.
      *
-     * <p>The crossing's own links ({@code crossing_pose_settled}, the crew re-seat and the ledger
-     * settle) record the pose write, the seat and the ledger, not the end of the unparked hull's own
-     * motion: after unpark the hull still makes its arrival rise and drift while station keeping
-     * brings it to rest. Measured on this leg: a hull settled in its space cell and still rose about
-     * 34 blocks and drifted about 12 along Z over the next six seconds. A pilot stood up during that
-     * rise is set down by a dismount computed in a world his deck is leaving, and then walks toward a
-     * world stand point his live deck has already moved away from.</p>
+     * <p>With Flight Assist on (its default), holding a climb throttle ramps a persistent body-frame
+     * cruise setpoint; releasing the throttle leaves that setpoint where it is, the setpoint is carried
+     * by tile NBT through a space crossing, and an assisted hull whose pilot leaves keeps executing the
+     * cruise he left it with. Only a zero setpoint commands a hover. Measured on this leg: a hull that
+     * crossed while the climb key was still down kept climbing after the key went up — in one run
+     * rising about 34 blocks over six seconds, in another holding its full 40 blocks/s cruise (2.0
+     * blocks per client tick) for ten seconds without any deceleration, with no still sample to catch.
+     * Throttle cut (the pilot's X key) zeroes that setpoint and commands hover without dismounting him
+     * (the brake key is also the dismount key, so it cannot be held while seated).</p>
      *
      * <p>{@code pose_tick} is the client's own per-client-tick record of a hull's shown pose:
      * {@code step} is how far that pose moved on the tick, in blocks per client tick, and
@@ -1862,30 +1864,39 @@ public class M1PlanetToPlanetMilestoneE2ETest extends AbstractPlayerE2ETest {
      * (under 0.1 block per second — under ~0.18 block of drift across the ~35-tick walk and aim,
      * inside both the 0.35 stand tolerance and the 0.6 deck-height check) and residual below 0.1
      * blocks (the client's pose has caught up to the server's). Requiring all 20 rather than the
-     * latest sample refuses one still instant in the middle of a swing. Absent numbers read as NaN
-     * and fail both comparisons, so a record without its measurements cannot pass it.</p>
+     * latest sample refuses one still instant while the hull is still braking. The cut key stays held
+     * until that link holds, so the zero setpoint has reached the flight computer and held for those
+     * ticks before the key goes up; releasing it then leaves the setpoint at zero, so the hull keeps
+     * hovering while he walks. Absent numbers read as NaN and fail both comparisons, so a record
+     * without its measurements cannot pass it.</p>
      */
     private void awaitHullAtRestForDeckWork(int budget) throws Exception {
-        long restMark = clientEvents().mark();
-        clientEvents().awaitMatching(restMark, "pose_tick", since -> {
-            java.util.List<String> ticks = Events.records(since);
-            if (ticks.size() < 20) {
-                return false;
-            }
-            for (int i = ticks.size() - 20; i < ticks.size(); i++) {
-                String record = ticks.get(i);
-                double step = Events.number(record, "step");
-                double residual = Events.number(record, "residual");
-                if (!(step < 0.005D) || !(residual < 0.1D)) {
+        input().holdKey(Keyboard.KEY_X);
+        try {
+            long restMark = clientEvents().mark();
+            clientEvents().awaitMatching(restMark, "pose_tick", since -> {
+                java.util.List<String> ticks = Events.records(since);
+                if (ticks.size() < 20) {
                     return false;
                 }
-            }
-            return true;
-        }, "the last 20 client pose_tick records each with step < 0.005 blocks per client tick and "
-                + "residual < 0.1 blocks",
-                "the hull the pilot is seated in must come to rest in the client's frame before he "
-                        + "stands up to do deck work in the space cell",
-                budget * 5);
+                for (int i = ticks.size() - 20; i < ticks.size(); i++) {
+                    String record = ticks.get(i);
+                    double step = Events.number(record, "step");
+                    double residual = Events.number(record, "residual");
+                    if (!(step < 0.005D) || !(residual < 0.1D)) {
+                        return false;
+                    }
+                }
+                return true;
+            }, "the last 20 client pose_tick records each with step < 0.005 blocks per client tick and "
+                    + "residual < 0.1 blocks",
+                    "with the pilot's throttle cut held, the hull the pilot is seated in must brake "
+                            + "to a hover in the client's frame and keep a zero cruise setpoint "
+                            + "before he stands up to do deck work in the space cell",
+                    budget * 30);
+        } finally {
+            input().releaseKey(Keyboard.KEY_X);
+        }
     }
 
     /** He takes the seat again, exactly the way he took it the first time: aim at it and press use. */
