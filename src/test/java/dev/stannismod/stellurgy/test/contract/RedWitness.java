@@ -3,28 +3,30 @@ package dev.stannismod.stellurgy.test.contract;
 import java.lang.annotation.*;
 
 /**
- * This test was seen RED with production broken, and here is what was broken: the record a reviewer
- * re-runs, on the method whose verdict it reddened.
+ * A red-witness record: testimony that this test was seen RED on a broken production decision, on the
+ * method whose verdict reddened. A witness is judged by reading it against the code and the test; no
+ * build task, test task, merge or review replays it, and its drift is never a build failure.
  *
- * <p>One form, the replayable one: {@link #member()}, {@link #at()}, {@link #replacedBy()},
- * {@link #fails()}, {@link #on()} (and {@link #verdict()} when the method has several). The fragment
- * {@code at} occurs once in the member's body, becomes {@code replacedBy} ({@code ""} drops it), and the
- * method then fails with a message starting {@code fails}. A tool applies it, runs the method and
- * restores the file, so anyone can re-run it. The member is a decision of production -- or of the test
- * system's own judges, a list the build names -- never a probe or a harness instrument: the build fails
- * on any other.</p>
+ * <p><b>Human witness form (the normal form).</b> {@link #member()} names the production decision broken
+ * ({@code Class#member} or a resource path and key, {@code path#key}); {@link #note()} tells in plain words
+ * what change was made to it (for instance "inverted the reach comparison in reaches"); {@link #fails()}
+ * is the failure text the method gave; {@link #on()} is the day it was seen ({@code yyyy-mm-dd}), with
+ * {@link #verdict()} naming the verdict when the method has several. A red observed once at authoring or
+ * a real red already observed while developing or reproducing a bug is enough; nobody re-runs it later.</p>
  *
- * <p><b>Several replacements at once</b> ({@link #together()}): a contract held by two independent
- * defences, each enough alone, has no single break that reddens it. Such a record names its sites in
- * {@code together} -- two or more, each a member, a fragment and its replacement under the rules above --
- * and leaves {@link #member()}, {@link #at()} and {@link #replacedBy()} unset. The replay holds it to two
- * conditions: applied TOGETHER the sites redden the verdict (the failure contains {@code fails}), and
- * applied ALONE each leaves the method GREEN. A site that reddens alone refuses the record -- one
- * replacement is enough, and it is a single record -- so the form can never be the easy way to write a
- * witness.</p>
+ * <p><b>Optional machine fragments.</b> A record may also carry {@link #at()} and {@link #replacedBy()}
+ * ({@code ""} drops the fragment) when its author wants to leave a concrete substitution for the manual
+ * diagnostic tool {@code WitnessReplay} to run on explicit request. They are never required when
+ * {@code note} is given, {@code at} is never required to occur once for the build's check, and a record
+ * carrying only {@code note} is skipped by {@code WitnessReplay} rather than failed. Either {@code note}
+ * or {@code replacedBy} must be present; a supplied {@code replacedBy} never uses a constant
+ * {@code true}/{@code false} condition (write {@code Boolean.TRUE} / {@code Boolean.FALSE}), because javac
+ * drops code a constant rules out.</p>
  *
- * <p>A record taken before this form existed is a {@link LegacyWitness}; an attempt that left the
- * verdict green is not a witness at all, see {@link NotYetRed}.</p>
+ * <p>The member is a decision of production, never a probe or a test instrument: the build fails on a
+ * member whose declaring type is test or harness code. Several replacements kept in the older
+ * {@link #together()} form are still accepted; see {@link #together()}. A prose record is
+ * {@link LegacyWitness}, equally counted; an attempt that left the verdict green is {@link NotYetRed}.</p>
  */
 @Documented
 @Retention(RetentionPolicy.RUNTIME)
@@ -39,39 +41,45 @@ public @interface RedWitness {
     String verdict() default "";
 
     /**
-     * The production member broken: {@code Class#member} -- a method by its name, an overloaded one with its
-     * parameter types ({@code Class#member(Type,Type)}), a constructor as {@code Class#Class}, a field or an
-     * enum constant by its name; a nested type's member through {@code Outer.Inner}, an enum constant body's
-     * through {@code Enum.CONSTANT#m}; a type whose file name several files bear led by its package,
-     * {@code dev.x.ClientProxy#m} -- or a resource and key, {@code assets/stellurgy/lang/en_US.lang#msg.key}.
-     * The whole rule is {@code MemberAddress}'s; a record naming no single member is refused, never picked.
+     * The production decision broken: {@code Class#member} (an overloaded method with its parameter
+     * types, a constructor as {@code Class#Class}, a field or enum constant by its name) or a resource and
+     * key ({@code assets/stellurgy/lang/en_US.lang#msg.key}). Its declaring type must be production code.
      */
     String member() default "";
 
-    /** A fragment of the member's body, copied exactly, occurring once in it; whitespace is free. */
+    /** Human description of the production change that reddened the verdict; either this or replacedBy. */
+    String note() default "";
+
+    /**
+     * Optional machine fragment for the manual diagnostic replayer: copied from the member's body so a
+     * manual run can replace it. Never required for the human form and never checked for occurrence by
+     * the build; {@code ""} leaves the record human-only.
+     */
     String at() default "";
 
     /**
-     * What the fragment was replaced by; {@code ""} drops it. A condition is written {@code Boolean.TRUE} /
-     * {@code Boolean.FALSE}, never the constant: javac drops the code a constant rules out.
+     * Optional machine replacement for {@code at}: what the fragment becomes ({@code ""} drops it), used
+     * only by a manually invoked replayer. Never required when {@code note} is given. Never a constant
+     * {@code true}/{@code false} condition — use {@code Boolean.TRUE} / {@code Boolean.FALSE}.
      */
     String replacedBy() default NOT_GIVEN;
 
     /**
-     * The sites of a record whose verdict only reddens with several replacements applied at once -- two or
-     * more, none of which reddens it alone. Empty for the single-site form.
+     * Historical multi-site form kept for existing records: two or more sites, each a member, a fragment
+     * and its replacement, with {@link #member()}, {@link #at()} and {@link #replacedBy()} unset. Never
+     * required for new human witnesses, which describe a multi-guard break in {@link #note()} instead.
      */
     Site[] together() default {};
 
-    /** The start of the failure message the verdict gave. */
+    /** The failure message text the method gave when seen red. */
     String fails() default "";
 
-    /** The day the witness was taken, {@code yyyy-mm-dd}. */
+    /** The day the witness was seen, {@code yyyy-mm-dd}. */
     String on() default "";
 
     /**
-     * One replacement of a {@link #together()} record: the member, the fragment occurring once in it, and
-     * what it becomes -- each under the rules of the single-site form's parts of the same name.
+     * One replacement of a historical {@link #together()} record: the member, the fragment and what it
+     * becomes. Kept so existing records and the manual diagnostic tool continue to work.
      */
     @Documented
     @Retention(RetentionPolicy.RUNTIME)

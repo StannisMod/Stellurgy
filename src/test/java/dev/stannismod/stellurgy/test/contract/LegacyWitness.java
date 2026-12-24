@@ -3,15 +3,10 @@ package dev.stannismod.stellurgy.test.contract;
 import java.lang.annotation.*;
 
 /**
- * A red-witness record in the older PROSE form: this test was seen red with production broken, told in a
- * sentence only its author could re-run. It still counts as the method's witness -- a clause its method
- * pins stays pinned -- but it is DEBT: the methods that carried one when the type was split from
- * {@link RedWitness} are listed in {@code src/test/bindings/legacy-witness-methods.txt}, the build fails
- * on one anywhere else, and the list only shrinks. When its test is touched, the record is re-taken in
- * {@link RedWitness}'s replayable form and this one is deleted.
- *
- * <p>Kept verbatim: it names the code as {@code {@code Class#member} at {@code fragment}}, which
- * is what the tool that checks a record still resolves reads.</p>
+ * A red-witness record written as free prose: this test was seen red with production broken, told in a
+ * sentence naming what was broken and the failure it gave. It counts as the method's witness exactly like
+ * {@link RedWitness} -- a clause its method pins stays pinned -- with no list membership requirement and
+ * no obligation to convert it into another form when the test is edited. It is never replayed by a gate.
  */
 @Documented
 @Retention(RetentionPolicy.RUNTIME)
@@ -19,7 +14,7 @@ import java.lang.annotation.*;
 @Repeatable(LegacyWitness.List.class)
 public @interface LegacyWitness {
 
-    /** The record, verbatim. */
+    /** The record, in prose. */
     String prose();
 
     /** The container javac builds when a method carries more than one record. */

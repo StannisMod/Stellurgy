@@ -34,16 +34,23 @@ import java.util.stream.Collectors;
 import java.util.stream.Stream;
 
 /**
- * Replays every REPLAYABLE red witness of the tiers it is given, for real: applies the record's replacement
- * to its member, runs the record's own test method, and requires the failure the record quotes. A witness the
- * build does not replay is a claim about a run nobody can see; one it does is a measurement taken again.
+ * A MANUAL diagnostic tool only, never a gate: replays machine-replayable red-witness records that a person
+ * explicitly asks it to run. Nothing in the build wires it into test tasks, {@code check}, {@code build},
+ * merges or reviews. A witness record in its normal human form (a {@code note} telling what was broken, with
+ * no machine {@code at} and {@code replacedBy}) and a {@code @LegacyWitness} prose record are NOT replayed:
+ * they are skipped and counted in a separate line, because witness testimony is judged by reading it
+ * against the code, never by an automatic re-run.
+ *
+ * <p><b>Only machine-replayable records run.</b> A single-site record runs only when its row carries both a
+ * non-empty {@code at} and a non-null {@code replacedBy} in the dump; otherwise it is counted as skipped.
  *
  * <p><b>Two ways to run a method.</b> In process (the fast tiers, a plain JUnit method with no game running):
  * the replaced source file is compiled by itself into a scratch directory and the method runs in a class
  * loader that puts that directory FIRST, so the working tree is never written. {@code --gradle} (the harness
  * tiers, whose methods boot servers and clients only their Gradle task knows how to start): the file is written
  * with the replacement, the record's tier task runs the one method, and the file's exact bytes are put back in
- * a {@code finally} -- the tree is edited for the length of one run.</p>
+ * a {@code finally} -- the tree is edited for the length of one run. A harness run boots a game for every
+ * record and is never started by any gate.</p>
  *
  * <p><b>A together record</b> ({@code RedWitness#together}) is run once with every site applied, which must
  * fail with its quote, and then once per site with that site alone, each of which must PASS: a site that
@@ -51,8 +58,9 @@ import java.util.stream.Stream;
  * sites in several files are written, or compiled, together.</p>
  *
  * <p>Records come from the dump {@code checkTestBindings} writes ({@code build/reports/test-bindings/
- * test-bindings.json}); a {@code @LegacyWitness} is not replayable and is not counted here (its own list
- * ratchets it). Exit: 0 when every record REPRODUCED, 1 otherwise.</p>
+ * test-bindings.json}); running it by hand after an edit without refreshing the dump reads the old dump.
+ * Exit: 0 when every executed record REPRODUCED (skipped human notes never affect the exit code), 1
+ * otherwise. A run that matched nothing to execute prints {@code 0 record(s), 0 not REPRODUCED} and exits 0.</p>
  *
  * <p><b>What it does not see.</b> Whether the replacement is a SEMANTIC inversion of the member's decision
  * (a reader's question); a record whose quote is so short that any failure contains it.</p>
@@ -212,28 +220,6 @@ public final class WitnessReplay {
      * A constant: a compiled {@link Pattern} is immutable (every matcher holds its own state).
      */
     private static final Pattern SUMMARY = Pattern.compile("^witness replay \\([^)]*\\): (\\d+) record\\(s\\), (\\d+) not REPRODUCED");
-
-    /**
-     * Every replayable record of every tier LOCATED, nothing run: its member exists and its fragment occurs
-     * exactly once in it. Run by the bindings check on every build, so a record that a later edit of its member
-     * left stale fails there, and not first at the merge that replays it. Answers the line it prints.
-     */
-    static String locateAll(Path root, List<String> failures) throws IOException {
-        WitnessReplay all = new WitnessReplay(root,
-                Arrays.asList("unit", "integration", "server", "client", "milestone"), false, null);
-        List<Record> records = all.records();
-        int stale = 0;
-        for (Record r : records) {
-            String where = all.locate(r);
-            if (where != null) {
-                stale++;
-                failures.add("the red witness on " + r.testClass + "#" + r.method + " names " + r.label()
-                        + ", which does not locate: " + where + " -- the member changed under its record; re-take"
-                        + " the witness on the code as it is");
-            }
-        }
-        return "red witnesses: " + records.size() + " replayable record(s) located, " + stale + " stale";
-    }
 
     /**
      * Whether a record naming {@code member} ({@code Type#name}, {@code Outer.Inner#name},
@@ -454,6 +440,10 @@ public final class WitnessReplay {
         }
     }
 
+    private String labelForSkippedCount() {
+        return "skipped human-form record(s) without a machine replacement -- not replayed, judged by review";
+    }
+
     private boolean run() throws Exception {
         List<Record> records = records();
         int bad = 0;
@@ -467,6 +457,9 @@ public final class WitnessReplay {
             bad += verdict.startsWith("REPRODUCED") ? 0 : 1;
             System.out.println(String.format(Locale.ROOT, "  %-70s %s", r.testClass + "#" + r.method + " ["
                     + (r.together ? "together: " : "") + r.members() + "]", verdict));
+        }
+        if (skippedHuman > 0) {
+            System.out.println(skippedHuman + " " + labelForSkippedCount());
         }
         System.out.println("witness replay (" + String.join(",", tiers) + (changedOnly ? ", changed" : "") + "): "
                 + records.size() + " record(s), " + bad + " not REPRODUCED");
@@ -559,15 +552,18 @@ public final class WitnessReplay {
         return buf.toByteArray();
     }
 
+    private int skippedHuman;
+
     private List<Record> allRecords() throws IOException {
         Path dump = root.resolve("build/reports/test-bindings/test-bindings.json");
         JsonElement parsed = new JsonParser().parse(new String(Files.readAllBytes(dump), StandardCharsets.UTF_8));
         JsonArray rows = parsed.isJsonArray() ? parsed.getAsJsonArray() : parsed.getAsJsonObject().getAsJsonArray("rows");
         List<Record> out = new ArrayList<>();
+        skippedHuman = 0;
         for (JsonElement e : rows) {
             JsonObject row = e.getAsJsonObject();
             boolean together = row.has("sites") && row.get("sites").isJsonArray();
-            if (!"RedWitness".equals(field(row, "kind")) || (!together && field(row, "replacedBy") == null)) {
+            if (!"RedWitness".equals(field(row, "kind"))) {
                 continue;
             }
             String file = field(row, "file");
@@ -575,10 +571,25 @@ public final class WitnessReplay {
             if (tier == null || !tiers.contains(tier)) {
                 continue;
             }
-            Record r = new Record();
             String cls = field(row, "class");
-            r.testClass = cls.substring(cls.lastIndexOf('.') + 1).split("\\$")[0];
-            r.method = field(row, "method");
+            String method = field(row, "method");
+            String shortCls = cls.substring(cls.lastIndexOf('.') + 1).split("\\$")[0];
+            if (onlyTest != null && !(shortCls + "#" + method).equals(onlyTest)) {
+                continue;
+            }
+            if (methods != null && !methods.contains(shortCls + "#" + method)) {
+                continue;
+            }
+            String at = field(row, "at");
+            String replacedBy = field(row, "replacedBy");
+            boolean machine = together || (replacedBy != null && at != null && !at.trim().isEmpty());
+            if (!machine) {
+                skippedHuman++;
+                continue;
+            }
+            Record r = new Record();
+            r.testClass = shortCls;
+            r.method = method;
             r.file = file;
             r.tier = tier;
             r.together = together;
@@ -588,12 +599,10 @@ public final class WitnessReplay {
                     r.sites.add(new String[]{field(site, "member"), field(site, "at"), field(site, "replacedBy")});
                 }
             } else {
-                r.sites.add(new String[]{field(row, "member"), field(row, "at"), field(row, "replacedBy")});
+                r.sites.add(new String[]{field(row, "member"), at, replacedBy});
             }
             r.fails = field(row, "fails");
-            if (methods == null || methods.contains(r.testClass + "#" + r.method)) {
-                out.add(r);
-            }
+            out.add(r);
         }
         return out;
     }

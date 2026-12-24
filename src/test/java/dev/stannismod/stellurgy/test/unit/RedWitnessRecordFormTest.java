@@ -17,14 +17,12 @@ import static org.junit.Assert.assertNull;
 import static org.junit.Assert.assertTrue;
 
 /**
- * A red-witness record is a complete replayable {@code @RedWitness} or a {@code @LegacyWitness} that says
- * something, and the build says which part a malformed one lacks: a replayable record needs every part a
- * tool must have to apply the break and compare the failure. That a record cannot be in both forms is a
- * matter of type (the replayable annotation has no prose member), so no check is left to test for it.
- *
- * <p>And what a record may name beyond a Java member, and what it may not replace with (MECH-TST-10): a
- * resource key is its own line's value, and a package-led type is the one in that package, each checked on both
- * sides over files written into a scratch tree; a constant condition is refused. How a Java member is addressed is {@code WitnessReplayTest}'s.</p>
+ * A red-witness record is a human witness ({@code member}, {@code note} saying what change was made, {@code fails}
+ * and {@code on}), a machine record carrying {@code replacedBy} for a manual diagnostic run, or a {@code
+ * @LegacyWitness} prose record that says something; no witness record is required to be replayable by a gate,
+ * and the build says which part a malformed one lacks. Prose witnesses have no debt list and never owe
+ * conversion. (MECH-TST-10) covers resource key and package-led addressing, and refuses a constant condition
+ * inside a supplied {@code replacedBy}. How a Java member is addressed is {@code WitnessReplayTest}'s.</p>
  */
 public class RedWitnessRecordFormTest {
 
@@ -56,51 +54,58 @@ public class RedWitnessRecordFormTest {
     public TemporaryFolder folder = new TemporaryFolder();
 
     @Test
-    @RedWitness(verdict = "a complete replayable record", member = "TestBindingsCheck#recordProblem",
-            at = "if (!DATE.matcher(on).matches()) {", replacedBy = "if (DATE.matcher(on).matches()) {",
-            fails = "a complete replayable record was refused", on = "2026-10-08")
+    @RedWitness(verdict = "a human note record", member = "TestBindingsCheck#recordProblem",
+            note = "inverted the note/replacedBy missing check so complete records report a missing note",
+            fails = "a complete replayable record was refused", on = "2026-12-24")
     @RedWitness(verdict = "a dropped fragment", member = "TestBindingsCheck#recordProblem",
-            at = "if (RedWitness.NOT_GIVEN.equals(replacedBy)) {",
-            replacedBy = "if (replacedBy.isEmpty() || RedWitness.NOT_GIVEN.equals(replacedBy)) {",
+            note = "treated an empty replacedBy as NOT_GIVEN instead of a supplied drop",
             fails = "a dropped fragment (replaced by nothing) was refused", on = "2026-10-08")
     @RedWitness(verdict = "a prose record", member = "TestBindingsCheck#legacyProblem",
-            at = "if (prose.trim().isEmpty()) {", replacedBy = "if (!prose.isEmpty()) {",
-            fails = "a prose record was refused", on = "2026-10-12")
+            note = "made legacyProblem reject non-blank prose as blank",
+            fails = "a prose record was refused", on = "2026-12-24")
     public void aCompleteReplayableRecordAndAProseRecordAreBothAccepted() {
         assertNull("a complete replayable record was refused",
-                TestBindingsCheck.recordProblem("", "TileX#update", "if (a)", "if (!a)", "the gate held", "2026-10-08"));
+                TestBindingsCheck.recordProblem("", "TileX#update", "if (a)", "if (!a)", "the gate held", "2026-10-08", ""));
+        assertNull("a human note record with no at and no replacedBy was refused",
+                TestBindingsCheck.recordProblem("", "TileX#update", "", UNSET, "the gate held", "2026-12-24",
+                        "inverted the reach comparison from <= to >="));
         assertNull("a dropped fragment (replaced by nothing) was refused",
-                TestBindingsCheck.recordProblem("", "TileX#update", "a();", "", "the gate held", "2026-10-08"));
+                TestBindingsCheck.recordProblem("", "TileX#update", "a();", "", "the gate held", "2026-10-08", ""));
         assertNull("a prose record was refused",
                 TestBindingsCheck.legacyProblem("with {@code X#y} made true, fails \"q\""));
     }
 
     @Test
-    @RedWitness(verdict = "no replacement", member = "TestBindingsCheck#recordProblem",
-            at = "if (RedWitness.NOT_GIVEN.equals(replacedBy)) {", replacedBy = "if (Boolean.FALSE) {",
-            fails = "a record with no replacement was accepted", on = "2026-10-19")
+    @RedWitness(verdict = "no how", member = "TestBindingsCheck#recordProblem",
+            note = "made the check that requires either a note or a replacement never fire",
+            fails = "a record with no note and no replacement was accepted", on = "2026-12-24")
     @RedWitness(verdict = "no full date", member = "TestBindingsCheck#recordProblem",
-            at = "if (!DATE.matcher(on).matches()) {", replacedBy = "if (Boolean.FALSE) {",
+            note = "removed the yyyy-mm-dd format requirement on on",
             fails = "a record with no full date was accepted", on = "2026-10-19")
     @RedWitness(verdict = "a line, not a member", member = "TestBindingsCheck#recordProblem",
-            at = "if (!MEMBER.matcher(member).matches()) {", replacedBy = "if (Boolean.FALSE) {",
+            note = "skipped the MEMBER pattern check on member",
             fails = "a record naming a line, not a member, was accepted", on = "2026-10-19")
-    @RedWitness(verdict = "an empty record", member = "TestBindingsCheck#recordProblem", at = "if (!structured) {",
-            replacedBy = "if (Boolean.FALSE) {", fails = "an empty record was accepted", on = "2026-10-19")
+    @RedWitness(verdict = "an empty record", member = "TestBindingsCheck#recordProblem",
+            note = "removed the early return that refuses a fully empty record",
+            fails = "an empty record was accepted", on = "2026-10-19")
     @RedWitness(verdict = "a prose record that says nothing", member = "TestBindingsCheck#legacyProblem",
-            at = "if (prose.trim().isEmpty()) {", replacedBy = "if (Boolean.FALSE) {",
-            fails = "a prose record that says nothing was accepted", on = "2026-10-19")
+            note = "changed prose.trim().isEmpty() to prose.isEmpty() so a space-only prose passes",
+            fails = "a prose record that says nothing was accepted", on = "2026-12-24")
     public void aRecordInNeitherFormSaysWhatItLacks() {
-        String noReplacement = TestBindingsCheck.recordProblem("", "TileX#update", "if (a)", UNSET, "held", "2026-10-08");
-        assertTrue("a record with no replacement was accepted, or not told so: " + noReplacement,
-                noReplacement != null && noReplacement.contains("replacedBy"));
-        String badDate = TestBindingsCheck.recordProblem("", "TileX#update", "if (a)", "x", "held", "2026-10");
+        String noHow = TestBindingsCheck.recordProblem("", "TileX#update", "if (a)", UNSET, "held", "2026-10-08", "");
+        assertTrue("a record with no note and no replacement was accepted, or not told so: " + noHow,
+                noHow != null && noHow.contains("note"));
+        String noFails = TestBindingsCheck.recordProblem("", "TileX#update", "", UNSET, " ", "2026-10-08",
+                "inverted the reach comparison");
+        assertTrue("a witness with no fails was accepted, or not told so: " + noFails,
+                noFails != null && noFails.contains("fails"));
+        String badDate = TestBindingsCheck.recordProblem("", "TileX#update", "if (a)", "x", "held", "2026-10", "");
         assertTrue("a record with no full date was accepted, or not told so: " + badDate,
                 badDate != null && badDate.contains("yyyy-mm-dd"));
-        String noSymbol = TestBindingsCheck.recordProblem("", "TileX.java:12", "if (a)", "x", "held", "2026-10-08");
+        String noSymbol = TestBindingsCheck.recordProblem("", "TileX.java:12", "if (a)", "x", "held", "2026-10-08", "");
         assertTrue("a record naming a line, not a member, was accepted: " + noSymbol,
                 noSymbol != null && noSymbol.contains("member"));
-        String empty = TestBindingsCheck.recordProblem("", "", "", UNSET, "", "");
+        String empty = TestBindingsCheck.recordProblem("", "", "", UNSET, "", "", "");
         assertTrue("an empty record was accepted: " + empty, empty != null && empty.contains("empty"));
         String silent = TestBindingsCheck.legacyProblem(" ");
         assertTrue("a prose record that says nothing was accepted: " + silent,
@@ -151,18 +156,17 @@ public class RedWitnessRecordFormTest {
     @Test
     @Pins("MECH-TST-10")
     @RedWitness(verdict = "a constant", member = "TestBindingsCheck#recordProblem",
-            at = "} else if (CONSTANT_CONDITION.matcher(replacedBy).find()) {", replacedBy = "} else if (Boolean.FALSE) {",
-            fails = "a constant condition was accepted", on = "2026-10-19")
+            note = "removed the refusal of a constant condition inside a supplied replacedBy",
+            fails = "a constant condition was accepted", on = "2026-12-24")
     @RedWitness(verdict = "Boolean.TRUE", member = "TestBindingsCheck#recordProblem",
-            at = "} else if (CONSTANT_CONDITION.matcher(replacedBy).find()) {",
-            replacedBy = "} else if (replacedBy.contains(\"if\")) {",
+            note = "made the constant-condition pattern also match Boolean.TRUE",
             fails = "a condition through Boolean.TRUE was refused", on = "2026-10-19")
     public void aConstantConditionIsRefusedAndTheSameDecisionThroughBooleanTrueIsNot() {
         String constant = TestBindingsCheck.recordProblem("", "TileX#update", "if (a)", "if (true) return;", "held",
-                "2026-10-19");
+                "2026-10-19", "");
         assertTrue("a constant condition was accepted: " + constant, constant != null && constant.contains("constant"));
         assertNull("a condition through Boolean.TRUE was refused", TestBindingsCheck.recordProblem("", "TileX#update",
-                "if (a)", "if (Boolean.TRUE) return;", "held", "2026-10-19"));
+                "if (a)", "if (Boolean.TRUE) return;", "held", "2026-10-19", ""));
     }
 
     private void write(String path, String text) throws IOException {

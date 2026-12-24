@@ -83,7 +83,7 @@ Does NOT own: the `/stellurgytest` verb *catalogue* (that is `stellurgytest-prob
 | `RealDedicatedServerHarness` / `TestClient` | ext lib | server process + `/stellurgytest` command client (`client().execute(...)`) |
 | `Events` | `test/Events.java` | waits for an EVENT instead of sampling a value: `mark()` before the action, then `await(type)` / `assertChain(A,B,C)` over the side's ordered log — the server's is `test/trace/ServerEventLog`, an instance field of that server's `SideTrace` (a test mixin puts the `SideTrace` on the `MinecraftServer`), fed by the stateless `ServerEventRecorder` and read through the probe's `invoke-static` (`ServerEventLog.markReply` / `sinceReply`); it replaced the production `command/test/TestEventLog`, now deleted, so a shipped game carries no log. `markInstrumented()` additionally asserts the test-only mixins were installed, without which a mixin-sourced absence means nothing |
 | `TestTrace` / `test/mixin/` | `test/trace/TestTrace.java`, `test/mixin/*` | the test-only mixin tree and its side router. Queued in a harness-launched JVM only (`mixins.stellurgy.test.json`, named in the harness coremod's own code, `ForgeTestCoreMod.CONSUMER_CONFIG`), so an observation a test needs never becomes a line a shipped game runs |
-| `TestBindingsCheck` | `test/contract/TestBindingsCheck.java:551` | reads clause introductions in topological Git order, including per-parent merge diffs, so a definition committed only by a merge still supplies an older `FOR:` source; unread history remains a failure [V] |
+| `TestBindingsCheck` | `test/contract/TestBindingsCheck.java:635` | reads clause introductions in topological Git order, including per-parent merge diffs, so a definition committed only by a merge still supplies an older `FOR:` source; unread history remains a failure [V] |
 | `MachineRecipeEndToEndKit` | `test/server/MachineRecipeEndToEndKit.java:44` | generic recipe-pipeline fixture driver; parses `/stellurgytest` JSON hatch positions, no hardcoded item/fluid identities |
 | `WorldCommandFixtures` | `test/server/WorldCommandFixtures.java` | shared `/stellurgytest world`/`dim` command fixtures (no `@Test`) |
 | `ClientGuiTestSupport` | `test/client/ClientGuiTestSupport.java` | client GUI helper (no `@Test`) |
@@ -227,32 +227,35 @@ implementations `[V]`.
   line and no other line, in any other file the whole file, which must contain the key
   (`test/contract/WitnessReplay.java`, `resourceSpan`). A type whose file name more than one file bears
   is named led by its package (`dev.x.ClientProxy#m`), which keeps only the file in that package
-  (`test/contract/WitnessReplay.java`, `typeFile`). A replacement whose condition is the constant
-  `true`/`false` is refused: javac drops the code it rules out, and a test mixin aimed there leaves the
-  server unable to boot (`TestBindingsCheck#recordProblem`) [V]
+  (`test/contract/WitnessReplay.java`, `typeFile`). A supplied `replacedBy` whose condition is the
+  constant `true`/`false` is refused: javac drops the code it rules out (`TestBindingsCheck#recordProblem`,
+  `test/contract/TestBindingsCheck.java:690`) [V]
   [T `RedWitnessRecordFormTest#aLangKeyIsItsOwnLinesValue`, `#aPackageLedTypeNamesTheOneInItsPackage`,
   `#aConstantConditionIsRefusedAndTheSameDecisionThroughBooleanTrueIsNot`].
-- **MECH-TST-11 — how a red-witness record's health is judged, and what each gate cannot see.**
-  Three gates, none complete. `checkTestBindings` is FORM-fresh: it rewrites the bindings dump
-  and proves every record's member and `at` fragment locate in the compiled tree
-  (`test/contract/TestBindingsCheck.java:203-214`; `WitnessReplay.locateAll`,
-  `test/contract/WitnessReplay.java:221-235`) — it says nothing about whether the record's
-  sabotage still reddens its method, and a dead record passes it green (INV-TST-21). A REPLAY
-  is RUN-fresh: the record's replacement applied, its method run, its quoted failure required
-  (`build.gradle:472-479`, `replayHarnessWitnesses`) — the only gate that measures the record's
-  truth, at a booted tier per shard. A replay child builds its own gradle command line, so the
-  caller's client pins (window, scale, FBO, language) reach it only through an explicit `-P`
-  forward off the replay task's `witness.*` system properties (`build.gradle:549-553`,
-  `WitnessReplay.throughGradle:816-822` — `test/contract/WitnessReplay.java`): a child gradle
-  sees neither the parent's `-P` flags nor its project-property environment, an absent pin
-  appends nothing so an unflagged replay's child command line is byte-identical to the base
-  child's, and the pins a child does receive are applied by that child build's own harness
-  wiring (`build.gradle:918-941`); without the forward a window-dependent client record
-  replays at the child's 640x480 default and reports DIFFERENT on cursor geometry alone. Between them a REVIEW reads the record against the current
-  code — the quoted assert's order in the method, the sabotage against the scenario's
-  preconditions, the anchor against the mixin config — and is the default gate; a replay is
-  spent on an edited record, a sampled audit of a merge wave, or a structurally changed member.
-  [V]
+- **MECH-TST-11 — what binds a witness record to a clause, what no gate proves, and where replays live.**
+  A `[T]` clause is PINNED by `PinMap` when a named method carries `@Pins(anchor)` and at least one witness
+  (`@RedWitness` or `@LegacyWitness`) and runs in a test task (`test/contract/PinMap.java:465`); neither
+  witness type is debt and neither owes re-take when code moves (`test/contract/TestBindingsCheck.java:983`,
+  `test/contract/TestBindingsCheck.java:1022`). A `@RedWitness` in human form names its `member`, `note`
+  (what change was made), `fails` and `on`; `at` is never required
+  (`test/contract/TestBindingsCheck.java:690`). `checkTestBindings` proves **binding and non-empty form
+  only**: it checks pins and anchors, required form parts and the member's declaring type in production
+  (`test/contract/TestBindingsCheck.java:563`), and writes the bindings dump
+  (`test/contract/TestBindingsCheck.java:216-220`) — it does **not** locate `at` fragments or resolve
+  overloads and never executes a record (INV-TST-21). No gate replays witnesses: `testUnit` and
+  `testIntegration` have no replay finalizer and `check` runs none (`build.gradle:425-433`,
+  `build.gradle:470-474`). `WitnessReplay` (`test/contract/WitnessReplay.java:37-47`) is a **manual
+  diagnostic tool only**, invoked explicitly by task with a named target (`-PwitnessTest` or
+  `-PwitnessMethods`; bare invocation refuses, `build.gradle:475-508`, `build.gradle:510-537`,
+  `build.gradle:539-574`); it replays only records carrying a machine `at` and `replacedBy` (or
+  historical `together` sites) and skips human `note` records
+  (`test/contract/WitnessReplay.java:583-589`). In its manual in-process mode the replaced file compiles
+  alone into a scratch class loader; in `--gradle` mode it writes files, runs the tier task and restores
+  bytes (`test/contract/WitnessReplay.java:37-47`, `throughGradle` at
+  `test/contract/WitnessReplay.java:798`), forwarding client window/scale/FBO/language pins via
+  `witness.*` properties (`test/contract/WitnessReplay.java:825-831`, `build.gradle:566-571`). Whether a
+  record describes a break that reaches this verdict first is judged by reading in review, never by a
+  replay gate [V].
 
 ## Subsystem → test coverage map
 
@@ -373,8 +376,9 @@ nothing about whether it triggers.
   there; maintainer ruling 2026-10-17, *"да"* on widening it. Pinned by
   `PinMapTest#anAnchorWithALetterBeforeOrAfterItsDigitsIsAClause`.
 - **INV-TST-11 [T][SYS]** A red-witness record whose `member` is an overloaded method name with no
-  parameter list names no member: the build refuses it, and the refusal lists every overload's
-  parameter types. The judge never picks one (`test/contract/MemberAddress.java`, `resolve`). Pinned by
+  parameter list names no overload: the member locator refuses it and lists every overload's parameter
+  types, never picking the first, while `checkTestBindings` checks only the member's shape and declaring
+  type (`test/contract/MemberAddress.java`, `resolve`; `test/contract/TestBindingsCheck.java:563`). Pinned by
   `WitnessReplayTest#anOverloadedNameWithoutParametersIsRefusedNamingEachOverload`. FOR: maintainer ruling
   2026-10-19, *"оформляй"* (gloss: "file it" — said of the report that the replayer resolved an
   overloaded name to its first declaration without saying so, could not address a nested type's member and
@@ -448,24 +452,29 @@ nothing about whether it triggers.
   FOR: the refusal is loud by design — measured 2026-10-16, a payload `"type"` silently retyped every
   record it touched — but it read the payload as a flat substring, and measured 2026-12-16 a survey
   dump's nested `entities[].type` refused every crewed preflight record and aborted its build.
-- **INV-TST-20 [V][SYS]** A replay reads the bindings dump as it stands on disk, never the
-  source tree: `replayHarnessWitnesses` resolves `build/reports/test-bindings/test-bindings.json`
-  (`test/contract/WitnessReplay.java:563`, stated at `:53-54`) and only `checkTestBindings`
-  rewrites that dump (`test/contract/TestBindingsCheck.java:203-208`). A record edited after the
-  last checker run is replayed in its OLD form — a healthy re-take reads NOT-RED, a removed
-  record matches nothing and reads `0 record(s)` — and nothing in the replay output names the
-  staleness. Regenerate the dump after any record edit, then replay.
-  FOR: the replay is the record's only run-fresh gate; a stale dump makes it measure a record
-  that no longer exists.
-- **INV-TST-21 [V][SYS]** `checkTestBindings` proves form-freshness only: every record's member
-  exists and its `at` fragment occurs exactly once in it (`WitnessReplay.locateAll`,
-  `test/contract/WitnessReplay.java:221-235`, run from `test/contract/TestBindingsCheck.java:209`).
-  It cannot see whether a record's sabotage still reddens its method — a record whose scenario
-  neutralizes the replacement, or whose member's decision moved to a second mechanism, passes
-  the checker green and is dead testimony until a replay or a review of the scenario catches it.
-  A green checker run is never record health.
-  FOR: a record-health claim must name the gate that produced it; the checker's green is
-  citable as form-fresh only.
+- **INV-TST-20 [V][SYS]** A manual replay reads the bindings dump on disk as it stands, never the
+  annotations: `WitnessReplay` reads `build/reports/test-bindings/test-bindings.json`
+  (`test/contract/WitnessReplay.java:558`) and only `checkTestBindings` rewrites that dump
+  (`test/contract/TestBindingsCheck.java:216-220`). The Gradle replay tasks all declare `dependsOn
+  'checkTestBindings'` (`build.gradle:507, 536, 573`), so invoking them through Gradle refreshes the
+  dump first; invoking `WitnessReplay`'s `main` directly without Gradle replays whatever dump was last
+  written — an edited record replays in its old form and a removed one matches nothing, without the
+  output naming the staleness. This matters only when someone deliberately runs the manual diagnostic
+  tool; no gate or review step runs it.
+  FOR: a manual replay measures records from a dump file, and a caller who bypasses Gradle's dependency
+  on the writer can be measuring an older dump than the source they edited.
+- **INV-TST-21 [V][SYS]** `checkTestBindings` proves binding and non-empty form only, never witness
+  health or test sensitivity: it checks that a named pin method carries the anchor and a witness
+  (`test/contract/PinMap.java:465`), that the record's required human or machine fields are non-empty
+  (`test/contract/TestBindingsCheck.java:690`) and that its member's declaring type is production code
+  (`test/contract/TestBindingsCheck.java:563`), and never locates `at` or executes any method
+  (`test/contract/TestBindingsCheck.java:216-221`). A record whose member has no
+  live callers, or whose described break a scenario neutralizes, passes the checker green
+  (`test bindings: OK`); a historical `at` fragment that no longer matches the source also passes
+  green. Only reading the test and production path together in review judges whether the verdict
+  guards the clause, and a green checker run is never cited as evidence that a test can fail.
+  FOR: a green checker result is citable only for the property it measured — binding and form presence —
+  never for sensitivity of a test to a broken decision.
 
 - **INV-TST-22 [T][SYS]** A clause defined as a heading is a clause of the map: a markdown heading of
   any level whose text opens with the anchor followed by whitespace or the end of the line. The shape
