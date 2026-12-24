@@ -242,11 +242,13 @@ implementations `[V]`.
   (`build.gradle:472-479`, `replayHarnessWitnesses`) — the only gate that measures the record's
   truth, at a booted tier per shard. A replay child builds its own gradle command line, so the
   caller's client pins (window, scale, FBO, language) reach it only through an explicit `-P`
-  forward off the replay task's `witness.*` system properties (`build.gradle:547-553`,
-  `WitnessReplay.throughGradle:808-821` — `test/contract/WitnessReplay.java`): a child gradle
-  sees neither the parent's `-P` flags nor its project-property environment, and without the
-  forward a window-dependent client record replays at the child's 640x480 default and reports
-  DIFFERENT on cursor geometry alone. Between them a REVIEW reads the record against the current
+  forward off the replay task's `witness.*` system properties (`build.gradle:549-553`,
+  `WitnessReplay.throughGradle:816-822` — `test/contract/WitnessReplay.java`): a child gradle
+  sees neither the parent's `-P` flags nor its project-property environment, an absent pin
+  appends nothing so an unflagged replay's child command line is byte-identical to the base
+  child's, and the pins a child does receive are applied by that child build's own harness
+  wiring (`build.gradle:918-941`); without the forward a window-dependent client record
+  replays at the child's 640x480 default and reports DIFFERENT on cursor geometry alone. Between them a REVIEW reads the record against the current
   code — the quoted assert's order in the method, the sabotage against the scenario's
   preconditions, the anchor against the mixin config — and is the default gate; a replay is
   spent on an edited record, a sampled audit of a merge wave, or a structurally changed member.
