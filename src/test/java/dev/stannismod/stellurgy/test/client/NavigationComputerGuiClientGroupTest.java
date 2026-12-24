@@ -461,10 +461,14 @@ public class NavigationComputerGuiClientGroupTest extends AbstractSharedClientTe
     // ── 4. the item-only tooltip rule ──────────────────────────────────────────
 
     @Pins("INV-IVC-10")
+    // The quoted failure is the SEATING assert, not the open assert: this mutation breaks the
+    // SERVER element only, the client screen is still GuiNavigationComputer (the client handler
+    // is untouched), so the screen-class assert in openConsoleByUseKey passes and the fall-through
+    // first redden the ship slot the client container no longer receives (replay-measured).
     @RedWitness(member = "dev.stannismod.stellurgy.inventory.GuiHandler#getServerGuiElement",
             at = "if (isNavComputerGui(ID, world, x, y, z)) {",
             replacedBy = "if (Boolean.FALSE && isNavComputerGui(ID, world, x, y, z)) {",
-            fails = "opening navigation console via use key must show GuiNavigationComputer, not GuiModular",
+            fails = "the seeded crystal must sit in the ship slot for the tooltip check",
             verdict = "nav-gui-falls-through-to-libvulpes",
             on = "2026-12-24")
     @Test
