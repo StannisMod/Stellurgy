@@ -613,6 +613,60 @@ public class NavStarMapMathUnitTest {
         }
     }
 
+    /**
+     * INV-NVG-17, INV-NVG-18: a pin named in a zone lattice plots at its fractional galactic
+     * sectors (the anchor cell plus the zone-relative blocks), so on the system map it lands a
+     * few pixels from its primary star and merges into the star's cluster, never at the raw
+     * zone triple.
+     */
+    @Test
+    @Pins({"INV-NVG-17", "INV-NVG-18"})
+    @RedWitness(member = "dev.stannismod.stellurgy.navigation.NavMapProjection#galacticSectorsOf",
+            at = "dev.stannismod.stellurgy.space.AbsolutePos abs = dev.stannismod.stellurgy.space.CellFrames.STATIC.absoluteOf(pos, 0L);",
+            replacedBy = "dev.stannismod.stellurgy.space.AbsolutePos abs = dev.stannismod.stellurgy.space.AbsolutePos.ofSectorLocal(pos.sectorX(), pos.sectorY(), pos.sectorZ(), 0L, 0L, 0L);",
+            fails = "a zoned pin's galactic sectors are its anchor cell plus its zone-relative blocks, not the raw zone triple",
+            on = "2026-12-24", verdict = "zoned-pin-plotted-at-raw-zone-sectors")
+    public void projectionPlotsZonedPinsThroughTheirStaticCellFrame() {
+        GalacticCoord star = GalacticCoord.ofSectorLocal(19L, 0L, 0L, 0L, 0L, 0L);
+        GalacticCoord zonedPin = GalacticCoord.inZone("19_0_0", 7200L, 2L, 3L, 1L, 400L, 500L, 600L);
+        double[] sectors = NavMapProjection.galacticSectorsOf(zonedPin);
+        assertEquals("a zoned pin's galactic sectors are its anchor cell plus its zone-relative"
+                        + " blocks, not the raw zone triple",
+                19.0 + 14800.0 / GalacticCoord.CELL, sectors[0], 1e-12);
+        assertEquals("the zone-relative blocks count on the north axis",
+                22100.0 / GalacticCoord.CELL, sectors[1], 1e-12);
+        assertEquals("the zone-relative blocks count on the deep axis",
+                7800.0 / GalacticCoord.CELL, sectors[2], 1e-12);
+
+        NavMapProjection.Units units = new NavMapProjection.Units(1000.0, 0.0005);
+        double[] starPoint = NavMapProjection.project(star, 19.0, 0.0, 0.0,
+                NavMapProjection.Plane.XZ, 4.0, NavMapProjection.ScaleMode.SYSTEM, units, 0.0, 0.0);
+        assertEquals("the star itself sits on the map centre", 194.0, starPoint[0], 1e-9);
+        assertEquals(98.0, starPoint[1], 1e-9);
+        double[] pinPoint = NavMapProjection.project(zonedPin, 19.0, 0.0, 0.0,
+                NavMapProjection.Plane.XZ, 4.0, NavMapProjection.ScaleMode.SYSTEM, units, 0.0, 0.0);
+        // 14800 blocks east and 7800 deep at 16000 blocks per AU is 0.925 by 0.4875 AU, so the
+        // pin lands 3.7 px east and 1.95 px south of the centre, not where the raw zone triple
+        // (2, 3, 1) would put it, far off the canvas.
+        assertEquals("the zoned pin lands 3.7 px east and 1.95 px south of the centre in system"
+                        + " scale, not at the raw zone triple's position",
+                194.0 + 0.925 * 4.0, pinPoint[0], 1e-9);
+        assertEquals(98.0 + 0.4875 * 4.0, pinPoint[1], 1e-9);
+
+        List<CrystalEntry> sky = Arrays.asList(
+                new CrystalEntry(star, "Alderamin", SystemBodyKind.STAR, InfoTier.TELESCOPE, 0L,
+                        Constants.INVALID_PLANET),
+                new CrystalEntry(zonedPin, "Alderamin b", SystemBodyKind.MOON, InfoTier.TELESCOPE,
+                        0L, Constants.INVALID_PLANET));
+        List<NavMapClusters.Cluster> clusters = NavMapClusters.build(sky, coord -> NavMapProjection
+                .project(coord, 19.0, 0.0, 0.0, NavMapProjection.Plane.XZ, 4.0,
+                        NavMapProjection.ScaleMode.SYSTEM, units, 0.0, 0.0));
+        assertEquals("a zoned companion plotted 4.18 px from its primary star merges into the"
+                + " star's cluster", 1, clusters.size());
+        assertEquals("and the merged cluster carries the star's label",
+                "Alderamin", NavMapClusters.labelTextFor(clusters.get(0), sky));
+    }
+
     /** A planet entry naming a body, placed by sector on the test's own projector grid. */
     private static CrystalEntry planetAt(long sectorX, long sectorY, String name) {
         return new CrystalEntry(GalacticCoord.ofSectorLocal(sectorX, sectorY, 0L, 0L, 0L, 0L),

@@ -63,15 +63,15 @@ public final class NavMapProjection {
 
     /**
      * Project {@code pos} onto the map canvas: {@code {sxLocal, syLocal}} in canvas-local pixels
-     * for the given plane, camera (fractional sectors), pixels-per-unit, scale mode, units and
+     * for the given plane, camera (fractional galactic sectors), pixels-per-unit, scale mode, units and
      * D3 view angles. The flat planes ignore the angles.
      */
     public static double[] project(GalacticCoord pos, double camSecX, double camSecY, double camSecZ,
                                    Plane plane, double pxPerUnit, ScaleMode scaleMode, Units units,
                                    double yawDeg, double pitchDeg) {
-        double uX = units.toUnit(pos.sectorX() - camSecX, scaleMode);
-        double uY = units.toUnit(pos.sectorY() - camSecY, scaleMode);
-        double uZ = units.toUnit(pos.sectorZ() - camSecZ, scaleMode);
+        double uX = units.toUnit(galacticSectorsOf(pos)[0] - camSecX, scaleMode);
+        double uY = units.toUnit(galacticSectorsOf(pos)[1] - camSecY, scaleMode);
+        double uZ = units.toUnit(galacticSectorsOf(pos)[2] - camSecZ, scaleMode);
         if (plane == Plane.XZ) {
             return new double[] {194.0 + uX * pxPerUnit, 98.0 + uZ * pxPerUnit};
         }
@@ -158,5 +158,18 @@ public final class NavMapProjection {
     /** The pixels-per-unit actually in force: chart pixels per ly, or system pixels per AU. */
     public static double effectiveScale(ScaleMode mode, double chartPxPerLy, double systemPxPerAu) {
         return mode == ScaleMode.CHART ? chartPxPerLy : systemPxPerAu;
+    }
+
+    /**
+     * The fractional galactic sectors of {@code pos}: a coordinate named in any zone lattice is
+     * converted through its static cell frame, so the plotted position and the camera subtraction
+     * share one lattice. The camera and the pan and zoom deltas are galactic sectors already, and
+     * {@link Units} counts sectors at {@link GalacticCoord#CELL} blocks each.
+     */
+    public static double[] galacticSectorsOf(GalacticCoord pos) {
+        dev.stannismod.stellurgy.space.AbsolutePos abs = dev.stannismod.stellurgy.space.CellFrames.STATIC.absoluteOf(pos, 0L);
+        return new double[] {abs.sectorX() + (double) abs.localX() / (double) GalacticCoord.CELL,
+                abs.sectorY() + (double) abs.localY() / (double) GalacticCoord.CELL,
+                abs.sectorZ() + (double) abs.localZ() / (double) GalacticCoord.CELL};
     }
 }

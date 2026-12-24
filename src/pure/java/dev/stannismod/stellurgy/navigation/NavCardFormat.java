@@ -60,16 +60,16 @@ public final class NavCardFormat {
     /**
      * The card's distance line: {@code dist_au} when the static-frame separation from
      * {@code shipCoord} to {@code pinCoord} is under {@code blocksPerLy}, else {@code dist_ly};
-     * {@code dist_unknown} when there is no ship coordinate to measure from. The number is
-     * pre-formatted here with {@code %.2f} in {@link Locale#ROOT}, so the dot is decided by the
-     * line's law and not by whoever renders it.
+     * {@code dist_unknown} when there is no ship coordinate to measure from. The separation runs
+     * through both cells' frames ({@code CellFrames.STATIC}), so a zoned entry always yields a
+     * number; it is pre-formatted {@code %.2f} in {@link Locale#ROOT}, by the line's law alone.
      */
     public static NavLineSpec distanceLineSpec(GalacticCoord shipCoord, GalacticCoord pinCoord,
                                                double blocksPerAu, double blocksPerLy) {
         if (shipCoord == null) {
             return NavLineSpec.raw("msg.navcomputer.dist_unknown", "muted", false);
         }
-        double distanceBlocks = shipCoord.staticFrameDistanceTo(pinCoord);
+        double distanceBlocks = dev.stannismod.stellurgy.space.CellFrames.STATIC.distanceBetween(shipCoord, pinCoord, 0L);
         if (distanceBlocks < blocksPerLy) {
             return NavLineSpec.fmt("msg.navcomputer.dist_au", "text",
                     String.format(Locale.ROOT, "%.2f", distanceBlocks / blocksPerAu));

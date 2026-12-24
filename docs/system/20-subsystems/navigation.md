@@ -282,16 +282,23 @@ a rolled-back clock.
   `NavStarMapMathUnitTest#clickDecisionSeparatesInspectPanAndDoubleClick`. Feeding the real screen's mouse
   gestures: [T] `NavigationComputerGuiClientGroupTest#mapInspectNeverDisarmsDoubleClickAndSetTargetAim`.
 - **INV-NVG-17** `[T][V]` The star map's projection is exact linear algebra over a fractional-sector camera that
-  is never rounded: the flat planes centre at (194, 98) and D3 at (200, 94), XY and YZ draw up as up, XZ draws
-  south as down, and pan and zoom are built on one shared exact inverse so the point under the cursor stays
-  under it through both. `NavMapProjection.java:69-90,100-113,120-127,136-146,149-161`. [T]
-  `NavStarMapMathUnitTest#projectionGoldenCentresAndCursorAnchoredZoom`.
+  is never rounded: a plotted coordinate named in any zone lattice is first mapped through its static cell
+  frame into fractional galactic sectors, the camera and the pan and zoom deltas are galactic sectors
+  already, and the screen's camera setters — a fresh open, the ship button and Find — all set it from a
+  coordinate's fractional galactic sectors; the flat planes centre at (194, 98) and D3 at (200, 94), XY and
+  YZ draw up as up, XZ draws south as down, and pan and zoom are built on one shared exact inverse so the
+  point under the cursor stays under it through both. `NavMapProjection.java:69-90,100-113,120-127,136-146,149-161,163-174`;
+  `GuiNavigationComputer.java:186-188,482-484,578-580`. [T]
+  `NavStarMapMathUnitTest#projectionGoldenCentresAndCursorAnchoredZoom`,
+  `NavStarMapMathUnitTest#projectionPlotsZonedPinsThroughTheirStaticCellFrame`.
 - **INV-NVG-18** `[T][V]` Pins whose projected points fall within six pixels of a cluster's anchor merge into it,
   and a release hits an inside-plot anchor within eight; a primary star (or rogue planet) joining later takes
   the cluster's label and anchor; every entry is in exactly one cluster, and a cluster whose anchor left the
-  plot is not drawn, placed or hit but still exists, so a pan back needs no re-clustering.
-  `NavMapClusters.java:67-112,119-138,144-148`. [T]
-  `NavStarMapMathUnitTest#clustersMergeAtSixPixelsAndNameByPrimaryStar`.
+  plot is not drawn, placed or hit but still exists, so a pan back needs no re-clustering. A companion named
+  in its star's zone lattice plots through that frame a few pixels from the star and merges under the star's
+  label. `NavMapClusters.java:67-112,119-138,144-148`. [T]
+  `NavStarMapMathUnitTest#clustersMergeAtSixPixelsAndNameByPrimaryStar`,
+  `NavStarMapMathUnitTest#projectionPlotsZonedPinsThroughTheirStaticCellFrame`.
 - **INV-NVG-19** `[T][V]` A map label takes the first of its eight candidate offsets that lies inside the safe
   rect, overlaps no placed or declared rectangle, and keeps three pixels clear of every pin; a job with no
   such candidate is culled — its pin stays drawn and hit-testable — and placement never mutates what it is
@@ -308,9 +315,12 @@ a rolled-back clock.
   `NavStarMapMathUnitTest#textFitCutsWholeCodePointsAndMarksTheCut`.
 - **INV-NVG-22** `[T][V]` The selection card's distance line switches to light-years at exactly one light-year
   of separation, so the AU form never rounds to zero; without a ship coordinate it says unknown, never zero;
-  the kind and tier keys cover every body kind and tier, and the numbers are formatted under `Locale.ROOT`
-  by the line's law, not the machine's locale. `NavCardFormat.java:28-42,48-58,67-79`. [T]
-  `NavForecastAndCardUnitTest#cardDistanceSwitchesToLightYearsAtOneLy`.
+  the separation is the static-frame distance through both cells' frames (`CellFrames.STATIC`), so a galactic
+  ship coordinate and a zoned body entry always yield a number that counts the entry's zone width and local
+  offset; the kind and tier keys cover every body kind and tier, and the numbers are formatted under
+  `Locale.ROOT` by the line's law, not the machine's locale. `NavCardFormat.java:28-42,48-58,67-79`. [T]
+  `NavForecastAndCardUnitTest#cardDistanceSwitchesToLightYearsAtOneLy`,
+  `NavForecastAndCardUnitTest#cardDistanceMeasuresCrossLatticePairsThroughCellFrames`.
 - **INV-NVG-23** `[T][V]` A console's periodic server work fires at a phase fixed by its block position —
   `floorMod(31x + 17y + 13z, period)`, always inside `[0, period)` — so neighbouring consoles do not fire on
   the same tick of a cycle and a console's rhythm survives a restart unchanged. `NavPhase.java:24-26`. [T]

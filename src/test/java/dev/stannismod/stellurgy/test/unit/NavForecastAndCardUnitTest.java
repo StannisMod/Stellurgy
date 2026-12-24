@@ -327,6 +327,44 @@ public class NavForecastAndCardUnitTest {
     }
 
     /**
+     * INV-NVG-22: the distance runs through both cells' frames, so a galactic ship coordinate and
+     * a zoned body entry (a pair whose lattices differ) always yield a number: the entry's zone
+     * width and local offset both count, in AU under a light-year and in light-years past it.
+     */
+    @Test
+    @Pins("INV-NVG-22")
+    @RedWitness(member = "dev.stannismod.stellurgy.navigation.NavCardFormat#distanceLineSpec",
+            at = "double distanceBlocks = dev.stannismod.stellurgy.space.CellFrames.STATIC.distanceBetween(shipCoord, pinCoord, 0L);",
+            replacedBy = "double distanceBlocks = shipCoord.staticFrameDistanceTo(pinCoord.galacticCell().cellCentre());",
+            fails = "the card's AU distance counts a zoned pin's zone-relative blocks and local offset against a galactic ship cell",
+            on = "2026-12-24", verdict = "card-distance-collapsed-onto-the-zone-anchor-cell")
+    public void cardDistanceMeasuresCrossLatticePairsThroughCellFrames() {
+        Map<String, String> tr = new HashMap<String, String>();
+        tr.put("msg.navcomputer.dist_au", "Distance: %s AU");
+        tr.put("msg.navcomputer.dist_ly", "Distance: %s ly");
+        GalacticCoord ship = GalacticCoord.ofSectorLocal(19L, 0L, 0L, 1000L, 0L, 0L);
+        GalacticCoord zonedPin = GalacticCoord.inZone("19_0_0", 7200L, 1L, 2L, 3L, 100L, 200L, 300L);
+        // The pin stands one zone cell (7200 blocks) east plus 100 local, two north plus 200 and
+        // three deep plus 300 inside its anchor cell, against a ship 1000 blocks into that cell:
+        // 6300/14600/21900 blocks through both frames, 45.1066... AU at 600 blocks per AU.
+        assertEquals("the card's AU distance counts a zoned pin's zone-relative blocks and local"
+                        + " offset against a galactic ship cell",
+                "Distance: 45.11 AU",
+                NavCardFormat.distanceLineSpec(ship, zonedPin, 600.0, 1000000.0)
+                        .render(key -> tr.get(key)));
+        GalacticCoord shipAtCellOrigin = GalacticCoord.ofSectorLocal(19L, 0L, 0L, 0L, 0L, 0L);
+        GalacticCoord distantPin = GalacticCoord.inZone("25_3_7", 7200L, 1L, 0L, 0L, 500L, 0L, 0L);
+        // Six galactic cells east of the ship's cell plus one zone cell and 500 local, three
+        // cells north and seven deep: 310.2562... light-years at a million blocks per ly, past
+        // the boundary with the zone-relative blocks still counted.
+        assertEquals("past a light-year the cross-lattice pair keeps its zone-relative blocks in"
+                        + " the ly form",
+                "Distance: 310.26 ly",
+                NavCardFormat.distanceLineSpec(shipAtCellOrigin, distantPin, 600.0, 1000000.0)
+                        .render(key -> tr.get(key)));
+    }
+
+    /**
      * One forecast snapshot of the decision table: the numbers are the table's constants (a 2400
      * drive, a 32000-of-40000 burst, four capacitors of 80000, a 12 s cooldown, a 45 s ETA, 9000
      * of 12000 flight energy, 3 uncovered hull blocks) and the booleans say which lines the

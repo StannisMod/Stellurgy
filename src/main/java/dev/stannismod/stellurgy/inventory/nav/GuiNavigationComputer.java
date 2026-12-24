@@ -183,9 +183,9 @@ public class GuiNavigationComputer extends ExtendedGuiContainer {
         if (!cameraInitialised) {
             GalacticCoord ship = tile.syncedShipCoord();
             if (ship != null) {
-                camSecX = ship.sectorX();
-                camSecY = ship.sectorY();
-                camSecZ = ship.sectorZ();
+                camSecX = NavMapProjection.galacticSectorsOf(ship)[0];
+                camSecY = NavMapProjection.galacticSectorsOf(ship)[1];
+                camSecZ = NavMapProjection.galacticSectorsOf(ship)[2];
             }
             cameraInitialised = true;
         }
@@ -479,9 +479,9 @@ public class GuiNavigationComputer extends ExtendedGuiContainer {
         if (tag == 22) {
             GalacticCoord ship = tile.syncedShipCoord();
             if (ship != null) {
-                camSecX = ship.sectorX();
-                camSecY = ship.sectorY();
-                camSecZ = ship.sectorZ();
+                camSecX = NavMapProjection.galacticSectorsOf(ship)[0];
+                camSecY = NavMapProjection.galacticSectorsOf(ship)[1];
+                camSecZ = NavMapProjection.galacticSectorsOf(ship)[2];
             }
             syncWidgetContents();
             return;
@@ -575,9 +575,9 @@ public class GuiNavigationComputer extends ExtendedGuiContainer {
         selectedCrystalIndex = idx;
         navContainer.selectForInspection(idx);
         GalacticCoord coord = entries.get(idx).coord();
-        camSecX = coord.sectorX();
-        camSecY = coord.sectorY();
-        camSecZ = coord.sectorZ();
+        camSecX = NavMapProjection.galacticSectorsOf(coord)[0];
+        camSecY = NavMapProjection.galacticSectorsOf(coord)[1];
+        camSecZ = NavMapProjection.galacticSectorsOf(coord)[2];
         searchStatusKind = "match";
         sendWire(NavWireMap.inspectWireId(), intBytes(idx));
         syncWidgetContents();
