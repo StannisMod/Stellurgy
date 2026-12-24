@@ -761,7 +761,9 @@ public class M1PlanetToPlanetMilestoneE2ETest extends AbstractPlayerE2ETest {
         // and moves on if that is not somewhere he can land — which is what the pick button's own body
         // readout is for. Every pick is a real button click; only the "what is there" is read by probe.
         // An address naming the cell he is already in is passed over by the cell check below: the
-        // gate refuses a jump there, and nothing about the list's order says where it sits.
+        // gate refuses a jump there, and nothing about the list's order says where it sits. An
+        // address with no individual handle on this window is passed over the same way — the walk
+        // below states what counts as a handle.
         int pickIndex = -1;
         int targetDim = Integer.MIN_VALUE;
         String targetCell = "";
@@ -769,9 +771,19 @@ public class M1PlanetToPlanetMilestoneE2ETest extends AbstractPlayerE2ETest {
         StringBuilder considered = new StringBuilder();
         // The console's own position as its command records carry it, for the selection link below.
         String navSubPosStr = navSub[0] + "," + navSub[1] + "," + navSub[2];
-        // He reads EVERY listed address before he chooses -- a search that stopped at the first fit would end on
-        // what it read, a poll with clicks in it -- and then picks the one he chose, again, below.
+        // He walks the WHOLE listed range with no break, so the walk is never a click-poll that
+        // stops at the first fit -- and he selects each address that has an individual handle on
+        // this window: a recorded name to Find by, or a cluster pin whose label entry is that
+        // record. An unnamed entry folded under ANOTHER entry's cluster label has neither: a pin
+        // click always inspects the cluster's label entry, never a folded member, and the search
+        // box matches recorded names only -- so selecting that pin would select the label's row,
+        // not this one. Every visible cluster's label entry is itself walked at its own index,
+        // so nothing reachable is left unread.
         for (int candidate = 0; candidate < listed; candidate++) {
+            JsonObject mapForCandidate = client().reportButtons().getAsJsonObject("navMap");
+            if (!individuallySelectableOnMap(candidate, mapForCandidate)) {
+                continue;
+            }
             // The CLICK IS AWAITED, not slept off. Ten ticks was a guess that has to cover a button
             // press travelling to the server and the computer answering it; when it did not, the
             // reading below was of the PREVIOUS candidate's target and the search silently
@@ -809,7 +821,10 @@ public class M1PlanetToPlanetMilestoneE2ETest extends AbstractPlayerE2ETest {
                         + "without it the console is handing him a coordinate the destination has "
                         + "already left. nav=" + targetInfo,
                 targetDim != Integer.MIN_VALUE && targetDim >= 0);
-        // He read every address, so the console now holds the LAST one he clicked: he clicks the one he chose.
+        // He walked the list without stopping at the first fit, so the console holds the LAST
+        // address he selected, not necessarily his chosen one: he selects the one he chose again,
+        // and the check below verifies the console then holds that address's cell rather than a
+        // stale target.
         long chosenMark = events.mark();
         selectCandidateAndSetTarget(pickIndex, events, navSubPosStr, budget);
         events.await(chosenMark, "nav_target_picked",
@@ -3089,17 +3104,59 @@ public class M1PlanetToPlanetMilestoneE2ETest extends AbstractPlayerE2ETest {
     }
 
     /**
+     * Whether the map entry at {@code candidate} has an individual selection handle on the open
+     * console's star map: a recorded name the search box can find, or a reported in-plot cluster
+     * pin whose label entry is that record. A pin click always inspects its cluster's label entry
+     * and the search matches recorded names only, so an unnamed entry folded under another
+     * entry's cluster label has neither handle — the caller passes such rows over rather than
+     * selecting their cluster's label in their place.
+     */
+    private boolean individuallySelectableOnMap(int candidate, JsonObject navMap) {
+        com.google.gson.JsonArray entries = navMap.getAsJsonArray("entries");
+        if (candidate < 0 || candidate >= entries.size()) {
+            return false;
+        }
+        String entryName = entries.get(candidate).getAsJsonObject().get("name").getAsString();
+        if (entryName != null && !entryName.trim().isEmpty()) {
+            return true;
+        }
+        JsonObject node = null;
+        com.google.gson.JsonArray nodes = navMap.getAsJsonArray("nodes");
+        int nodeCount = nodes.size();
+        for (int i = 0; i < nodeCount; i++) {
+            JsonObject n = nodes.get(i).getAsJsonObject();
+            if (node == null && n.get("labelEntryIndex").getAsInt() == candidate) {
+                node = n;
+            }
+        }
+        if (node == null) {
+            return false;
+        }
+        // The pin's click point in the map canvas' own coordinates, off the report's absolute
+        // pin position. 197 is the plot rectangle's height above the HUD strip — the release
+        // eligibility bound of the map widget's click handling — and mapW is the canvas width.
+        int localX = node.get("screenX").getAsInt() - navMap.get("mapX").getAsInt();
+        int localY = node.get("screenY").getAsInt() - navMap.get("mapY").getAsInt();
+        return localX >= 0 && localX < navMap.get("mapW").getAsInt()
+                && localY >= 0 && localY < 197;
+    }
+
+    /**
      * Select the map entry at {@code candidate} and press Set target on it, with nothing but the
-     * pilot's own typing and clicks. Two roads, because the search box matches recorded NAMES only:
-     * a record written without a resolved body dimension — the telescope writes a star that way, a
-     * point in space no dimension names — carries an empty name, and an empty query is not a
-     * request to select everything. A NAMED entry is selected by typing its own name into the
-     * search box (capped to the box's width) and clicking Find once per search match ahead of it,
-     * the one NET_INSPECT the last Find click sends linked on for the candidate's own index. An
-     * UNNAMED entry is selected by clicking the map cluster pin whose label entry is that record,
-     * the one NET_INSPECT the click sends linked on the same way. Both roads end with the Set
-     * target press — whose {@code nav_target_picked} answer is the CALLER's link, kept there so
-     * this helper never swallows the record the caller is waiting on.
+     * pilot's own typing and clicks. The candidate must be individually selectable on this window
+     * — {@link #individuallySelectableOnMap} is the caller's gate: a recorded name for Find, or a
+     * cluster pin whose label entry is that record. An unnamed entry folded under another entry's
+     * cluster label is NOT individually addressable: a pin click always inspects the cluster's
+     * label entry, and the search box matches recorded names only. Two roads, because the search
+     * box matches recorded NAMES only: a record written without a resolved body dimension — the
+     * telescope writes a star that way, a point in space no dimension names — carries an empty
+     * name, and an empty query is not a request to select everything. A NAMED entry is selected
+     * by typing its own name into the search box (capped to the box's width) and clicking Find
+     * once per search match ahead of it, the one NET_INSPECT the last Find click sends linked on
+     * for the candidate's own index. An UNNAMED entry that IS a cluster's label entry is selected
+     * by clicking that pin, the one NET_INSPECT the click sends linked on the same way. Both
+     * roads end with the Set target press — whose {@code nav_target_picked} answer is the
+     * CALLER's link, kept there so this helper never swallows the record the caller is waiting on.
      */
     private void selectCandidateAndSetTarget(int candidate, Events events, String consolePos, int budget)
             throws Exception {
