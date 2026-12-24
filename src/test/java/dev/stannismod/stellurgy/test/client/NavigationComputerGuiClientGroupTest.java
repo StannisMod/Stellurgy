@@ -1013,8 +1013,7 @@ public class NavigationComputerGuiClientGroupTest extends AbstractSharedClientTe
                 maxScroll, box.get("scrollOffset").getAsInt());
         String verdict = navMap().get("expectedVerdictText").getAsString();
         assertFalse("the verdict must be translated in " + loc, verdict.startsWith("msg."));
-        assertEquals("the bottom-pinned verdict must be the last visible line", verdict,
-                box.getAsJsonArray("lines").get(box.getAsJsonArray("lines").size() - 1).getAsString());
+        assertVerdictLastOnScreen(box, verdict);
         JsonObject slot1 = slotObj(bot().reportSlots().getAsJsonArray("slots"), 1);
         assertNotNull("the seeded crystal must sit in the ship slot", slot1);
         assertTrue(slot1.get("hasStack").getAsBoolean());
