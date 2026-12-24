@@ -225,8 +225,7 @@ public class NavigationComputerGuiClientGroupTest extends AbstractSharedClientTe
         assertEquals("a fresh screen pins the panel to its bottom", maxScroll, box.get("scrollOffset").getAsInt());
         JsonArray visible = box.getAsJsonArray("lines");
         assertEquals("the panel shows exactly 8 rows", 8, visible.size());
-        assertEquals("the bottom-pinned verdict must be the last visible line",
-                navMap().get("expectedVerdictText").getAsString(), visible.get(7).getAsString());
+        assertVerdictLastOnScreen(box, navMap().get("expectedVerdictText").getAsString());
         assertEquals(1, navMap().get("verdictTone").getAsInt());
         assertEquals("msg.jumpgate.energyshortfall", navMap().get("verdictKey").getAsString());
         assertFalse("the expected verdict must be a translation, never a raw key",
@@ -265,9 +264,7 @@ public class NavigationComputerGuiClientGroupTest extends AbstractSharedClientTe
         JsonObject rePinned = tb("forecast_box");
         assertEquals("scrolling past the bottom must re-pin the panel",
                 maxScroll, rePinned.get("scrollOffset").getAsInt());
-        assertEquals("the re-pinned verdict must again be the last visible line",
-                navMap().get("expectedVerdictText").getAsString(),
-                rePinned.getAsJsonArray("lines").get(7).getAsString());
+        assertVerdictLastOnScreen(rePinned, navMap().get("expectedVerdictText").getAsString());
 
         // The scrollbar strip must actually be drawn: an off-ship snapshot removes it.
         BufferedImage withBar = captureFrame("p3_scroll_on.png");
@@ -310,6 +307,38 @@ public class NavigationComputerGuiClientGroupTest extends AbstractSharedClientTe
         for (JsonElement line : directBox.getAsJsonArray("allLines")) {
             assertFalse("no direct-mode line may leak a raw lang key: " + line.getAsString(),
                     line.getAsString().startsWith("msg."));
+        }
+    }
+
+    /**
+     * The verdict may be wider than the panel: the panel wraps it like any line and every wrapped
+     * row keeps the verdict's colour, so "the verdict is the last visible line" holds as — the
+     * verdict's wrapped rows are the ladder's trailing rows, they are on screen because the panel
+     * is pinned to its bottom, and joining them rebuilds the verdict text the client expects. A
+     * verdict that fits one row degenerates to the plain last-line equality.
+     */
+    private void assertVerdictLastOnScreen(JsonObject box, String expectedVerdict) {
+        JsonArray all = box.getAsJsonArray("allLines");
+        JsonArray visible = box.getAsJsonArray("lines");
+        int verdictRows = 0;
+        for (int k = 1; k <= Math.min(visible.size(), all.size()); k++) {
+            StringBuilder joined = new StringBuilder();
+            for (int r = k; r >= 1; r--) {
+                if (joined.length() > 0) {
+                    joined.append(' ');
+                }
+                joined.append(all.get(all.size() - r).getAsString());
+            }
+            if (expectedVerdict.equals(joined.toString())) {
+                verdictRows = k;
+                break;
+            }
+        }
+        assertTrue("the verdict's wrapped rows must rebuild the verdict text: '" + expectedVerdict
+                + "' against the ladder's tail " + all, verdictRows > 0);
+        for (int r = 1; r <= verdictRows; r++) {
+            assertEquals("the verdict must sit fully on screen, ending at the panel's bottom row",
+                    all.get(all.size() - r).getAsString(), visible.get(visible.size() - r).getAsString());
         }
     }
 

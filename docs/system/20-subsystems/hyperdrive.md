@@ -288,7 +288,8 @@ them; whatever the mode, the verdict is the linked forecast's last line and its 
 `NavForecastAndCardUnitTest#forecastLinesFollowTheDirectAndHyperspaceModes`.
 On the open screen the panel the lines land in follows the same law: the advisory ladder wraps past the
 panel's 8 visible rows, shows its scrollbar strip beside the box and pins to its bottom with the verdict as
-the last visible line; scrolling is confined to the panel (a wheel over the map zooms the chart and never
+the last visible line (a verdict wider than the panel wraps like any line — its wrapped rows are the
+panel's trailing rows, each keeping the verdict's colour); scrolling is confined to the panel (a wheel over the map zooms the chart and never
 moves the panel's offset, a wheel over the panel never zooms the map), scrolling past the bottom re-pins,
 the off-ship snapshot collapses to one line with no scrollbar, and the direct mode's ready verdict is again
 the last line — every drawn line localised, no raw lang key. [V] `NavForecastBox.java:31,56-85,115-127,141-147`;
