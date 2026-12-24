@@ -242,6 +242,8 @@ enum ProbeVerbKind {
             case "block biomes-around":
             case "chunk list":
             case "chunk loaded":
+            // The open screen's own reach answer for its sender, read without touching a slot.
+            case "client can-interact":
             case "client entity-state":
             case "client machine-state":
             case "client slider":
@@ -938,6 +940,9 @@ enum ProbeVerbKind {
             // from `block place` (a registry item) and `block break` (which reports the cell, not drops).
             case "block harvest":
             case "block place-picked":
+            // The nav console's dossier answer, handed to the open container's acceptBodyInfo the way
+            // the client's packet handler delivers it.
+            case "client accept-info":
             // A client packet decoded by its own class and handed to its server handler for the sender.
             case "client affs":
             // A slot click, handed to the open container's slotClick as the click packet's handler does.

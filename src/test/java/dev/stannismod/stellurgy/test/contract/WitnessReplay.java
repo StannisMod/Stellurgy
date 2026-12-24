@@ -805,8 +805,21 @@ public final class WitnessReplay {
             // The wrapper itself, each argument its own: a whole command line handed to a shell gets its quotes
             // re-quoted on the way, and on Windows the shell then finds no `gradlew.bat` at all.
             String wrapper = root.resolve(File.separatorChar == '\\' ? "gradlew.bat" : "gradlew").toString();
-            List<String> cmd = Arrays.asList(wrapper, task, "--tests", "*" + r.testClass + "." + r.method,
-                    "--rerun", "-x", "checkTestBindings", "--no-daemon");
+            List<String> cmd = new ArrayList<>(Arrays.asList(wrapper, task, "--tests", "*" + r.testClass + "." + r.method,
+                    "--rerun", "-x", "checkTestBindings", "--no-daemon"));
+            // The parent build forwards the caller's client pins (window, scale, FBO, language) as
+            // witness.* system properties because a child gradle here sees neither this JVM's -P flags
+            // nor its ORG_GRADLE_PROJECT_* environment (measured: the outer build maps the env var to
+            // the project property, the child still boots 640x480). Without them a window-dependent
+            // client record replays at the child's default window and reports DIFFERENT on cursor
+            // geometry alone. Absent pins add nothing, so a default replay's command line is unchanged.
+            for (String knob : new String[] {"clientWindowWidth", "clientWindowHeight", "clientGuiScale",
+                    "clientFbo", "clientLang"}) {
+                String pinned = System.getProperty("witness." + knob);
+                if (pinned != null && !pinned.isEmpty()) {
+                    cmd.add("-P" + knob + "=" + pinned);
+                }
+            }
             Process p = new ProcessBuilder(cmd).directory(root.toFile()).redirectErrorStream(true)
                     .redirectOutput(log.toFile()).start();
             if (!p.waitFor(40, TimeUnit.MINUTES)) {

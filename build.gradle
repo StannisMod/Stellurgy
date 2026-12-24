@@ -542,6 +542,15 @@ tasks.register('replayHarnessWitnesses', JavaExec) {
     if (project.hasProperty('witnessTest')) {
         args '--test', project.property('witnessTest')
     }
+    // The children this task's replay JVM spawns build their own gradle command lines, so the caller's
+    // -P pins never reach them: a window-dependent client record would replay at the child's 640x480
+    // default and report DIFFERENT on cursor geometry alone. Forward the client pins to the replay
+    // JVM, which appends them to every child command it spawns.
+    ['clientWindowWidth', 'clientWindowHeight', 'clientGuiScale', 'clientFbo', 'clientLang'].each { knob ->
+        if (project.hasProperty(knob)) {
+            systemProperty 'witness.' + knob, project.property(knob).toString()
+        }
+    }
     dependsOn 'checkTestBindings'
 }
 tasks.named('check') {
@@ -914,6 +923,22 @@ def configureHarnessTest = { Test t, boolean enableClient ->
         // the FBO path, and as the knob that tells a timing-sensitive failure from an FBO-caused one.
         if (project.hasProperty('clientFbo')) {
             t.systemProperty 'forge.test.client.fbo', project.property('clientFbo').toString()
+        }
+        // -PclientWindowWidth/-PclientWindowHeight/-PclientGuiScale/-PclientLang pin the test
+        // client's window size, GUI scale and language (vanilla options.txt keys, forwarded to the
+        // child JVM by the harness). Unset properties leave the harness defaults untouched, so a
+        // default run is byte-identical to one without these knobs.
+        if (project.hasProperty('clientWindowWidth')) {
+            t.systemProperty 'forge.test.client.windowWidth', project.property('clientWindowWidth').toString()
+        }
+        if (project.hasProperty('clientWindowHeight')) {
+            t.systemProperty 'forge.test.client.windowHeight', project.property('clientWindowHeight').toString()
+        }
+        if (project.hasProperty('clientGuiScale')) {
+            t.systemProperty 'forge.test.client.guiScale', project.property('clientGuiScale').toString()
+        }
+        if (project.hasProperty('clientLang')) {
+            t.systemProperty 'forge.test.client.lang', project.property('clientLang').toString()
         }
         // -PmixinDebug turns on Mixin's own apply log in BOTH child JVMs (the harness forwards every
         // `mixin.*` property it is given). Off by default because it is loud; reach for it the moment

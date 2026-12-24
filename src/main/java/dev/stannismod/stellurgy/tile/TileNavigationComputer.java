@@ -3,10 +3,8 @@ package dev.stannismod.stellurgy.tile;
 import dev.stannismod.stellurgy.api.Constants;
 import dev.stannismod.stellurgy.api.StellurgyBlocks;
 import dev.stannismod.stellurgy.item.ItemMemoryCrystal;
-import dev.stannismod.stellurgy.libvulpes.LibVulpes;
 import dev.stannismod.stellurgy.libvulpes.inventory.modules.*;
 import dev.stannismod.stellurgy.libvulpes.network.PacketHandler;
-import dev.stannismod.stellurgy.libvulpes.network.PacketMachine;
 import dev.stannismod.stellurgy.libvulpes.tile.multiblock.hatch.TileInventoryHatch;
 import dev.stannismod.stellurgy.libvulpes.util.INetworkMachine;
 import dev.stannismod.stellurgy.libvulpes.util.MachineReach;
@@ -54,22 +52,6 @@ public class TileNavigationComputer extends TileInventoryHatch
     /** The ship's own crystal: the copy destination, and the source of jump targets. */
     public static final int SLOT_SHIP = 1;
 
-    private static final int BUTTON_COPY = 0;
-    private static final int BUTTON_ERASE_SOURCE = 1;
-    private static final int BUTTON_CLEAR_TARGET = 2;
-    private static final int BUTTON_AIM_TYPED = 3;
-    private static final int BUTTON_SYNC = 4;
-    private static final int BUTTON_ARM = 5;
-    private static final int BUTTON_SKY_LABELS = 6;
-    /** Button id of the first listed address; the n-th address is {@code BUTTON_PICK_FIRST + n}. */
-    private static final int BUTTON_PICK_FIRST = 10;
-    /**
-     * How many addresses the front page lists. Four is what FITS the window's right column above the
-     * clear/arm pair (y 18..96 at 20 px a row); the old value of 8 put rows 7 and 8 at y 178 and 200,
-     * off the panel entirely. Beyond this the pilot copies to a station to browse.
-     */
-    private static final int LISTED_ADDRESSES = 4;
-
     private static final byte NET_COPY = 0;
     private static final byte NET_ERASE_SOURCE = 1;
     private static final byte NET_CLEAR_TARGET = 2;
@@ -78,6 +60,7 @@ public class TileNavigationComputer extends TileInventoryHatch
     private static final byte NET_SYNC = 5;
     private static final byte NET_ARM = 6;
     private static final byte NET_SKY_LABELS = 7;
+    private static final byte NET_INSPECT = 8;
 
     private static final String NBT_TARGET = "navTarget";
     private static final String NBT_HAS_TARGET = "navHasTarget";
@@ -124,30 +107,22 @@ public class TileNavigationComputer extends TileInventoryHatch
     private boolean armed;
 
     /**
-     * The pre-jump forecast, as the SERVER last computed it.
+     * The pre-jump forecast snapshot, as the SERVER last computed it — numbers and verdict keys
+     * only, never localised text, so the client renders it in the pilot's own language.
      *
-     * <p>It is computed server-side and synced as text rather than recomputed on the client, because
+     * <p>It is computed server-side and synced as data rather than recomputed on the client, because
      * every number in it — where the ship is, what its capacitor holds, how far the flight is — is
      * server-authoritative. A client that recomputed it would be guessing, and a pilot who commits to
-     * a guess has been misled by his own instruments.</p>
+     * a guess has been misled by his own instruments. It also carries the ship's own coordinate,
+     * which is how the map knows where the ship stands without a packet of its own.</p>
      */
-    private String forecast = "";
-    private ModuleText forecastText;
+    private NBTTagCompound navForecastData = new NBTTagCompound();
 
-    private ModuleText statusText;
-    private ModuleText addressText;
-    /** The arm/disarm button, kept so its caption can follow the armed state in an open window. */
-    private ModuleButton armButton;
-    /** All {@link #LISTED_ADDRESSES} address buttons, shown or hidden as the crystal's list changes. */
-    private final java.util.List<ModuleButton> pickButtons = new java.util.ArrayList<>();
-    /** Hand-typed sector coordinate: the pilot may aim at an address nobody has surveyed. */
-    private ModuleNumericTextbox typedX;
-    private ModuleNumericTextbox typedY;
-    private ModuleNumericTextbox typedZ;
+    /** Sector triple of the last hand-typed aim, carried to the server by the typed-aim button. */
     private final long[] typed = new long[3];
+
     /** The channel this computer syncs its crystal on; 0 = on no channel, so it syncs with nobody. */
     private int syncChannel;
-    private ModuleNumericTextbox channelBox;
 
     public TileNavigationComputer() {
         super(2);
@@ -456,182 +431,9 @@ public class TileNavigationComputer extends TileInventoryHatch
 
     @Override
     public List<ModuleBase> getModules(int ID, EntityPlayer player) {
-        List<ModuleBase> modules = new LinkedList<>();
-        pickButtons.clear();
-        // GEOMETRY. This window is MODULARNOINV: the player's 3x9 inventory grid (which a MODULAR
-        // window draws at y 89..143) is absent and only the hotbar (y 147..165) remains, so the free
-        // band is x 8..168, y 18..146 and every module below stays inside it. The previous layout put
-        // half the console -- the coordinate boxes, the aim, sync and ARM buttons -- on top of the
-        // inventory grid, where a button cannot be clicked at all.
-        modules.add(new ModuleSlotArray(8, 18, this, SLOT_SOURCE, SLOT_SOURCE + 1));
-        modules.add(new ModuleSlotArray(8, 38, this, SLOT_SHIP, SLOT_SHIP + 1));
-
-        modules.add(new ModuleButton(30, 18, BUTTON_COPY,
-                LibVulpes.proxy.getLocalizedString("msg.navcomputer.copy"), this,
-                dev.stannismod.stellurgy.libvulpes.inventory.TextureResources.buttonBuild, 58, 18));
-        modules.add(new ModuleButton(30, 38, BUTTON_ERASE_SOURCE,
-                LibVulpes.proxy.getLocalizedString("msg.navcomputer.erase"), this,
-                dev.stannismod.stellurgy.libvulpes.inventory.TextureResources.buttonBuild, 58, 18));
-
-        statusText = new ModuleText(8, 58, targetLine(), 0x00FF00);
-        addressText = new ModuleText(8, 70, addressLines(), 0xAAAAAA);
-        modules.add(statusText);
-        modules.add(addressText);
-
-        // The forecast's LAST line is the jump gate's own verdict - the one line that answers "why
-        // can I not jump", which until now the pilot could only get by pressing the helm key.
-        forecastText = new ModuleText(8, 82, verdictLine(), 0x404040);
-        modules.add(forecastText);
-
-        // The address buttons are ALWAYS built, then shown or hidden per tick, so a crystal inserted
-        // while the window is open still produces something to click. Building them from the list
-        // once meant an empty ship slot rendered no buttons at all and no way to discover why.
-        List<CrystalEntry> known = shipCrystal().list();
-        for (int i = 0; i < LISTED_ADDRESSES; i++) {
-            // Caption seeded through the CONSTRUCTOR, never through setVisible/setText here: this
-            // method runs on the dedicated server too, and ModuleButton.setVisible dereferences the
-            // @SideOnly(Side.CLIENT) GuiImageButton it wraps. Touching it here throws
-            // NoSuchFieldError before the container exists and the console then refuses to open with
-            // nothing the player can see - the same failure this file's world.isRemote guard below
-            // already exists for. Visibility is settled on the first client tick instead.
-            String caption = "";
-            if (i < known.size()) {
-                CrystalEntry entry = known.get(i);
-                caption = entry.name().isEmpty() ? entry.coord().cellKey() : entry.name();
-            }
-            ModuleButton pick = new ModuleButton(96, 18 + i * 20, BUTTON_PICK_FIRST + i, caption,
-                    this, dev.stannismod.stellurgy.libvulpes.inventory.TextureResources.buttonBuild, 72, 18);
-            pickButtons.add(pick);
-            modules.add(pick);
-        }
-
-        armButton = new ModuleButton(96, 120, BUTTON_ARM,
-                LibVulpes.proxy.getLocalizedString(
-                        isArmed() ? "msg.navcomputer.disarm" : "msg.navcomputer.arm"), this,
-                dev.stannismod.stellurgy.libvulpes.inventory.TextureResources.buttonBuild, forecastLines(), 72, 18);
-        modules.add(armButton);
-        modules.add(new ModuleButton(96, 98, BUTTON_CLEAR_TARGET,
-                LibVulpes.proxy.getLocalizedString("msg.navcomputer.cleartarget"), this,
-                dev.stannismod.stellurgy.libvulpes.inventory.TextureResources.buttonBuild, 72, 18));
-
-        // The text boxes are CLIENT-ONLY, and this list is built on BOTH sides: the server builds it
-        // too, to assemble the container behind the window. A text box's backing GuiTextField is a
-        // client-side field that is stripped from the dedicated server, so touching one here — even
-        // just to seed it with the current value — throws before the container is ever made, and the
-        // console then refuses to open with no error the player can see. Same guard as the docking
-        // port and the railgun; only the SLOT-bearing modules must exist on both sides.
-        if (world.isRemote) {
-            typedX = new ModuleNumericTextbox(this, 8, 94, 24, 12, 8);
-            typedY = new ModuleNumericTextbox(this, 36, 94, 24, 12, 8);
-            typedZ = new ModuleNumericTextbox(this, 64, 94, 24, 12, 8);
-            modules.add(typedX);
-            modules.add(typedY);
-            modules.add(typedZ);
-
-            channelBox = new ModuleNumericTextbox(this, 8, 130, 24, 12, 5);
-            channelBox.setText(Integer.toString(syncChannel));
-            modules.add(channelBox);
-        }
-        modules.add(new ModuleButton(8, 108, BUTTON_AIM_TYPED,
-                LibVulpes.proxy.getLocalizedString("msg.navcomputer.aimtyped"), this,
-                dev.stannismod.stellurgy.libvulpes.inventory.TextureResources.buttonBuild, 84, 18));
-
-        modules.add(new ModuleButton(36, 128, BUTTON_SYNC,
-                LibVulpes.proxy.getLocalizedString("msg.navcomputer.sync"), this,
-                dev.stannismod.stellurgy.libvulpes.inventory.TextureResources.buttonBuild, 52, 18));
-
-        // Shares the bottom row with the sync channel box (x 8..32) and its button (x 36..88), taking
-        // x 96..168, y 128..146. The free band ENDS at y 146 - the hotbar starts at 147 - and a button
-        // that reaches past it cannot be clicked at all, which the geometry note at the top of this
-        // method says in as many words and which the first draft of this one did anyway.
-        modules.add(new ModuleButton(96, 128, BUTTON_SKY_LABELS,
-                LibVulpes.proxy.getLocalizedString(skyLabels
-                        ? "msg.navcomputer.labelsoff" : "msg.navcomputer.labelson"), this,
-                dev.stannismod.stellurgy.libvulpes.inventory.TextureResources.buttonBuild, 72, 18));
-
-        return modules;
-    }
-
-    /**
-     * Bring every readout in the OPEN window up to date with this tile's current state.
-     *
-     * <p>Called every client tick. Without it each readout kept whatever value it was built with:
-     * picking an address left the target line reading "none set", arming left the button still
-     * offering to arm, and the forecast froze at the moment the window opened — so a console whose
-     * server side was working perfectly read as a row of dead buttons.</p>
-     *
-     * <p>The address buttons are shown/hidden here rather than built from the list, so inserting the
-     * ship's crystal with the window open makes them appear.</p>
-     */
-    private void refreshDisplay() {
-        if (world == null || !world.isRemote) {
-            // CLIENT ONLY, and the guard belongs here rather than only at the call site:
-            // ModuleButton.setVisible dereferences a @SideOnly(Side.CLIENT) field, so one careless
-            // server-side call takes the whole GUI down with a NoSuchFieldError and no visible cause.
-            return;
-        }
-        if (statusText != null) {
-            statusText.setText(targetLine());
-        }
-        if (addressText != null) {
-            addressText.setText(addressLines());
-        }
-        if (forecastText != null) {
-            forecastText.setText(verdictLine());
-        }
-        if (armButton != null) {
-            armButton.setText(LibVulpes.proxy.getLocalizedString(
-                    isArmed() ? "msg.navcomputer.disarm" : "msg.navcomputer.arm"));
-            armButton.setToolTipText(forecastLines());
-        }
-        List<CrystalEntry> known = shipCrystal().list();
-        for (int i = 0; i < pickButtons.size(); i++) {
-            ModuleButton pick = pickButtons.get(i);
-            if (i < known.size()) {
-                CrystalEntry entry = known.get(i);
-                pick.setText(entry.name().isEmpty() ? entry.coord().cellKey() : entry.name());
-                pick.setVisible(true);
-            } else {
-                pick.setVisible(false);
-            }
-        }
-    }
-
-    private String targetLine() {
-        return LibVulpes.proxy.getLocalizedString("msg.navcomputer.target") + " "
-                + (target == null
-                        ? LibVulpes.proxy.getLocalizedString("msg.navcomputer.notarget")
-                        : target.cellKey());
-    }
-
-    private String addressLines() {
-        // The two slots are NOT interchangeable and nothing else on the panel says so: the upper one
-        // is the crystal being copied FROM, while every jump target comes from the lower one. A pilot
-        // with a single crystal puts it in the upper slot, gets an empty list, and has no way to tell
-        // why - so the empty case names the slot instead of just reporting zero.
-        if (!ItemMemoryCrystal.isCrystal(getStackInSlot(SLOT_SHIP))) {
-            return LibVulpes.proxy.getLocalizedString("msg.navcomputer.noshipcrystal");
-        }
-        int count = shipCrystal().size();
-        return LibVulpes.proxy.getLocalizedString("msg.navcomputer.addresses") + " " + count;
-    }
-
-    /**
-     * The forecast's LAST line — the jump gate's own verdict ("ready to jump", or the first thing
-     * refusing it). Until this was on the panel, the only way to learn why a jump would be refused
-     * was to sit in the helm and press the key.
-     */
-    private String verdictLine() {
-        String full = forecastLines();
-        int lastBreak = full.lastIndexOf('\n');
-        return lastBreak < 0 ? full : full.substring(lastBreak + 1);
-    }
-
-    /** The forecast the pilot reads before he arms. Never recomputed here — only displayed. */
-    private String forecastLines() {
-        return forecast == null || forecast.isEmpty()
-                ? LibVulpes.proxy.getLocalizedString("msg.navcomputer.noforecast")
-                : forecast;
+        // The console's window is a custom container now, not a module grid; the interface stays
+        // implemented so libVulpes' machinery never sees a console it cannot ask about.
+        return new LinkedList<ModuleBase>();
     }
 
     // ─── The forecast ──────────────────────────────────────────────────────────
@@ -645,37 +447,51 @@ public class TileNavigationComputer extends TileInventoryHatch
             return;
         }
         if (world.isRemote) {
-            // The forecast is the server's answer; the client only ever DISPLAYS it - but it must
-            // display the current one. Every readout is refreshed from this tile's synced state each
-            // tick, which is what makes a click on the panel visibly do something.
-            refreshDisplay();
+            // The forecast is the server's answer; the client tile only holds the synced fields it
+            // arrived in — there is nothing to refresh here, only something to display.
             return;
         }
-        if (world.getTotalWorldTime() % FORECAST_INTERVAL_TICKS != 0) {
+        long t = world.getTotalWorldTime();
+        // A per-position phase, never a random jitter and never a changed period: every console in
+        // a base ticks the same total-world clock, and without a phase they would all compute their
+        // forecast on the same tick — one peak N times the average, invisible in a one-console dev
+        // world and felt as a hitch in every real one.
+        int fPhase = NavPhase.phase(pos.getX(), pos.getY(), pos.getZ(), FORECAST_INTERVAL_TICKS);
+        if (Math.floorMod(t + fPhase, (long) FORECAST_INTERVAL_TICKS) != 0L) {
             return;
         }
-        if (!isLinked() && world.getTotalWorldTime() % LINK_SCAN_INTERVAL_TICKS == 0) {
+        if (!isLinked() && Math.floorMod(t
+                + NavPhase.phase(pos.getX(), pos.getY(), pos.getZ(), LINK_SCAN_INTERVAL_TICKS),
+                (long) LINK_SCAN_INTERVAL_TICKS) == 0L) {
             adoptShipFlightComputer();
         }
         // Follow the target body before the forecast is priced, so the ETA and the flight cost the
         // pilot reads describe the flight the ship would actually make.
         refreshTarget();
-        String fresh = computeForecast();
-        if (!fresh.equals(forecast)) {
-            forecast = fresh;
-            markDirty();
-            world.notifyBlockUpdate(pos, world.getBlockState(pos), world.getBlockState(pos), 3);
-        }
+        refreshServerForecast();
     }
 
     /**
      * What this ship's jump would cost and how long it would take — assembled from the ship's real
-     * machines, so a pilot reading it is reading his own drive rather than a table.
+     * machines, so a pilot reading it is reading his own drive rather than a table. Numbers and
+     * lang KEYS only: the client localises, the server never does, so one snapshot serves every
+     * language and a dedicated server never touches a string it has no business forming.
      */
-    private String computeForecast() {
+    private NBTTagCompound computeForecastSnapshot() {
+        NBTTagCompound out = new NBTTagCompound();
+        // The ship's own coordinate rides in the same snapshot the forecast does — it is one sync
+        // channel either way, and the map needs the ship's position on exactly the same schedule.
+        GalacticCoord sc = shipCoord();
+        out.setBoolean("hasShipCoord", sc != null);
+        if (sc != null) {
+            NBTTagCompound scTag = new NBTTagCompound();
+            sc.writeToNBT(scTag);
+            out.setTag("shipCoord", scTag);
+        }
         BlockPos afc = getFlightComputerPos();
+        out.setBoolean("linked", afc != null);
         if (afc == null) {
-            return LibVulpes.proxy.getLocalizedString("msg.navcomputer.notonship");
+            return out;
         }
         java.util.UUID shipId = null;
         net.minecraft.tileentity.TileEntity afcTe = world.getTileEntity(afc);
@@ -686,65 +502,71 @@ public class TileNavigationComputer extends TileInventoryHatch
                 new dev.stannismod.stellurgy.navigation.ShipNavigation(world, afc, shipId);
         dev.stannismod.stellurgy.hyperdrive.ShipDrive drive = nav.drive();
         dev.stannismod.stellurgy.hyperdrive.ShipDriveStats stats = drive.stats();
-        long now = SpaceSubsystem.spaceClock();
-        StringBuilder out = new StringBuilder();
-        out.append(LibVulpes.proxy.getLocalizedString("msg.navcomputer.drivepower"))
-                .append(' ').append(stats.drivePower()).append('\n');
-        out.append(LibVulpes.proxy.getLocalizedString("msg.navcomputer.burst"))
-                .append(' ').append(drive.capacitorCharge())
-                .append('/').append(stats.burstCost()).append('\n');
-        // What the bank IS, beside what is in it. A charge of 0/40000 reads as "wait" whether
-        // the ship has no capacitor at all or one that can never hold that much, and a pilot who
-        // cannot tell those apart waits for something that is never coming.
-        out.append(LibVulpes.proxy.getLocalizedString("msg.navcomputer.capacitors"))
-                .append(' ').append(drive.capacitors().size())
-                .append(" (").append(drive.capacitorCapacity()).append(")\n");
+        out.setLong("drivePower", stats.drivePower());
+        out.setLong("capCharge", drive.capacitorCharge());
+        out.setLong("burstCost", stats.burstCost());
+        out.setInteger("capCount", drive.capacitors().size());
+        out.setLong("capCapacity", drive.capacitorCapacity());
         long cooldown = drive.cooldownTicks();
-        if (cooldown > 0L) {
-            out.append(LibVulpes.proxy.getLocalizedString("msg.navcomputer.cooldown"))
-                    .append(' ').append(cooldown / 20L).append("s\n");
+        out.setBoolean("hasCooldown", cooldown > 0L);
+        out.setLong("cooldownSec", cooldown / 20L);
+        boolean hasTarget = target != null;
+        out.setBoolean("hasTarget", hasTarget);
+        boolean directCrossing = hasTarget && nav.plannedJumpIsDirect();
+        out.setBoolean("directCrossing", directCrossing);
+        boolean hasTravel = hasTarget && !directCrossing;
+        out.setBoolean("hasEta", hasTravel);
+        if (hasTravel) {
+            out.setLong("etaSec", nav.plannedTransitTicks() / 20L);
         }
-        if (target != null) {
-            out.append(LibVulpes.proxy.getLocalizedString("msg.navcomputer.eta"))
-                    .append(' ').append(nav.plannedTransitTicks() / 20L).append("s\n");
-            out.append(LibVulpes.proxy.getLocalizedString("msg.navcomputer.flightcost"))
-                    .append(' ').append(nav.storedEnergy())
-                    .append('/').append(nav.flightEnergyCost()).append('\n');
+        out.setBoolean("hasFlightCost", hasTravel);
+        if (hasTravel) {
+            out.setLong("storedEnergy", nav.storedEnergy());
+            out.setLong("flightCost", nav.flightEnergyCost());
         }
         dev.stannismod.stellurgy.hyperdrive.JumpWindow.Coverage coverage = drive.coverage();
-        if (coverage != null && !coverage.complete()) {
-            out.append(LibVulpes.proxy.getLocalizedString("msg.navcomputer.hullexposed"))
-                    .append(' ').append(coverage.uncoveredBlocks()).append('\n');
+        boolean hasHullExposed = coverage != null && !coverage.complete();
+        out.setBoolean("hasHullExposed", hasHullExposed);
+        if (hasHullExposed) {
+            out.setLong("uncoveredBlocks", coverage.uncoveredBlocks());
         }
         dev.stannismod.stellurgy.navigation.JumpGate.Verdict verdict =
                 dev.stannismod.stellurgy.navigation.JumpGate.check(nav);
         if (!verdict.allowed()) {
-            out.append(LibVulpes.proxy.getLocalizedString(verdict.firstMessage()));
+            out.setString("verdictKey", verdict.firstMessage());
+            out.setInteger("verdictTone", 2);
         } else if (verdict.needsConfirmation()) {
-            out.append(LibVulpes.proxy.getLocalizedString(verdict.firstMessage()));
+            out.setString("verdictKey", verdict.firstMessage() != null
+                    ? verdict.firstMessage() : "msg.navcomputer.ready");
+            out.setInteger("verdictTone", 1);
         } else {
-            out.append(LibVulpes.proxy.getLocalizedString("msg.navcomputer.ready"));
+            out.setString("verdictKey", "msg.navcomputer.ready");
+            out.setInteger("verdictTone", 0);
         }
-        return out.toString();
+        return out;
+    }
+
+    /**
+     * Recompute the snapshot and push it iff it changed. The compound comparison covers every
+     * number and the ship coordinate at once, so an unchanged second costs nothing — and a command
+     * that changed nothing sends nothing, which is what keeps the wire quiet under a held button.
+     */
+    private void refreshServerForecast() {
+        if (world == null || world.isRemote) {
+            return;
+        }
+        NBTTagCompound fresh = computeForecastSnapshot();
+        if (!fresh.equals(navForecastData)) {
+            navForecastData = fresh;
+            markDirty();
+            world.notifyBlockUpdate(pos, world.getBlockState(pos), world.getBlockState(pos), 3);
+        }
     }
 
     @Override
     public void onModuleUpdated(ModuleBase module) {
-        typed[0] = parseSector(typedX);
-        typed[1] = parseSector(typedY);
-        typed[2] = parseSector(typedZ);
-    }
-
-    private static long parseSector(ModuleNumericTextbox box) {
-        if (box == null) {
-            return 0L;
-        }
-        try {
-            String text = box.getText();
-            return text == null || text.isEmpty() ? 0L : Long.parseLong(text.trim());
-        } catch (NumberFormatException notANumber) {
-            return 0L; // a half-typed coordinate is not an error, it is a pilot mid-keystroke
-        }
+        // The typed-aim boxes are widgets of the console's own window now; nothing on the module
+        // path can reach them, and the interface method stays so the callback contract holds.
     }
 
     @Override
@@ -764,25 +586,8 @@ public class TileNavigationComputer extends TileInventoryHatch
 
     @Override
     public void onInventoryButtonPressed(int buttonId) {
-        if (buttonId == BUTTON_COPY) {
-            PacketHandler.sendToServer(new PacketMachine(this, NET_COPY));
-        } else if (buttonId == BUTTON_ERASE_SOURCE) {
-            PacketHandler.sendToServer(new PacketMachine(this, NET_ERASE_SOURCE));
-        } else if (buttonId == BUTTON_CLEAR_TARGET) {
-            PacketHandler.sendToServer(new PacketMachine(this, NET_CLEAR_TARGET));
-        } else if (buttonId == BUTTON_AIM_TYPED) {
-            onModuleUpdated(null);
-            PacketHandler.sendToServer(new PacketMachine(this, NET_AIM_TYPED));
-        } else if (buttonId == BUTTON_SYNC) {
-            PacketHandler.sendToServer(new PacketMachine(this, NET_SYNC));
-        } else if (buttonId == BUTTON_ARM) {
-            PacketHandler.sendToServer(new PacketMachine(this, NET_ARM));
-        } else if (buttonId == BUTTON_SKY_LABELS) {
-            PacketHandler.sendToServer(new PacketMachine(this, NET_SKY_LABELS));
-        } else if (buttonId >= BUTTON_PICK_FIRST) {
-            pickIndex = buttonId - BUTTON_PICK_FIRST;
-            PacketHandler.sendToServer(new PacketMachine(this, NET_PICK));
-        }
+        // The console's buttons are widgets of its own window and speak the machine-packet wire
+        // directly; this legacy module callback has nothing left to route.
     }
 
     /** Which listed address the client last clicked; travels to the server with {@link #NET_PICK}. */
@@ -807,7 +612,7 @@ public class TileNavigationComputer extends TileInventoryHatch
         if (id == NET_PICK) {
             out.writeInt(pickIndex);
         } else if (id == NET_SYNC) {
-            out.writeInt(channelBox == null ? syncChannel : parseChannel(channelBox));
+            out.writeInt(syncChannel);
         } else if (id == NET_AIM_TYPED) {
             out.writeLong(typed[0]);
             out.writeLong(typed[1]);
@@ -825,6 +630,8 @@ public class TileNavigationComputer extends TileInventoryHatch
             nbt.setLong("sx", in.readLong());
             nbt.setLong("sy", in.readLong());
             nbt.setLong("sz", in.readLong());
+        } else if (packetId == NET_INSPECT) {
+            nbt.setInteger("inspect", in.readInt());
         }
     }
 
@@ -879,7 +686,16 @@ public class TileNavigationComputer extends TileInventoryHatch
             if (world != null) {
                 world.notifyBlockUpdate(pos, world.getBlockState(pos), world.getBlockState(pos), 3);
             }
+        } else if (id == NET_INSPECT) {
+            List<CrystalEntry> known = shipCrystal().list();
+            int index = nbt.getInteger("inspect");
+            if (index < 0 || index >= known.size()) return;
+            CrystalEntry selectedEntry = known.get(index);
+            answerSelectedBodyInfo(player, selectedEntry);
         }
+        // Immediate feedback: a command that changed the snapshot pushes it now instead of making
+        // the pilot wait out the tick phase; one that changed nothing sends nothing.
+        refreshServerForecast();
     }
 
     private static void tell(EntityPlayer player, String langKey) {
@@ -898,15 +714,6 @@ public class TileNavigationComputer extends TileInventoryHatch
     public void setSyncChannel(int channel) {
         this.syncChannel = channel;
         markDirty();
-    }
-
-    private static int parseChannel(ModuleNumericTextbox box) {
-        try {
-            String text = box.getText();
-            return text == null || text.isEmpty() ? 0 : Integer.parseInt(text.trim());
-        } catch (NumberFormatException notANumber) {
-            return 0;
-        }
     }
 
     /**
@@ -1001,6 +808,42 @@ public class TileNavigationComputer extends TileInventoryHatch
                 (net.minecraft.entity.player.EntityPlayerMP) player);
     }
 
+    /**
+     * Send {@code player} what this ship has earned the right to know about the body a SINGLE CLICK
+     * landed on — the entry's own recorded cell, never the ship's current jump target. Inlined
+     * beside {@link #answerBodyInfo} rather than shared with it on purpose: the two answer different
+     * questions (what did I just aim at vs. what is this pin) and their lookup lines must stay
+     * independent.
+     */
+    private void answerSelectedBodyInfo(EntityPlayer player, CrystalEntry entry) {
+        if (!(player instanceof net.minecraft.entity.player.EntityPlayerMP) || world == null) {
+            return;
+        }
+        UniverseRegistry registry = UniverseRegistry.get(world.getMinecraftServer());
+        if (registry == null) {
+            return;
+        }
+        SystemBody body = null;
+        GalacticCoord where = entry.coord();
+        for (SystemBody candidate : registry.bodiesAt(where)) {
+            if (entry.namesBody()
+                    ? candidate.dimId() == entry.dimId()
+                    : where.sameCell(candidate.name())) {
+                body = candidate;
+                break;
+            }
+        }
+        if (body == null) {
+            return;
+        }
+        long now = dev.stannismod.stellurgy.space.SpaceSubsystem.spaceClock();
+        InfoTier tier = NavInfoRedaction.tierFor(shipCoord(), body.name(),
+                registry.distanceBetween(shipCoord(), body.addressAt(now), now), entry.detail());
+        PacketHandler.sendToPlayer(PacketNavBodyInfo.of(tier,
+                NavInfoRedaction.redact(NavBodyView.of(body, entry), tier)),
+                (net.minecraft.entity.player.EntityPlayerMP) player);
+    }
+
     /** Where this ship currently is, per the ledger, or {@code null} when it is not a settled ship. */
     public GalacticCoord shipCoord() {
         SpaceSubsystem stack = dev.stannismod.stellurgy.Stellurgy.spaceSubsystem();
@@ -1014,6 +857,24 @@ public class TileNavigationComputer extends TileInventoryHatch
         }
         ShipLedger.Entry entry = stack.ledger.get(((TileAdvancedFlightComputer) te).getOrCreateShipId());
         return entry == null ? null : entry.coord;
+    }
+
+    /**
+     * Where the ship stands, from the SYNCED snapshot — the client's answer, safe on both sides.
+     * Never calls the ledger lookup: that is the server's own path, and a client calling it would be
+     * reading state it was never given.
+     */
+    public GalacticCoord syncedShipCoord() {
+        return (navForecastData != null && navForecastData.getBoolean("hasShipCoord"))
+                ? GalacticCoord.readFromNBT(navForecastData.getCompoundTag("shipCoord")) : null;
+    }
+
+    /**
+     * The synced forecast snapshot, copied out defensively: the caller may read anything it likes
+     * and can never reach the live compound the next sync overwrites.
+     */
+    public NBTTagCompound syncedForecastData() {
+        return navForecastData == null ? new NBTTagCompound() : navForecastData.copy();
     }
 
     // ─── NBT ───────────────────────────────────────────────────────────────────
@@ -1035,7 +896,7 @@ public class TileNavigationComputer extends TileInventoryHatch
         nbt.setInteger(NBT_SYNC_CHANNEL, syncChannel);
         nbt.setBoolean(NBT_ARMED, armed);
         nbt.setBoolean(NBT_SKY_LABELS, skyLabels);
-        nbt.setString("navForecast", forecast == null ? "" : forecast);
+        nbt.setTag("navForecastData", navForecastData == null ? new NBTTagCompound() : navForecastData.copy());
         return nbt;
     }
 
@@ -1062,7 +923,7 @@ public class TileNavigationComputer extends TileInventoryHatch
             // clients that can see it, and the sky is drawn client-side.
             dev.stannismod.stellurgy.client.render.planet.SkyLabels.setConsoleEnabled(world, skyLabels);
         }
-        forecast = nbt.getString("navForecast");
+        navForecastData = nbt.getCompoundTag("navForecastData").copy();
     }
 
     @Override

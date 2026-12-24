@@ -54,6 +54,11 @@ the bodies of a slot world it is in: both sides answer a cell's law through `Cel
 the pool's runtime; client: `ServerView#cellLaw`), and a slot the snapshot omits is weightless by
 absence. `readClient` refuses a garbled law rather than answering gravity for a cell
 (`PacketCellGravitySync.java:78-80`). `[V]`
+`PacketNavBodyInfo`'s reply is delivered the same delivery-only way: `executeClient` hands the redacted
+fields to the player's OPEN `ContainerNavigationComputer`, gated on the reply's `PlanetInfoField.COORDINATE`
+matching the cell that container already inspected, so a reply racing a re-selection or a closed screen
+changes nothing; `read`/`executeServer` stay no-ops (INV-NW-02). `[V]` `PacketNavBodyInfo.java:96-98`
+(the packet's payload shape is [C2](../30-contracts/C2-network-wire.md)'s row).
 
 ## Mechanics
 

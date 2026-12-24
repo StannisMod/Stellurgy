@@ -4,9 +4,11 @@ import dev.stannismod.stellurgy.api.satellite.SatelliteBase;
 import dev.stannismod.stellurgy.dimension.DimensionManager;
 import dev.stannismod.stellurgy.libvulpes.inventory.modules.IModularInventory;
 import dev.stannismod.stellurgy.satellite.SatelliteOreMapping;
+import dev.stannismod.stellurgy.tile.TileNavigationComputer;
 import net.minecraft.entity.player.EntityPlayer;
 import net.minecraft.item.ItemStack;
 import net.minecraft.util.EnumHand;
+import net.minecraft.util.math.BlockPos;
 import net.minecraft.world.World;
 import net.minecraftforge.fml.common.network.IGuiHandler;
 
@@ -53,6 +55,9 @@ public class GuiHandler implements IGuiHandler {
 
             return new ContainerOreMappingSatellite((SatelliteOreMapping) satellite, player.inventory);
         }
+        if (isNavComputerGui(ID, world, x, y, z)) {
+            return new ContainerNavigationComputer(player, (TileNavigationComputer) world.getTileEntity(new BlockPos(x, y, z)));
+        }
         // Every other id is libVulpes'. FML keeps ONE handler per container, and this container is
         // the only one libVulpes has, so without this delegation every libVulpes GUI resolves to
         // null and never opens. An id outside libVulpes' enum answers null there.
@@ -81,7 +86,22 @@ public class GuiHandler implements IGuiHandler {
 
             return new GuiOreMappingSatellite((SatelliteOreMapping) satellite, player);
         }
+        if (isNavComputerGui(ID, world, x, y, z)) {
+            return new dev.stannismod.stellurgy.inventory.nav.GuiNavigationComputer(player, (TileNavigationComputer) world.getTileEntity(new BlockPos(x, y, z)));
+        }
         // Every other id is libVulpes' - see the server side above.
         return LIBVULPES.getClientGuiElement(ID, player, world, x, y, z);
+    }
+
+    /**
+     * Whether this id asks for the navigation console's own window: the block at the asked
+     * position is a navigation computer and the id is the one its block opens with. The console
+     * shares libVulpes' MODULARNOINV id rather than taking a new one, because the block's opener
+     * already sends that id — the interception happens here, at the handler, instead.
+     */
+    private boolean isNavComputerGui(int ID, World world, int x, int y, int z) {
+        return ID == dev.stannismod.stellurgy.libvulpes.inventory.GuiHandler.guiId.MODULARNOINV.ordinal()
+                && y > -1 && world != null
+                && world.getTileEntity(new BlockPos(x, y, z)) instanceof TileNavigationComputer;
     }
 }

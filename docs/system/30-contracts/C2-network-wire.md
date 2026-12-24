@@ -303,10 +303,18 @@ identities, another world, or pending corrections whose data has not arrived.
 
 The **server drops every `PlanetInfoField` above the asking ship's `InfoTier` BEFORE writing**, so an
 unearned field never crosses. It answers a `PacketMachine` request from `TileNavigationComputer`;
-`read`/`executeServer` are unused. The client decodes it and drops it: it has no reader.
+`read`/`executeServer` are no-ops (INV-NW-02). On the client the reply is delivered into the open
+`ContainerNavigationComputer` — and only when the reply's `PlanetInfoField.COORDINATE` equals the cell
+the container already inspected, so a reply racing a re-selection or a closed screen changes nothing
+(`PacketNavBodyInfo#executeClient`, gated in `ContainerNavigationComputer#acceptBodyInfo`).
 
-The nav computer's client→server actions ride the existing `PacketMachine` `INetworkMachine` channel
-(ids 0-5: copy · erase source · clear target · pick address · aim typed coordinate · sync channel).
+The nav computer's client→server actions ride the existing `PacketMachine` `INetworkMachine` channel,
+sent by the screen as `PacketMachine.withPayload(tile, id, bytes)` (ids 0-8: copy · erase source ·
+clear target · pick address · aim typed coordinate · sync channel · arm/disarm · sky labels · inspect
+selection; ids 0-7 are the tile's pre-existing commands, id 8 carries the inspected crystal index as a
+4-byte payload). Button tags and wire ids are two numbering families that merely overlap, so the screen
+maps one to the other through a single table, `NavWireMap`; the tile's `useNetworkData` decides what
+each id does.
 
 ## `PacketSlotDimSync` — `hyperDim`
 

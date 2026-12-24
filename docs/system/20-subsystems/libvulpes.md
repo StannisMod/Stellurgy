@@ -317,6 +317,11 @@ target is addressed as `y > -1` → tile at `(x,y,z)`; else `x == -1` → the **
 `IModularInventory`); else → entity id in `x`. Both sides build `getModules(id, player)` from the target and wrap it in a
 `ContainerModular` (server) / `GuiModular` (client); the player-inventory/hotbar flags per id are the same on both sides
 [V] `inventory/GuiHandler.java:13-80`. Registration is the host's (`H:Stellurgy.java:1459`, one handler chain).
+One `MODULARNOINV` open never reaches this handler: the host's Stellurgy `GuiHandler` intercepts the id when
+the tile at the asked position is a `TileNavigationComputer`, serving the console's `ContainerNavigationComputer`
+and its own star-map screen [V]
+`src/main/java/dev/stannismod/stellurgy/inventory/GuiHandler.java:58-64,89-93,102-106` — see
+[inventory-containers](./inventory-containers.md) `MECH-IVC-01`.
 **Container.** Every module contributes its slots; the 27 inventory slots are added for id 0 and the hotbar for ids 0 and 1
 [V] `inventory/ContainerModular.java:24-49`. Tile screens first require live identity and reach in the player's world;
 rocket-storage tiles resolve their owner instead of measuring local coordinates. The target's
