@@ -691,6 +691,7 @@ public class M1PlanetToPlanetMilestoneE2ETest extends AbstractPlayerE2ETest {
         // level and cannot be put on anything — the console included. Navigation is therefore deck
         // work, which is what the one clear square between the seat and the console is for. Standing
         // up is an ACT, so it is a real key: sneak, the way anyone leaves a vehicle.
+        awaitHullAtRestForDeckWork(budget);
         standUp(events, budget);
 
         // The crystal is the one the telescope wrote at leg T, carried in his hotbar through both
@@ -1840,6 +1841,51 @@ public class M1PlanetToPlanetMilestoneE2ETest extends AbstractPlayerE2ETest {
                         + " | dismounts since the key went down: "
                         + log.since(standMark, "dismount"),
                 !isRiding(client().reportRidingEntity()));
+    }
+
+    /**
+     * Wait, seated, until the hull's pose on the client has come to rest after a crossing into a space
+     * cell, so the pilot stands up onto a standing deck and walks it toward a point that stays put.
+     *
+     * <p>The crossing's own links ({@code crossing_pose_settled}, the crew re-seat and the ledger
+     * settle) record the pose write, the seat and the ledger, not the end of the unparked hull's own
+     * motion: after unpark the hull still makes its arrival rise and drift while station keeping
+     * brings it to rest. Measured on this leg: a hull settled in its space cell and still rose about
+     * 34 blocks and drifted about 12 along Z over the next six seconds. A pilot stood up during that
+     * rise is set down by a dismount computed in a world his deck is leaving, and then walks toward a
+     * world stand point his live deck has already moved away from.</p>
+     *
+     * <p>{@code pose_tick} is the client's own per-client-tick record of a hull's shown pose:
+     * {@code step} is how far that pose moved on the tick, in blocks per client tick, and
+     * {@code residual} is how far the shown pose still stands from the last server pose, in blocks.
+     * The link holds until every one of the last 20 client ticks on record has step below 0.005
+     * (under 0.1 block per second — under ~0.18 block of drift across the ~35-tick walk and aim,
+     * inside both the 0.35 stand tolerance and the 0.6 deck-height check) and residual below 0.1
+     * blocks (the client's pose has caught up to the server's). Requiring all 20 rather than the
+     * latest sample refuses one still instant in the middle of a swing. Absent numbers read as NaN
+     * and fail both comparisons, so a record without its measurements cannot pass it.</p>
+     */
+    private void awaitHullAtRestForDeckWork(int budget) throws Exception {
+        long restMark = clientEvents().mark();
+        clientEvents().awaitMatching(restMark, "pose_tick", since -> {
+            java.util.List<String> ticks = Events.records(since);
+            if (ticks.size() < 20) {
+                return false;
+            }
+            for (int i = ticks.size() - 20; i < ticks.size(); i++) {
+                String record = ticks.get(i);
+                double step = Events.number(record, "step");
+                double residual = Events.number(record, "residual");
+                if (!(step < 0.005D) || !(residual < 0.1D)) {
+                    return false;
+                }
+            }
+            return true;
+        }, "the last 20 client pose_tick records each with step < 0.005 blocks per client tick and "
+                + "residual < 0.1 blocks",
+                "the hull the pilot is seated in must come to rest in the client's frame before he "
+                        + "stands up to do deck work in the space cell",
+                budget * 5);
     }
 
     /** He takes the seat again, exactly the way he took it the first time: aim at it and press use. */
