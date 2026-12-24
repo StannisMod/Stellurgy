@@ -575,9 +575,11 @@ public class NavigationComputerGuiClientGroupTest extends AbstractSharedClientTe
         advanceDossierWindow();
 
         String screenNow = bot().reportState().get("screen").getAsString();
-        boolean screenOpen = GUI_NAV_FQCN.equals(screenNow);
-        boolean slot1Intact = slotOneHoldsCrystalWithCount(slot1CountBefore);
-        assertTrue(FOCUSED_KEYS_FAILS, screenOpen && slot1Intact);
+        // The screen check short-circuits the slot read: under a key-routing break the screen is
+        // already gone, and reading slot 1 through a closed container would die on the harness's
+        // screen-state check before this rule ever got to speak.
+        assertTrue(FOCUSED_KEYS_FAILS, GUI_NAV_FQCN.equals(screenNow)
+                && slotOneHoldsCrystalWithCount(slot1CountBefore));
         assertEquals("typed q and e characters must appear in focused box_search",
                 "qe", firstLine(tb("box_search")));
 
