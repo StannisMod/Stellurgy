@@ -3,7 +3,6 @@ package dev.stannismod.stellurgy.inventory.nav;
 import com.github.stannismod.gext.api.IGraphicsComponent;
 import com.github.stannismod.gext.components.GButton;
 import com.github.stannismod.gext.forge112.ExtendedGuiContainer;
-import com.github.stannismod.gext.forge112.Lwjgl2ScissorGuard;
 import com.github.stannismod.gext.utils.FrameStack;
 import com.google.gson.JsonArray;
 import com.google.gson.JsonObject;
@@ -65,7 +64,7 @@ import java.util.OptionalInt;
  *
  * <p>The frame pipeline is the vanilla container pipeline with the widget layer inserted between
  * the slot stacks and the cursor stack: chrome and slot frames, then vanilla slot rendering, then
- * the widget tree inside its own scissor guard, then the forecast scrollbar, then the cursor stack,
+ * the widget tree inside its own scissor region, then the forecast scrollbar, then the cursor stack,
  * then the vanilla item tooltip — so items never draw over widgets and widgets never draw over the
  * cursor.</p>
  */
@@ -125,7 +124,6 @@ public class GuiNavigationComputer extends ExtendedGuiContainer {
 
     /** The text box receiving keystrokes; null when the pilot's focus is on the inventory. */
     private NavTextBox focusedBox;
-    private final Lwjgl2ScissorGuard navScissorGuard = new Lwjgl2ScissorGuard();
 
     // Widget references, rebuilt by initLayout on every window resize.
     private NavMapWidget mapWidget;
@@ -961,18 +959,24 @@ public class GuiNavigationComputer extends ExtendedGuiContainer {
         GlStateManager.enableTexture2D();
         GlStateManager.color(1.0F, 1.0F, 1.0F, 1.0F);
         final int frameDepthBefore = FrameStack.getInstance().size();
-        navScissorGuard.run(() -> {
-            GL11.glEnable(GL11.GL_SCISSOR_TEST);
-            try {
-                FrameStack.getInstance().apply(new Rectangle(i, j, xSize, ySize));
-                layout().render(mouseX, mouseY, partialTicks);
-            } finally {
-                FrameStack fs = FrameStack.getInstance();
-                while (fs.size() > frameDepthBefore) {
-                    fs.flush();
-                }
+        // Not the gext scissor guard: its save reads the previous box through
+        // glGetInteger with a 4-element buffer, and LWJGL 2 rejects any buffer
+        // under 16 elements on that call, so the guard's very first save crashes
+        // the client on a real GL context. The GUI render phase enters with the
+        // scissor test off, so disabling it in the finally below restores the
+        // entry state; FrameStack.bind sets the box itself before any draw can
+        // pass the test.
+        GL11.glEnable(GL11.GL_SCISSOR_TEST);
+        try {
+            FrameStack.getInstance().apply(new Rectangle(i, j, xSize, ySize));
+            layout().render(mouseX, mouseY, partialTicks);
+        } finally {
+            FrameStack fs = FrameStack.getInstance();
+            while (fs.size() > frameDepthBefore) {
+                fs.flush();
             }
-        });
+            GL11.glDisable(GL11.GL_SCISSOR_TEST);
+        }
 
         if (forecastBox.isScrollbarVisible()) {
             int tx = guiLeft + 602;
