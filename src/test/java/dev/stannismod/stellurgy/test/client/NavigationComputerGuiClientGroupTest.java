@@ -344,7 +344,13 @@ public class NavigationComputerGuiClientGroupTest extends AbstractSharedClientTe
 
     // ── 3. geometry at the pinned resolution ───────────────────────────────────
 
-    @Pins("INV-IVC-10")
+    @Pins({"INV-IVC-10", "INV-NVG-24"})
+    @RedWitness(member = "dev.stannismod.stellurgy.inventory.nav.GuiNavigationComputer#onButtonClicked",
+            at = "if (plane == NavMapProjection.Plane.D3) plane = NavMapProjection.Plane.XZ;",
+            replacedBy = "if (Boolean.FALSE && plane == NavMapProjection.Plane.D3) plane = NavMapProjection.Plane.XZ;",
+            fails = "AU scale from D3 must switch to XZ ortho plane",
+            verdict = "btn-system-keeps-d3-on-au-scale",
+            on = "2026-12-24")
     @Test
     public void geometryWidgetsSlotsAt1280Scale2() throws Exception {
         placeConsoleFixture();
@@ -485,6 +491,53 @@ public class NavigationComputerGuiClientGroupTest extends AbstractSharedClientTe
                 12 + 8, fresh.get("mapX").getAsInt());
         assertEquals("the map canvas sits 24 px inside the window's top edge",
                 7 + 24, fresh.get("mapY").getAsInt());
+
+        // Scale-mode buttons (INV-NVG-24): btn_system resets D3 to ortho XZ, keeps flat planes, sends nothing.
+        bot().input().clickButtonAt(23);
+        renderTwoFrames();
+        bot().input().clickButtonAt(23);
+        renderTwoFrames();
+        bot().input().clickButtonAt(23);
+        renderTwoFrames();
+        assertEquals("three plane-button clicks from XZ must reach D3",
+                "D3", navMap().get("plane").getAsString());
+        long markScale = serverEvents().mark();
+        bot().input().clickButtonAt(21);
+        renderTwoFrames();
+        JsonObject sysFromD3 = navMap();
+        assertEquals("btn_system must switch map scale mode to SYSTEM",
+                "SYSTEM", sysFromD3.get("scaleMode").getAsString());
+        assertEquals("btn_system must keep systemPxPerAu",
+                sysFromD3.get("systemPxPerAu").getAsDouble(),
+                sysFromD3.get("pxPerUnit").getAsDouble(), 0.0D);
+        assertEquals("AU scale from D3 must switch to XZ ortho plane",
+                "XZ", sysFromD3.get("plane").getAsString());
+        assertEquals("plane button caption must follow the XZ reset",
+                "Proj: XZ", btnByTag(23).get("text").getAsString());
+
+        bot().input().clickButtonAt(20);
+        renderTwoFrames();
+        assertEquals("btn_chart switches back to CHART",
+                "CHART", navMap().get("scaleMode").getAsString());
+        assertEquals("btn_chart keeps chartPxPerLy unchanged",
+                sysFromD3.get("chartPxPerLy").getAsDouble(),
+                navMap().get("chartPxPerLy").getAsDouble(), 0.0D);
+        bot().input().clickButtonAt(23);
+        renderTwoFrames();
+        assertEquals("one plane-button click from XZ reaches XY",
+                "XY", navMap().get("plane").getAsString());
+        bot().input().clickButtonAt(21);
+        renderTwoFrames();
+        JsonObject sysFromXy = navMap();
+        assertEquals("btn_system from XY sets SYSTEM", "SYSTEM", sysFromXy.get("scaleMode").getAsString());
+        assertEquals("btn_system keeps an already flat XY plane",
+                "XY", sysFromXy.get("plane").getAsString());
+        assertEquals("plane button caption stays Proj: XY",
+                "Proj: XY", btnByTag(23).get("text").getAsString());
+
+        advanceSilenceWindow();
+        assertTrue("local scale buttons must send zero nav_command_received packets",
+                Events.records(serverEvents().since(markScale, "nav_command_received")).isEmpty());
     }
 
     // ── 4. the item-only tooltip rule ──────────────────────────────────────────
@@ -960,12 +1013,60 @@ public class NavigationComputerGuiClientGroupTest extends AbstractSharedClientTe
         assertEquals("a rotation must not pick", 0, rotated.get("selectedCrystalIndex").getAsInt());
         shoot("map_3d", loc);
 
-        // system_zoom: the AU scale at its initial zoom.
+        // system_zoom: AU scale on a local group of bodies, entered from D3 so btn_system's ortho-plane
+        // reset is exercised on the captured screen as well (INV-NVG-24).
+        long closeMap3d = serverEvents().mark();
+        bot().input().pressScreenKey(Keyboard.KEY_ESCAPE);
+        serverEvents().await(closeMap3d, "container_closed",
+                "the 3D console must close before the AU-scale console is placed", LINK_BUDGET_TICKS);
+
+        placeConsoleFixture();
+        long auOffsetX = Math.round(0.8D * AstronomicalBodyHelper.BLOCKS_PER_AU);
+        long auOffsetZ = Math.round(0.5D * AstronomicalBodyHelper.BLOCKS_PER_AU);
+        arrange("stellurgytest nav crystal-records " + consoleWhere() + " 1 ["
+                + pointRecordLocal("sys-star", "STAR", 0L, 0L, 0L) + ","
+                + pointRecordLocal("sys-east", "PLANET", auOffsetX, 0L, 0L) + ","
+                + pointRecordLocal("sys-west", "PLANET", -auOffsetX, 0L, 0L) + ","
+                + pointRecordLocal("sys-north", "PLANET", 0L, 0L, -auOffsetZ) + ","
+                + pointRecordLocal("sys-south", "PLANET", 0L, 0L, auOffsetZ) + "]");
+        openConsoleByUseKey();
+        JsonObject chartOfLocal = navMap();
+        assertEquals(5, chartOfLocal.get("entryCount").getAsInt());
+        assertEquals("five bodies within 1 AU merge into one cluster at light-year scale",
+                1, chartOfLocal.get("totalClusters").getAsInt());
+
+        bot().input().clickButtonAt(23);
+        renderTwoFrames();
+        bot().input().clickButtonAt(23);
+        renderTwoFrames();
+        bot().input().clickButtonAt(23);
+        renderTwoFrames();
+        assertEquals("D3", navMap().get("plane").getAsString());
+
         bot().input().clickButtonAt(21);
         renderTwoFrames();
         JsonObject system = navMap();
         assertEquals("SYSTEM", system.get("scaleMode").getAsString());
         assertEquals(96.0D, system.get("pxPerUnit").getAsDouble(), 0.0D);
+        assertEquals("XZ", system.get("plane").getAsString());
+        assertEquals(ru ? "Проекц.: XZ" : "Proj: XZ", btnByTag(23).get("text").getAsString());
+        assertEquals("five local bodies separate into five clusters at AU scale",
+                5, system.get("totalClusters").getAsInt());
+        assertEquals(5, system.get("allClusterMembersTotal").getAsInt());
+        JsonArray systemNodes = system.getAsJsonArray("nodes");
+        assertEquals("all five AU clusters must stand inside the drawn plot", 5, systemNodes.size());
+        for (JsonElement sysEl : systemNodes) {
+            JsonObject sysNode = sysEl.getAsJsonObject();
+            assertEquals(1, sysNode.get("memberCount").getAsInt());
+            int sx = sysNode.get("screenX").getAsInt();
+            int sy = sysNode.get("screenY").getAsInt();
+            assertTrue("an AU pin must lie inside the map canvas horizontally",
+                    sx >= system.get("mapX").getAsInt()
+                            && sx < system.get("mapX").getAsInt() + system.get("mapW").getAsInt());
+            assertTrue("an AU pin must lie inside the map canvas vertically",
+                    sy >= system.get("mapY").getAsInt()
+                            && sy < system.get("mapY").getAsInt() + system.get("mapH").getAsInt());
+        }
         shoot("system_zoom", loc);
         long closeOne = serverEvents().mark();
         bot().input().pressScreenKey(Keyboard.KEY_ESCAPE);
@@ -1509,6 +1610,25 @@ public class NavigationComputerGuiClientGroupTest extends AbstractSharedClientTe
         coord.add(0L);
         coord.add(0L);
         coord.add(0L);
+        record.add("coord", coord);
+        return record.toString();
+    }
+
+    /** Point-record at sector (0,0,0) plus local block offsets, built with Gson. */
+    private static String pointRecordLocal(String name, String kind, long lx, long ly, long lz) {
+        JsonObject record = new JsonObject();
+        record.addProperty("identity", "point");
+        record.addProperty("name", name);
+        record.addProperty("kind", kind);
+        record.addProperty("detail", "TELESCOPE");
+        record.addProperty("tick", 0L);
+        JsonArray coord = new JsonArray();
+        coord.add(0L);
+        coord.add(0L);
+        coord.add(0L);
+        coord.add(lx);
+        coord.add(ly);
+        coord.add(lz);
         record.add("coord", coord);
         return record.toString();
     }

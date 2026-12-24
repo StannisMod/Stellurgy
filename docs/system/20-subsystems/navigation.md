@@ -325,6 +325,13 @@ a rolled-back clock.
   `floorMod(31x + 17y + 13z, period)`, always inside `[0, period)` — so neighbouring consoles do not fire on
   the same tick of a cycle and a console's rhythm survives a restart unchanged. `NavPhase.java:24-26`. [T]
   `NavForecastAndCardUnitTest#phaseSmearKeepsNeighbouringConsolesOffTheSameTick`.
+- **INV-NVG-24** `[T][V]` `btn_system` (`tag 21`) sets `ScaleMode.SYSTEM` and keeps `systemPxPerAu`; when
+  the map's `plane` is `D3` it also switches `plane` to `XZ` so AU scale sits on an orthographic plane,
+  while an already flat plane (`XZ`, `XY` or `YZ`) is kept unchanged, and it marks `btn_system` `SELECTED`
+  (`btn_chart` not `SELECTED`) with the `plane` button caption matching the resulting plane. Like
+  `btn_chart` (`tag 20`, which sets `ScaleMode.CHART` keeping `chartPxPerLy`), it is local-only and sends
+  zero machine packets. `GuiNavigationComputer.java:475,328-330`; `NavWireMap.java:31-48`. [T]
+  `NavigationComputerGuiClientGroupTest#geometryWidgetsSlotsAt1280Scale2`.
 
 ## Failure modes & edge cases
 

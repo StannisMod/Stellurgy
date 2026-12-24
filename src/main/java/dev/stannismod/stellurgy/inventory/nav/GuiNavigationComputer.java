@@ -472,7 +472,7 @@ public class GuiNavigationComputer extends ExtendedGuiContainer {
             return;
         }
         if (tag == 21) {
-            scaleMode = NavMapProjection.ScaleMode.SYSTEM;
+            scaleMode = NavMapProjection.ScaleMode.SYSTEM; if (plane == NavMapProjection.Plane.D3) plane = NavMapProjection.Plane.XZ;
             syncWidgetContents();
             return;
         }
