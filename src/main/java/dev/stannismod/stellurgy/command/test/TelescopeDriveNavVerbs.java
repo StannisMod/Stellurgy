@@ -1232,6 +1232,11 @@ final class TelescopeDriveNavVerbs {
             info.put("cell", body.name().cellKey());
             info.put("coord", java.util.Arrays.asList(address.sectorX(), address.sectorY(), address.sectorZ(),
                     address.localX(), address.localY(), address.localZ()));
+            // The body's durable NAME cell beside its moving address: a record seeded from this
+            // coord has entry.coord() equal to body.name(), so a test can pin what the console will
+            // look up without depending on where the body happens to orbit at seeding time.
+            info.put("nameCoord", java.util.Arrays.asList(body.name().sectorX(), body.name().sectorY(),
+                    body.name().sectorZ(), body.name().localX(), body.name().localY(), body.name().localZ()));
             info.put("shipCell", ship == null ? null : ship.cellKey());
             info.put("distance", ship == null ? null : registry.distanceBetween(ship, address, now));
             info.put("orbitZoneBlocks", dev.stannismod.stellurgy.navigation.NavInfoRedaction.ORBIT_ZONE_BLOCKS);
@@ -1400,7 +1405,10 @@ final class TelescopeDriveNavVerbs {
         // "modules" keeps the legacy key (the module grid is gone; the interface answers 0).
         if ("modules".equalsIgnoreCase(verb)) {
             try {
-                EntityPlayerMP player = sender instanceof EntityPlayerMP ? (EntityPlayerMP) sender : null;
+                // The container is built the way the handler builds it for the player who opens the
+                // screen, and that player is the headless probe player: a command's console sender
+                // is never the one a screen belongs to, and the constructor needs his hotbar.
+                EntityPlayerMP player = probe.fakePlayer;
                 ContainerNavigationComputer container = new ContainerNavigationComputer(player, nav);
                 java.util.List<dev.stannismod.stellurgy.libvulpes.inventory.modules.ModuleBase> modules =
                         nav.getModules(0, player);

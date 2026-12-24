@@ -129,8 +129,15 @@ sends `PacketNavBodyInfo` of `redact(NavBodyView.of(body, entry), tier)` to that
 the address → silence. On the client the reply is delivered into the player's open
 `ContainerNavigationComputer`, and only when the reply's `PlanetInfoField.COORDINATE` equals the cell the
 container already inspected, so a reply racing a re-selection or a closed screen changes nothing ([C2](../30-contracts/C2-network-wire.md)
-row `PacketNavBodyInfo`). [V]
+row `PacketNavBodyInfo`). An inspect whose payload names an index outside the ship's crystal list is
+refused the same silent way — no packet, no state change — and a payload too short to carry the index
+never reaches the console at all: the machine packet's decoder refuses it before the command branch
+runs. [V]
 `TileNavigationComputer.java:63,633-700,776,818`.
+The inspect answer and its refusals on the real server: [T]
+`NavigationComputerTest#inspectPacketAnswersPinANotTargetAndKeepsCommitment`,
+`NavigationComputerTest#inspectPacketOutOfRangeAndShortPayloadAreRefusedSafely`,
+`NavigationComputerTest#acceptBodyInfoAcceptsOnlyMatchingCoordinateAndNeverMutatesOnStale`.
 The reply's fields become dossier lines by a pure law on the displaying side: pressure, temperature,
 mass, biomes — each only when the reply carries it AND the tier ladder shows it at the reply's tier (a
 forged reply smuggles nothing past a telescope-tier selection), each skipped cleanly when its value does
@@ -241,6 +248,20 @@ a rolled-back clock.
   tags), keeping tag `6` (`sky_labels` → wire `7`) and tag `25` (`Set target` → wire `3`) from colliding with
   `NET_ARM` (`6`), and `NET_INSPECT` uses wire id `8` distinct from all button wire ids.
   `NavWireMap.java:31-48,55-57`. [T] `NavWireAndInputUnitTest#wireIdMappingSeparatesGuiTagsFromWireIds`.
+- **INV-NVG-14** `[T][V]` A `NET_INSPECT` (`8`) inspection answers the selected crystal entry's body
+  info without changing the server target and without disarming an armed console
+  (`answerSelectedBodyInfo` reads the entry's own coordinate, never the console's `target`, and never
+  calls `disarm()`); aiming happens only through `NET_PICK` (`3`, `Set target` or double-click) via
+  `setTargetBody` and its re-aim-disarms rule. `TileNavigationComputer.java:689-695,818-845`. [T]
+  `NavigationComputerTest#inspectPacketAnswersPinANotTargetAndKeepsCommitment`.
+- **INV-NVG-15** `[T][V]` `ContainerNavigationComputer.acceptBodyInfo` stores incoming body-info fields
+  only when `fields.get(PlanetInfoField.COORDINATE)` equals the currently inspected entry's
+  `entry.coord().cellKey()` — on mismatch `navInfoFields` is left untouched, whether previously empty
+  or holding the last accepted dossier — and it stores a defensive copy
+  (`new java.util.LinkedHashMap<>(fields)`), while `selectForInspection` clears
+  `navInfoFields`/`navInfoTier` only when the selected crystal index actually changes.
+  `ContainerNavigationComputer.java:100-125`. [T]
+  `NavigationComputerTest#acceptBodyInfoAcceptsOnlyMatchingCoordinateAndNeverMutatesOnStale`.
 - **INV-NVG-16** `[T][V]` The map's release decision (`NavClickLogic.decideOnRelease`) returns `ACTION_NONE`
   keeping prior selection and resetting click memory when `!clickEligible` (pan drag or release outside plot),
   returns `ACTION_INSPECT` recording release time and entry index for an ordinary click, and returns

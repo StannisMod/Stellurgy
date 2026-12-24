@@ -561,6 +561,414 @@ public class NavigationComputerTest extends AbstractSharedServerTest {
         }
     }
 
+    @dev.stannismod.stellurgy.test.contract.Pins({"MECH-IVC-01", "MECH-IVC-09"})
+    @dev.stannismod.stellurgy.test.contract.RedWitness(
+            member = "dev.stannismod.stellurgy.inventory.GuiHandler#getServerGuiElement",
+            at = "if (isNavComputerGui(ID, world, x, y, z)) {",
+            replacedBy = "if (Boolean.FALSE && isNavComputerGui(ID, world, x, y, z)) {",
+            verdict = "nav console id and tile intercepted",
+            fails = "MODULARNOINV on a navigation console must serve ContainerNavigationComputer via GuiHandler",
+            on = "2026-12-24")
+    @Test
+    public void navConsoleInterceptionElevenSlotsAndReachGate() throws Exception {
+        dev.stannismod.stellurgy.test.FixtureSite where = site();
+        String at = memoryComputer(where);
+        String standAt = "stellurgytest player ensure-fake " + where.dim + " " + (where.x + 0.5)
+                + " " + where.y + " " + (where.z + 0.5);
+        act(standAt).requireOk("the headless player stands at the console");
+        int guiId = dev.stannismod.stellurgy.libvulpes.inventory.GuiHandler.guiId.MODULARNOINV.ordinal();
+        try {
+            dev.stannismod.stellurgy.test.Events events = serverEvents();
+            long servedMark = events.markInstrumented();
+            Reply open = arrange("stellurgytest client screen " + guiId + " " + at);
+            assertTrue("MODULARNOINV on a navigation console must serve ContainerNavigationComputer via GuiHandler: " + open.raw(),
+                    open.ok() && "ContainerNavigationComputer".equals(open.text("container")));
+            String served = events.since(servedMark, "gui_container_served");
+            java.util.List<String> atConsole = dev.stannismod.stellurgy.test.Events.recordsWhereAll(served,
+                    "at", where.x + "," + where.y + "," + where.z);
+            assertTrue("the handler's own trace names the console's container: " + served,
+                    !atConsole.isEmpty() && "ContainerNavigationComputer".equals(
+                            dev.stannismod.stellurgy.test.Events.text(atConsole.get(atConsole.size() - 1), "container")));
+            // The same id asked at a position with no navigation computer still reaches the handler
+            // and never serves the console's container: the interception is about the tile, never
+            // about owning the id. The ask itself is recorded at the handler's HEAD — libVulpes'
+            // delegation refuses a bare position by throwing, which leaves the ask without a served
+            // record, and the console's container is exactly what must not answer that ask.
+            arrange("stellurgytest client screen " + guiId + " " + where.dim + " " + (where.x + 40)
+                    + " " + where.y + " " + (where.z + 40));
+            String airAt = (where.x + 40) + "," + where.y + "," + (where.z + 40);
+            String asked = events.since(servedMark, "gui_container_requested");
+            assertTrue("the same MODULARNOINV id away from any console still reaches the handler: " + asked,
+                    !dev.stannismod.stellurgy.test.Events.recordsWhereAll(asked, "at", airAt).isEmpty());
+            served = events.since(servedMark, "gui_container_served");
+            assertTrue("a MODULARNOINV request away from any navigation console never serves the console's container: " + served,
+                    dev.stannismod.stellurgy.test.Events.recordsWhereAll(served, "at", airAt,
+                            "container", "ContainerNavigationComputer").isEmpty());
+            com.google.gson.JsonObject screen = serverSlotsObj();
+            assertEquals("the console's window carries exactly its two crystal slots and the hotbar: " + screen,
+                    11, screen.getAsJsonArray("slots").size());
+            for (int slotNumber = 0; slotNumber <= 10; slotNumber++) {
+                com.google.gson.JsonObject slot = slotObj(screen, slotNumber);
+                assertEquals("slot " + slotNumber + " sits on the inventory it belongs to: " + screen,
+                        slotNumber < 2 ? dev.stannismod.stellurgy.tile.TileNavigationComputer.class.getSimpleName()
+                                : net.minecraft.entity.player.InventoryPlayer.class.getSimpleName(),
+                        slot.get("inventory").getAsString());
+                assertEquals("slot " + slotNumber + " keeps its own inventory index: " + screen,
+                        slotNumber < 2 ? slotNumber : slotNumber - 2, slot.get("index").getAsInt());
+            }
+            assertEquals("the freshly opened screen holds nothing on the cursor: " + screen,
+                    0, screen.get("cursorCount").getAsInt());
+            Reply modules = act("stellurgytest nav modules " + at);
+            assertTrue("the console's own module answer names the real container's slot count: " + modules.raw(),
+                    modules.bool("built") && modules.integer("slots") == 11 && modules.integer("modules") == 0);
+            Reply near = read("stellurgytest client can-interact");
+            assertTrue("the open console serves the player standing at it: " + near.raw(), near.bool("canInteract"));
+            act("stellurgytest player ensure-fake " + where.dim + " " + (where.x + 24.5) + " " + where.y
+                    + " " + (where.z + 0.5)).requireOk("the headless player walks out of reach");
+            Reply far = read("stellurgytest client can-interact");
+            assertTrue("a player twenty-four blocks away is outside the console's reach gate: " + far.raw(),
+                    !far.bool("canInteract"));
+            act(standAt).requireOk("the headless player returns to the console");
+            Reply back = read("stellurgytest client can-interact");
+            assertTrue("the console serves the player again once he is back: " + back.raw(), back.bool("canInteract"));
+        } finally {
+            arrange("stellurgytest client close-screen");
+            act("stellurgytest player ensure-fake " + where.dim + " 0 64 0");
+        }
+    }
+
+    @dev.stannismod.stellurgy.test.contract.Pins("MECH-IVC-09")
+    @dev.stannismod.stellurgy.test.contract.RedWitness(
+            member = "dev.stannismod.stellurgy.inventory.NavCrystalSlot#isItemValid",
+            at = "return ItemMemoryCrystal.isCrystal(stack);",
+            replacedBy = "return Boolean.TRUE;",
+            verdict = "crystal slots reject non-crystals",
+            fails = "iron stack never enters crystal slots 0 or 1 via PICKUP slotClick",
+            on = "2026-12-24")
+    @Test
+    public void crystalSlotsRejectNonCrystalsAndCapStackOneThroughSlotClick() throws Exception {
+        dev.stannismod.stellurgy.test.FixtureSite where = site();
+        String at = memoryComputer(where);
+        act("stellurgytest player ensure-fake " + where.dim + " " + (where.x + 0.5) + " " + where.y + " " + (where.z + 0.5))
+                .requireOk("the headless player stands at the console");
+        int guiId = dev.stannismod.stellurgy.libvulpes.inventory.GuiHandler.guiId.MODULARNOINV.ordinal();
+        try {
+            Reply open = arrange("stellurgytest client screen " + guiId + " " + at);
+            assertTrue("console container opens for slot admission test: " + open.raw(),
+                    open.ok() && "ContainerNavigationComputer".equals(open.text("container")));
+            arrange("stellurgytest client cursor minecraft:iron_ingot 2").requireOk("two iron on the cursor");
+            act("stellurgytest client click 0 0 PICKUP");
+            act("stellurgytest client click 1 0 PICKUP");
+            com.google.gson.JsonObject refused = serverSlotsObj();
+            assertEquals("iron stack never enters crystal slots 0 or 1 via PICKUP slotClick: " + refused,
+                    0, slotObj(refused, 0).get("stackCount").getAsInt() + slotObj(refused, 1).get("stackCount").getAsInt());
+            assertEquals("the refused stack stays whole on the cursor: " + refused,
+                    "minecraft:iron_ingot", refused.get("cursorItem").getAsString());
+            arrange("stellurgytest client cursor stellurgy:memorycrystal 2").requireOk("two crystals on the cursor");
+            act("stellurgytest client click 0 0 PICKUP");
+            com.google.gson.JsonObject admitted = serverSlotsObj();
+            assertEquals("crystal slot accepts at most one crystal stack item via slotClick: " + admitted,
+                    1, slotObj(admitted, 0).get("stackCount").getAsInt());
+            assertEquals("and what landed is a memory crystal: " + admitted,
+                    "stellurgy:memorycrystal", slotObj(admitted, 0).get("stackItem").getAsString());
+        } finally {
+            arrange("stellurgytest client cursor minecraft:air 0");
+            arrange("stellurgytest client close-screen");
+            act("stellurgytest player ensure-fake " + where.dim + " 0 64 0");
+        }
+    }
+
+    @dev.stannismod.stellurgy.test.contract.Pins("MECH-IVC-09")
+    @dev.stannismod.stellurgy.test.contract.RedWitness(
+            member = "dev.stannismod.stellurgy.inventory.ContainerNavigationComputer#transferStackInSlot",
+            at = "mergeItemStack(stack, 1, 2, false);",
+            replacedBy = "mergeItemStack(stack, 0, 1, false);",
+            verdict = "hotbar crystal quick-move targets ship slot only",
+            fails = "shift-click of hotbar crystal fills slot 1 and leaves slot 0 empty",
+            on = "2026-12-24")
+    @Test
+    public void shiftClickCrystalTargetsOnlyShipSlotAndRefusesWithoutLoop() throws Exception {
+        dev.stannismod.stellurgy.test.FixtureSite where = site();
+        String at = memoryComputer(where);
+        act("stellurgytest player ensure-fake " + where.dim + " " + (where.x + 0.5) + " " + where.y + " " + (where.z + 0.5))
+                .requireOk("the headless player stands at the console");
+        int guiId = dev.stannismod.stellurgy.libvulpes.inventory.GuiHandler.guiId.MODULARNOINV.ordinal();
+        try {
+            Reply open = arrange("stellurgytest client screen " + guiId + " " + at);
+            assertTrue("console container opens for the transfer test: " + open.raw(),
+                    open.ok() && "ContainerNavigationComputer".equals(open.text("container")));
+            // Whatever an earlier scenario left in the console's crystal slots leaves through real
+            // clicks: PICKUP it onto the cursor and deposit it in the hotbar.
+            com.google.gson.JsonObject start = serverSlotsObj();
+            for (int slotNumber = 0; slotNumber <= 1; slotNumber++) {
+                if (slotObj(start, slotNumber).get("stackCount").getAsInt() > 0) {
+                    act("stellurgytest client click " + slotNumber + " 0 PICKUP");
+                    act("stellurgytest client click 9 0 PICKUP");
+                }
+            }
+            com.google.gson.JsonObject cleared = serverSlotsObj();
+            dev.stannismod.stellurgy.test.ArrangementFailure.requireArranged("the console's crystal slots start empty",
+                    slotObj(cleared, 0).get("stackCount").getAsInt() == 0
+                            && slotObj(cleared, 1).get("stackCount").getAsInt() == 0);
+            arrange("stellurgytest client cursor stellurgy:memorycrystal 1").requireOk("a crystal on the cursor");
+            act("stellurgytest client click 2 0 PICKUP");
+            arrange("stellurgytest client cursor minecraft:iron_ingot 1").requireOk("an iron ingot on the cursor");
+            act("stellurgytest client click 3 0 PICKUP");
+            com.google.gson.JsonObject loaded = serverSlotsObj();
+            dev.stannismod.stellurgy.test.ArrangementFailure.requireArranged("the hotbar holds one crystal and one iron",
+                    slotObj(loaded, 2).get("stackCount").getAsInt() == 1
+                            && "stellurgy:memorycrystal".equals(slotObj(loaded, 2).get("stackItem").getAsString())
+                            && slotObj(loaded, 3).get("stackCount").getAsInt() == 1
+                            && "minecraft:iron_ingot".equals(slotObj(loaded, 3).get("stackItem").getAsString()));
+            // A hotbar crystal quick-moves into the ship's own slot and nowhere else.
+            act("stellurgytest client click 2 0 QUICK_MOVE");
+            com.google.gson.JsonObject moved = serverSlotsObj();
+            assertTrue("shift-click of hotbar crystal fills slot 1 and leaves slot 0 empty: " + moved,
+                    slotObj(moved, 1).get("stackCount").getAsInt() == 1
+                            && slotObj(moved, 0).get("stackCount").getAsInt() == 0);
+            assertEquals("the hotbar slot the crystal left is empty: " + moved,
+                    0, slotObj(moved, 2).get("stackCount").getAsInt());
+            // A second, distinct crystal cannot join the first, and the refusal terminates.
+            arrange("stellurgytest client cursor stellurgy:memorycrystal 1").requireOk("a second crystal on the cursor");
+            act("stellurgytest client click 2 0 PICKUP");
+            act("stellurgytest client click 2 0 QUICK_MOVE");
+            com.google.gson.JsonObject second = serverSlotsObj();
+            assertTrue("a second distinct crystal is refused without a loop: " + second,
+                    slotObj(second, 1).get("stackCount").getAsInt() == 1
+                            && slotObj(second, 2).get("stackCount").getAsInt() == 1);
+            // A hotbar iron quick-move touches no crystal slot at all.
+            act("stellurgytest client click 3 0 QUICK_MOVE");
+            com.google.gson.JsonObject iron = serverSlotsObj();
+            assertTrue("a hotbar iron quick-move touches no crystal slot: " + iron,
+                    slotObj(iron, 1).get("stackCount").getAsInt() == 1
+                            && "stellurgy:memorycrystal".equals(slotObj(iron, 1).get("stackItem").getAsString())
+                            && slotObj(iron, 0).get("stackCount").getAsInt() == 0
+                            && slotObj(iron, 3).get("stackCount").getAsInt() == 1);
+            // A crystal already in the source slot quick-moves to the hotbar, never the ship slot.
+            arrange("stellurgytest client cursor stellurgy:memorycrystal 1").requireOk("a crystal for the source slot");
+            act("stellurgytest client click 0 0 PICKUP");
+            com.google.gson.JsonObject staged = serverSlotsObj();
+            int hotbarBefore = 0;
+            for (int slotNumber = 2; slotNumber <= 10; slotNumber++) {
+                hotbarBefore += slotObj(staged, slotNumber).get("stackCount").getAsInt();
+            }
+            act("stellurgytest client click 0 0 QUICK_MOVE");
+            com.google.gson.JsonObject routed = serverSlotsObj();
+            int hotbarAfter = 0;
+            for (int slotNumber = 2; slotNumber <= 10; slotNumber++) {
+                hotbarAfter += slotObj(routed, slotNumber).get("stackCount").getAsInt();
+            }
+            assertTrue("a source-slot crystal quick-moves to the hotbar and never the ship slot: " + routed,
+                    slotObj(routed, 0).get("stackCount").getAsInt() == 0
+                            && slotObj(routed, 1).get("stackCount").getAsInt() == 1
+                            && hotbarAfter == hotbarBefore + 1);
+        } finally {
+            arrange("stellurgytest client cursor minecraft:air 0");
+            arrange("stellurgytest client close-screen");
+            act("stellurgytest player ensure-fake " + where.dim + " 0 64 0");
+        }
+    }
+
+    @dev.stannismod.stellurgy.test.contract.Pins({"MECH-NVG-10", "INV-NVG-14"})
+    @dev.stannismod.stellurgy.test.contract.RedWitness(
+            member = "TileNavigationComputer#answerSelectedBodyInfo",
+            at = "GalacticCoord where = entry.coord();",
+            replacedBy = "GalacticCoord where = target;",
+            verdict = "inspect reads pin coordinate not target",
+            fails = "NET_INSPECT for pin A must deliver exactly one body-info packet on requester connection",
+            on = "2026-12-24")
+    @dev.stannismod.stellurgy.test.contract.RedWitness(
+            member = "TileNavigationComputer#answerSelectedBodyInfo",
+            at = "NavInfoRedaction.redact(NavBodyView.of(body, entry), tier)",
+            replacedBy = "NavBodyView.of(body, entry)",
+            verdict = "inspect redacts before encoding",
+            fails = "the NET_INSPECT outbound bytes contain exactly pin A's earned body fields and values",
+            on = "2026-12-24")
+    @dev.stannismod.stellurgy.test.contract.RedWitness(
+            member = "TileNavigationComputer#useNetworkData",
+            at = "answerSelectedBodyInfo(player, selectedEntry);",
+            replacedBy = "disarm();",
+            verdict = "inspect branch answers rather than disarming",
+            fails = "NET_INSPECT for pin A must deliver exactly one body-info packet on requester connection",
+            on = "2026-12-24")
+    @Test
+    public void inspectPacketAnswersPinANotTargetAndKeepsCommitment() throws Exception {
+        dev.stannismod.stellurgy.test.FixtureSite where = site();
+        String at = memoryComputer(where);
+        BodyPins pins = seedTwoBodyPins(at);
+        String standAt = "stellurgytest player ensure-fake " + where.dim + " " + (where.x + 0.5)
+                + " " + where.y + " " + (where.z + 0.5);
+        try {
+            // The recorder is attached before the arm: the arm's own feedback is a chat packet to
+            // the sender, and a headless player without a connection cannot take one. With it, the
+            // arm's answer lands in the window the clear below discards, before the stimulus.
+            act(standAt + " connected").requireOk("a recording connection at the console");
+            // The aim is a bare far sector that names no body: a mutant that reads the aim instead
+            // of the pin finds no body there and answers nothing.
+            long farSectorX = pins.nameCoordA.get(0).getAsLong() + 5000000L;
+            arrange("stellurgytest nav target " + at + " " + farSectorX + " 0 0")
+                    .requireOk("a bare far-sector aim that is no pin's cell");
+            act("stellurgytest packet machine " + at + " 6").requireOk("arm through the actual machine packet");
+            NavStatus before = NavStatus.of(read("stellurgytest nav status " + at).raw());
+            dev.stannismod.stellurgy.test.ArrangementFailure.requireArranged(
+                    "arm() must succeed on the fixture so inspect-while-armed is tested",
+                    before.armed && before.targetDim != pins.dimB && before.targetDim != 0);
+            read("stellurgytest player sent clear");
+            dev.stannismod.stellurgy.test.Events events = serverEvents();
+            long pickedMark = events.markInstrumented();
+            // The stimulus is not requireOk'd: a mutant that misreads the pin can fail inside the
+            // packet's own execution, and the assertion about the outbound window — not the
+            // command's reply — is what the witness stands on.
+            act("stellurgytest packet machine " + at + " 8 0");
+            com.google.gson.JsonObject decoded = decodeOnlyBodyInfoPacket(sentWindow());
+            assertTrue("NET_INSPECT for pin A must deliver exactly one body-info packet on requester connection: " + decoded,
+                    decoded.get("matchingKinds").getAsInt() == 1 && decoded.get("count").getAsInt() == 1);
+            java.util.Map<String, String> expected = new java.util.LinkedHashMap<>();
+            for (java.util.Map.Entry<String, com.google.gson.JsonElement> field : pins.fullA.entrySet()) {
+                if (!"BIOMES".equals(field.getKey())) {
+                    expected.put(field.getKey(), field.getValue().getAsString());
+                }
+            }
+            java.util.Map<String, String> received = new com.google.gson.Gson().fromJson(decoded.get("fields"),
+                    new com.google.gson.reflect.TypeToken<java.util.LinkedHashMap<String, String>>() { }.getType());
+            assertEquals("the NET_INSPECT outbound bytes contain exactly pin A's earned body fields and values: " + decoded,
+                    expected, received);
+            assertEquals("NET_INSPECT answer names inspected pin A cell, never current target's body: " + decoded,
+                    pins.cellA, received.get("COORDINATE"));
+            assertEquals("NET_INSPECT answer keeps earned TELESCOPE tier: " + decoded,
+                    "TELESCOPE", decoded.get("tier").getAsString());
+            NavStatus after = NavStatus.of(read("stellurgytest nav status " + at).raw());
+            assertTrue("NET_INSPECT while armed must keep console armed and targetDim unchanged: " + after.raw(),
+                    after.armed && after.targetDim == before.targetDim);
+            assertTrue("an inspect never picks a target: " + events.since(pickedMark, "nav_target_picked"),
+                    0 == dev.stannismod.stellurgy.test.Events.countRecords(
+                            events.since(pickedMark, "nav_target_picked"), "pos", where.x + "," + where.y + "," + where.z));
+            // The same connection still aims when asked properly: NET_PICK on pin B is what changes the target.
+            read("stellurgytest player sent clear");
+            act("stellurgytest packet machine " + at + " 3 1")
+                    .requireOk("the pick bytes entered the actual machine packet decoder and executor");
+            com.google.gson.JsonObject picked = decodeOnlyBodyInfoPacket(sentWindow());
+            assertTrue("a valid NET_PICK on the same connection answers one body-info packet: " + picked,
+                    picked.get("count").getAsInt() == 1);
+            NavStatus aimed = NavStatus.of(read("stellurgytest nav status " + at).raw());
+            assertTrue("the pick re-aims at pin B's body and disarms the committed console: " + aimed.raw(),
+                    aimed.targetDim == pins.dimB && !aimed.armed);
+            assertTrue("the pick is the only thing that picked a target: " + events.since(pickedMark, "nav_target_picked"),
+                    1 <= dev.stannismod.stellurgy.test.Events.countRecords(
+                            events.since(pickedMark, "nav_target_picked"), "pos", where.x + "," + where.y + "," + where.z));
+        } finally {
+            act(standAt).requireOk("release the recording connection");
+        }
+    }
+
+    @dev.stannismod.stellurgy.test.contract.Pins("MECH-NVG-10")
+    @dev.stannismod.stellurgy.test.contract.RedWitness(
+            member = "TileNavigationComputer#useNetworkData",
+            at = "if (index < 0 || index >= known.size()) return;",
+            replacedBy = "if (index < 0 || index >= known.size()) { answerSelectedBodyInfo(player, known.get(0)); return; }",
+            verdict = "inspect out-of-range answers fallback",
+            fails = "out-of-range or malformed NET_INSPECT packets must produce zero body-info packets",
+            on = "2026-12-24")
+    @Test
+    public void inspectPacketOutOfRangeAndShortPayloadAreRefusedSafely() throws Exception {
+        dev.stannismod.stellurgy.test.FixtureSite where = site();
+        String at = memoryComputer(where);
+        seedTwoBodyPins(at);
+        String standAt = "stellurgytest player ensure-fake " + where.dim + " " + (where.x + 0.5)
+                + " " + where.y + " " + (where.z + 0.5);
+        try {
+            act(standAt + " connected").requireOk("a recording connection at the console");
+            NavStatus before = NavStatus.of(read("stellurgytest nav status " + at).raw());
+            read("stellurgytest player sent clear");
+            dev.stannismod.stellurgy.test.Events events = serverEvents();
+            long pickedMark = events.markInstrumented();
+            act("stellurgytest packet machine " + at + " 8 -1");
+            act("stellurgytest packet machine " + at + " 8 2");
+            act("stellurgytest packet machine " + at + " 8 2147483647");
+            act("stellurgytest packet machine " + at + " 8");
+            com.google.gson.JsonObject refused = decodeOnlyBodyInfoPacket(sentWindow());
+            assertTrue("out-of-range or malformed NET_INSPECT packets must produce zero body-info packets: " + refused,
+                    refused.get("totalBodyInfo").getAsInt() == 0);
+            NavStatus after = NavStatus.of(read("stellurgytest nav status " + at).raw());
+            assertTrue("the refused probes leave the console's commitment untouched: " + after.raw(),
+                    after.armed == before.armed && after.targetDim == before.targetDim
+                            && after.hasTarget() == before.hasTarget());
+            // The same connection still works: a valid pick after the malformed probes answers and aims.
+            read("stellurgytest player sent clear");
+            act("stellurgytest packet machine " + at + " 3 0")
+                    .requireOk("a valid pick on the same connection after the malformed probes");
+            com.google.gson.JsonObject picked = decodeOnlyBodyInfoPacket(sentWindow());
+            assertTrue("console and sender still process a valid NET_PICK after malformed probes: " + picked,
+                    picked.get("count").getAsInt() == 1);
+            assertTrue("and the pick is recorded as a target choice: " + events.since(pickedMark, "nav_target_picked"),
+                    1 <= dev.stannismod.stellurgy.test.Events.countRecords(
+                            events.since(pickedMark, "nav_target_picked"), "pos", where.x + "," + where.y + "," + where.z));
+        } finally {
+            act(standAt).requireOk("release the recording connection");
+        }
+    }
+
+    @dev.stannismod.stellurgy.test.contract.Pins({"INV-NVG-15", "MECH-NVG-10"})
+    @dev.stannismod.stellurgy.test.contract.RedWitness(
+            member = "ContainerNavigationComputer#acceptBodyInfo",
+            at = "if (!wantCell.equals(fields.get(PlanetInfoField.COORDINATE))) return;",
+            replacedBy = "if (wantCell.isEmpty()) return;",
+            verdict = "dossier-coordinate-match-required",
+            fails = "stale body-info with mismatched COORDINATE must not be accepted into dossier",
+            on = "2026-12-24")
+    @dev.stannismod.stellurgy.test.contract.RedWitness(
+            member = "ContainerNavigationComputer#acceptBodyInfo",
+            at = "this.navInfoFields = new java.util.LinkedHashMap<>(fields);",
+            replacedBy = "this.navInfoFields = fields;",
+            verdict = "dossier-defensive-copy",
+            fails = "container stores a defensive copy of body-info map, not caller's live map",
+            on = "2026-12-24")
+    @Test
+    public void acceptBodyInfoAcceptsOnlyMatchingCoordinateAndNeverMutatesOnStale() throws Exception {
+        dev.stannismod.stellurgy.test.FixtureSite where = site();
+        String at = memoryComputer(where);
+        BodyPins pins = seedTwoBodyPins(at);
+        act("stellurgytest player ensure-fake " + where.dim + " " + (where.x + 0.5) + " " + where.y + " " + (where.z + 0.5))
+                .requireOk("the headless player stands at the console");
+        int guiId = dev.stannismod.stellurgy.libvulpes.inventory.GuiHandler.guiId.MODULARNOINV.ordinal();
+        try {
+            Reply open = arrange("stellurgytest client screen " + guiId + " " + at);
+            assertTrue("the console's container opens for the dossier test: " + open.raw(),
+                    open.ok() && "ContainerNavigationComputer".equals(open.text("container")));
+            // A stale reply naming pin B's cell arrives while pin A is the inspected selection.
+            com.google.gson.JsonObject stale = acceptInfo(0, pins.cellB, "TELESCOPE", false);
+            assertTrue("stale body-info with mismatched COORDINATE must not be accepted into dossier: " + stale,
+                    stale.get("fieldsNull").getAsBoolean());
+            // The matching reply for the inspected pin is stored.
+            com.google.gson.JsonObject fresh = acceptInfo(0, pins.cellA, "TELESCOPE", false);
+            assertTrue("matching COORDINATE body-info must be stored in container dossier: " + fresh,
+                    !fresh.get("fieldsNull").getAsBoolean()
+                            && pins.cellA.equals(fresh.get("coord").getAsString())
+                            && "95".equals(fresh.get("pressure").getAsString()));
+            // The same stale reply arrives again after a good dossier is showing.
+            com.google.gson.JsonObject late = acceptInfo(0, pins.cellB, "TELESCOPE", false);
+            assertTrue("late stale body-info must not overwrite existing dossier: " + late,
+                    !late.get("fieldsNull").getAsBoolean() && pins.cellA.equals(late.get("coord").getAsString()));
+            // The selection moves to pin B; a reply still naming pin A's cell finds nothing to replace.
+            com.google.gson.JsonObject moved = acceptInfo(1, pins.cellA, "TELESCOPE", false);
+            assertTrue("changing inspected selection then receiving old body's packet must leave dossier empty: " + moved,
+                    moved.get("fieldsNull").getAsBoolean());
+            // Back on pin A, with the caller's map mutated after the container answered.
+            com.google.gson.JsonObject copy = acceptInfo(0, pins.cellA, "TELESCOPE", true);
+            assertEquals("container stores a defensive copy of body-info map, not caller's live map: " + copy,
+                    "95", copy.get("pressure").getAsString());
+            assertEquals("the copy keeps the matching cell the reply named: " + copy,
+                    pins.cellA, copy.get("coord").getAsString());
+            // A reply that omits COORDINATE entirely is refused without an exception, on a fresh selection.
+            com.google.gson.JsonObject absent = acceptInfo(1, "-", "TELESCOPE", false);
+            assertTrue("body-info omitting COORDINATE must leave dossier empty: " + absent,
+                    absent.get("fieldsNull").getAsBoolean());
+        } finally {
+            arrange("stellurgytest client close-screen");
+            act("stellurgytest player ensure-fake " + where.dim + " 0 64 0");
+        }
+    }
+
     private void seedSelectedEarth(String at, Reply body, String detail) throws Exception {
         com.google.gson.JsonObject context = new com.google.gson.JsonParser().parse(body.raw()).getAsJsonObject();
         com.google.gson.JsonObject record = new com.google.gson.JsonObject();
@@ -678,5 +1086,185 @@ public class NavigationComputerTest extends AbstractSharedServerTest {
         String stocked = arrange("stellurgytest nav crystal " + at + " " + slot + " " + addresses
                 + " " + firstSector + " 1").raw();
         assertTrue("the probe must stock the crystal: " + stocked, Reply.of(stocked).ok());
+    }
+
+    /** The open screen as the server's own slot reader sees it, parsed once so any failure shows the whole reply. */
+    private com.google.gson.JsonObject serverSlotsObj() throws Exception {
+        return new com.google.gson.JsonParser().parse(read("stellurgytest client slots").raw()).getAsJsonObject();
+    }
+
+    /** One slot of an open screen by its slot number, or a loud refusal naming the whole screen. */
+    private static com.google.gson.JsonObject slotObj(com.google.gson.JsonObject slotsReply, int slotNumber) {
+        for (com.google.gson.JsonElement element : slotsReply.getAsJsonArray("slots")) {
+            com.google.gson.JsonObject slot = element.getAsJsonObject();
+            if (slot.get("slot").getAsInt() == slotNumber) {
+                return slot;
+            }
+        }
+        throw new AssertionError("the open screen has no slot number " + slotNumber + ": " + slotsReply);
+    }
+
+    /** The recording connection's outbound window, parsed once. */
+    private com.google.gson.JsonObject sentWindow() throws Exception {
+        return new com.google.gson.JsonParser().parse(read("stellurgytest player sent").raw()).getAsJsonObject();
+    }
+
+    /**
+     * The outbound body-info observation of a {@code player sent} window: how many libVulpes channel
+     * kinds carried packets, how many packets the one matching kind carried, and that kind's decoded
+     * wire (tier and fields). A window with no body-info packet answers zero counts and empty fields
+     * rather than throwing, because "nothing was sent" is the assertion's subject, not a reader fault.
+     */
+    private com.google.gson.JsonObject decodeOnlyBodyInfoPacket(com.google.gson.JsonObject sent) throws Exception {
+        com.google.gson.JsonObject result = new com.google.gson.JsonObject();
+        int matchingKinds = 0;
+        int totalCount = 0;
+        String kind = null;
+        if (sent.has("byKind")) {
+            for (java.util.Map.Entry<String, com.google.gson.JsonElement> entry
+                    : sent.getAsJsonObject("byKind").entrySet()) {
+                String key = entry.getKey();
+                if (key.startsWith("fml:libVulpes#") && entry.getValue().getAsInt() > 0) {
+                    matchingKinds++;
+                    totalCount += entry.getValue().getAsInt();
+                    if (kind == null) {
+                        kind = key;
+                    }
+                }
+            }
+        }
+        result.addProperty("totalBodyInfo", totalCount);
+        result.addProperty("matchingKinds", matchingKinds);
+        result.addProperty("count", kind == null ? 0 : sent.getAsJsonObject("byKind").get(kind).getAsInt());
+        if (kind == null) {
+            result.addProperty("tier", "");
+            result.add("fields", new com.google.gson.JsonObject());
+            return result;
+        }
+        byte[] payload = java.util.Base64.getDecoder().decode(
+                sent.getAsJsonObject("lastPayloadByKind").get(kind).getAsString());
+        io.netty.buffer.ByteBuf raw = io.netty.buffer.Unpooled.wrappedBuffer(payload);
+        try {
+            // The channel key names its own discriminator; the leading byte is checked against it,
+            // self-derived, never a constant carried in from the registry.
+            int discriminator = Integer.parseInt(kind.substring(kind.indexOf('#') + 1));
+            dev.stannismod.stellurgy.test.ArrangementFailure.requireArranged(
+                    "the observed bytes name the registered body-info channel", raw.readUnsignedByte() == discriminator);
+            net.minecraft.network.PacketBuffer wire = new net.minecraft.network.PacketBuffer(raw);
+            result.addProperty("tier", dev.stannismod.stellurgy.universe.InfoTier.values()[wire.readInt()].name());
+            int fieldCount = wire.readInt();
+            com.google.gson.JsonObject fields = new com.google.gson.JsonObject();
+            for (int i = 0; i < fieldCount; i++) {
+                String field = dev.stannismod.stellurgy.universe.PlanetInfoField.values()[wire.readInt()].name();
+                dev.stannismod.stellurgy.test.ArrangementFailure.requireArranged(
+                        "the observation can represent each wire field without losing duplicates", !fields.has(field));
+                fields.addProperty(field, wire.readString(512));
+            }
+            assertEquals("no undisclosed trailing fields are hidden behind the wire count", 0, wire.readableBytes());
+            result.add("fields", fields);
+        } finally {
+            raw.release();
+        }
+        return result;
+    }
+
+    /** The server's own trace log, read through the probe the way every shared-server scenario reads it. */
+    private dev.stannismod.stellurgy.test.Events serverEvents() {
+        return new dev.stannismod.stellurgy.test.Events(c -> read(c).raw(),
+                ticks -> dev.stannismod.stellurgy.test.GameTicks.advance(client(),
+                        dev.stannismod.stellurgy.test.GameTicks.server(), ticks),
+                evictionReports());
+    }
+
+    /** One dossier step through the accept-info verb, parsed so any failure shows the whole reply. */
+    private com.google.gson.JsonObject acceptInfo(int index, String coordCellOrDash, String tier, boolean mutate)
+            throws Exception {
+        String command = "stellurgytest client accept-info " + index + " " + coordCellOrDash + " " + tier
+                + (mutate ? " mutate" : "");
+        return new com.google.gson.JsonParser().parse(act(command).raw()).getAsJsonObject();
+    }
+
+    /** One body pin record, built from the body's durable name coordinates so its coord is what the console will look up. */
+    private static String bodyRec(com.google.gson.JsonArray nameCoord, int dimId, com.google.gson.JsonObject full) {
+        com.google.gson.JsonObject record = new com.google.gson.JsonObject();
+        record.addProperty("identity", "body");
+        record.addProperty("dim", dimId);
+        record.add("coord", nameCoord);
+        record.addProperty("tick", 100);
+        record.addProperty("name", full.get("NAME").getAsString());
+        record.addProperty("kind", full.get("TOPOLOGY").getAsString());
+        record.addProperty("detail", "TELESCOPE");
+        return new com.google.gson.Gson().toJson(record);
+    }
+
+    /**
+     * Earth as pin A and the first starter body in another cell as pin B, seeded into the ship
+     * crystal through its production writer, with the stored cells read back rather than formatted.
+     */
+    private BodyPins seedTwoBodyPins(String at) throws Exception {
+        Reply context = read("stellurgytest nav body-view " + at + " 0")
+                .requireOk("registered Earth and its full server view");
+        com.google.gson.JsonObject jsonA = new com.google.gson.JsonParser().parse(context.raw()).getAsJsonObject();
+        com.google.gson.JsonObject fullA = jsonA.getAsJsonObject("full");
+        dev.stannismod.stellurgy.test.ArrangementFailure.requireArranged(
+                "Earth supplies the private biome field and public identity",
+                fullA.has("BIOMES") && fullA.has("COORDINATE") && fullA.has("NAME") && fullA.has("TOPOLOGY"));
+        for (java.util.Map.Entry<String, com.google.gson.JsonElement> field : fullA.entrySet()) {
+            // PlanetInfoField's declared schema: fail if the supplier grows a field no expectation covers.
+            dev.stannismod.stellurgy.test.ArrangementFailure.requireArranged(
+                    "the supplied field has an explicit schema expectation",
+                    java.util.Arrays.asList("COORDINATE", "NAME", "TOPOLOGY", "ATMOSPHERE_DENSITY",
+                            "ATMOSPHERE_PRESENCE", "TEMPERATURE", "MASS", "BIOMES").contains(field.getKey()));
+        }
+        String cellA = fullA.get("COORDINATE").getAsString();
+        // The sibling pin is any other real body of the home system: the starter crystal carries
+        // none of them on purpose (the home zone's moons are what a telescope is for), so the
+        // system's own body list is where a second body is asked about.
+        dev.stannismod.stellurgy.test.CellInfo home =
+                dev.stannismod.stellurgy.test.CellInfo.atSector(c -> read(c).raw(), 0, 0, 0, 0);
+        dev.stannismod.stellurgy.test.CellInfo system =
+                dev.stannismod.stellurgy.test.CellInfo.atKey(c -> read(c).raw(), home.requireDimCell());
+        int dimB = -1;
+        com.google.gson.JsonObject jsonB = null;
+        for (dev.stannismod.stellurgy.test.CellInfo.Body body : system.systemBodies) {
+            if (body.dim == 0 || body.slotWorld || body.cell == null || cellA.equals(body.cell)) {
+                continue;
+            }
+            Reply view = read("stellurgytest nav body-view " + at + " " + body.dim);
+            if (!view.ok()) {
+                continue;
+            }
+            com.google.gson.JsonObject json = new com.google.gson.JsonParser().parse(view.raw()).getAsJsonObject();
+            if (!cellA.equals(json.get("cell").getAsString())) {
+                dimB = body.dim;
+                jsonB = json;
+                break;
+            }
+        }
+        dev.stannismod.stellurgy.test.ArrangementFailure.requireArranged("a home-system body outside Earth's cell", dimB >= 0);
+        seedMemory(at, dev.stannismod.stellurgy.tile.TileNavigationComputer.SLOT_SHIP,
+                bodyRec(jsonA.getAsJsonArray("nameCoord"), 0, fullA)
+                        + "," + bodyRec(jsonB.getAsJsonArray("nameCoord"), dimB, jsonB.getAsJsonObject("full")));
+        String[] ship = memorySnapshot(at).objectArray("ship");
+        dev.stannismod.stellurgy.test.ArrangementFailure.requireArranged(
+                "the ship crystal holds exactly the two body pins in two distinct cells",
+                ship.length == 2 && cellA.equals(Reply.of(ship[0]).text("cell"))
+                        && !cellA.equals(Reply.of(ship[1]).text("cell")));
+        BodyPins pins = new BodyPins();
+        pins.cellA = cellA;
+        pins.cellB = Reply.of(ship[1]).text("cell");
+        pins.dimB = dimB;
+        pins.fullA = fullA;
+        pins.nameCoordA = jsonA.getAsJsonArray("nameCoord");
+        return pins;
+    }
+
+    /** The two body pins the inspect scenarios share, as the server itself stored them. */
+    private static final class BodyPins {
+        String cellA;
+        String cellB;
+        int dimB;
+        com.google.gson.JsonObject fullA;
+        com.google.gson.JsonArray nameCoordA;
     }
 }

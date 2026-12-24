@@ -707,6 +707,47 @@ final class VulpesPacketVerbs {
                     + ",\"slots\":[" + slots + "]}");
             return;
         }
+        if ("can-interact".equals(sub)) {
+            // The open screen's own answer to "would you still serve this player": the container's
+            // canInteractWith, read without touching a slot, so a reach gate is observable.
+            ProbeShared.send(sender, "{\"ok\":true,\"canInteract\":" + from.openContainer.canInteractWith(from)
+                    + ",\"container\":\"" + ProbeShared.escapeJson(from.openContainer.getClass().getSimpleName()) + "\"}");
+            return;
+        }
+        if ("accept-info".equals(sub) && args.length >= 3) {
+            if (!(from.openContainer instanceof dev.stannismod.stellurgy.inventory.ContainerNavigationComputer)) {
+                ProbeShared.send(sender, "{\"ok\":false,\"error\":\"open container is not ContainerNavigationComputer\"}");
+                return;
+            }
+            dev.stannismod.stellurgy.inventory.ContainerNavigationComputer console =
+                    (dev.stannismod.stellurgy.inventory.ContainerNavigationComputer) from.openContainer;
+            java.util.Map<dev.stannismod.stellurgy.universe.PlanetInfoField, String> delivered =
+                    new java.util.LinkedHashMap<>();
+            delivered.put(dev.stannismod.stellurgy.universe.PlanetInfoField.ATMOSPHERE_DENSITY, "95");
+            if (!"-".equals(args[2])) {
+                delivered.put(dev.stannismod.stellurgy.universe.PlanetInfoField.COORDINATE, args[2]);
+            }
+            console.selectForInspection(ProbeShared.parseIntOr(args[1], -1));
+            console.acceptBodyInfo(dev.stannismod.stellurgy.universe.InfoTier
+                    .valueOf(args.length >= 4 ? args[3] : "TELESCOPE"), delivered);
+            if (args.length >= 5 && "mutate".equalsIgnoreCase(args[4])) {
+                // After the container has answered: whatever it stored must no longer track this map.
+                delivered.put(dev.stannismod.stellurgy.universe.PlanetInfoField.ATMOSPHERE_DENSITY, "999");
+                delivered.put(dev.stannismod.stellurgy.universe.PlanetInfoField.COORDINATE, "mutated");
+            }
+            java.util.Map<dev.stannismod.stellurgy.universe.PlanetInfoField, String> stored =
+                    console.getInspectedFields();
+            String pressure = stored == null ? null
+                    : stored.get(dev.stannismod.stellurgy.universe.PlanetInfoField.ATMOSPHERE_DENSITY);
+            String coord = stored == null ? null
+                    : stored.get(dev.stannismod.stellurgy.universe.PlanetInfoField.COORDINATE);
+            String tier = console.getInspectedTier() == null ? null : console.getInspectedTier().name();
+            ProbeShared.send(sender, "{\"ok\":true,\"fieldsNull\":" + (stored == null)
+                    + ",\"pressure\":" + (pressure == null ? "null" : "\"" + ProbeShared.escapeJson(pressure) + "\"")
+                    + ",\"coord\":" + (coord == null ? "null" : "\"" + ProbeShared.escapeJson(coord) + "\"")
+                    + ",\"tier\":" + (tier == null ? "null" : "\"" + ProbeShared.escapeJson(tier) + "\"") + "}");
+            return;
+        }
         if ("vs-index".equals(sub) && args.length >= 4) {
             if (connected.isEmpty()) {
                 ProbeShared.send(sender, "{\"error\":\"a ship index goes to a connected player, and none is\"}");
