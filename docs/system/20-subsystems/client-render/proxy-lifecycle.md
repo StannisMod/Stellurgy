@@ -52,7 +52,7 @@ client `preinit`. Effect: each tile/entity class gets its Stellurgy renderer. `C
 **MECH-CLR-02 — Item / block / fluid model registration.** `preInitBlocks` + `preInitItems`
 map each item meta to a `ModelResourceLocation` via Forge `ModelLoader.setCustomModelResourceLocation`;
 fluids get a `FluidStateMapper` + `FluidItemMeshDefinition` so every fluid block/item resolves to
-`stellurgy:fluid#<fluidName>`. `ClientProxy.java:168-312`. Contract C7 (asset names).
+`stellurgy:fluid#<fluidName>`. `ClientProxy.java:155-256`. Contract C7 (asset names).
 
 **MECH-CLR-03 — Colorizer registration.** `init()` registers `CrystalColorizer` as block+item
 colour handler for `blockCrystal`, and an inline `IItemColor` giving the four space-suit armour
