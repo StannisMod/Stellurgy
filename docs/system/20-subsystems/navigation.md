@@ -138,6 +138,8 @@ The inspect answer and its refusals on the real server: [T]
 `NavigationComputerTest#inspectPacketAnswersPinANotTargetAndKeepsCommitment`,
 `NavigationComputerTest#inspectPacketOutOfRangeAndShortPayloadAreRefusedSafely`,
 `NavigationComputerTest#acceptBodyInfoAcceptsOnlyMatchingCoordinateAndNeverMutatesOnStale`.
+The aiming path a pilot walks — search, select, Set target on the chosen body — reaches the same answer
+through the player's own input: [T] `NavStarMapPilotE2ETest#navStarMapPilotInspectNeverDisarmsAndSetTargetAims`.
 The reply's fields become dossier lines by a pure law on the displaying side: pressure, temperature,
 mass, biomes — each only when the reply carries it AND the tier ladder shows it at the reply's tier (a
 forged reply smuggles nothing past a telescope-tier selection), each skipped cleanly when its value does
@@ -259,7 +261,9 @@ a rolled-back clock.
   `NavigationComputerTest#inspectPacketAnswersPinANotTargetAndKeepsCommitment`. On the armed console through
   the real screen — a single click on a map pin inspects while the armed flag and the aim survive it, and the
   `Set target` press re-aims: [T] `NavigationComputerGuiClientGroupTest#mapInspectNeverDisarmsDoubleClickAndSetTargetAim`
-  (`@Pins` + `@RedWitness` on the inspect's server branch).
+  (`@Pins` + `@RedWitness` on the inspect's server branch). The pilot's whole walk — crystal in by his own
+  slot clicks, aim by Set target, arm, inspect a second pin, re-aim, close — holds the same rule: [T]
+  `NavStarMapPilotE2ETest#navStarMapPilotInspectNeverDisarmsAndSetTargetAims` (`@Pins` + `@RedWitness`).
 - **INV-NVG-15** `[T][V]` `ContainerNavigationComputer.acceptBodyInfo` stores incoming body-info fields
   only when `fields.get(PlanetInfoField.COORDINATE)` equals the currently inspected entry's
   `entry.coord().cellKey()` — on mismatch `navInfoFields` is left untouched, whether previously empty
