@@ -262,7 +262,8 @@ a rolled-back clock.
   the real screen — a single click on a map pin inspects while the armed flag and the aim survive it, and the
   `Set target` press re-aims: [T] `NavigationComputerGuiClientGroupTest#mapInspectNeverDisarmsDoubleClickAndSetTargetAim`
   (`@Pins` + `@RedWitness` on the inspect's server branch). The pilot's whole walk — crystal in by his own
-  slot clicks, aim by Set target, arm, inspect a second pin, re-aim, close — holds the same rule: [T]
+  slot clicks, aim by Set target, arm, inspect the pin again, re-aim at a typed coordinate, close — holds
+  the same rule: [T]
   `NavStarMapPilotE2ETest#navStarMapPilotInspectNeverDisarmsAndSetTargetAims` (`@Pins` + `@RedWitness`).
 - **INV-NVG-15** `[T][V]` `ContainerNavigationComputer.acceptBodyInfo` stores incoming body-info fields
   only when `fields.get(PlanetInfoField.COORDINATE)` equals the currently inspected entry's

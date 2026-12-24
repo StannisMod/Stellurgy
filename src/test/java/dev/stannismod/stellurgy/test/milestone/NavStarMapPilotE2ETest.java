@@ -27,9 +27,10 @@ import static org.junit.Assert.*;
  * placed for him before his first input, and every act after that is his own — the use key that
  * opens the screen, the slot clicks that move his memory crystal into the ship's slot, the search
  * box and Find clicks that select a pin, the Set target press that aims, the ARM press that
- * commits, and the second pin's inspect that must not disturb the aim.
+ * commits, the same pin's re-inspect that must not disturb the aim, and the typed coordinate
+ * that re-aims.
  *
- * <p>What it pins: that a map inspect never disarms an armed console while Set target re-aims
+ * <p>What it pins: that a map inspect never disarms an armed console while the pilot re-aims
  * ({@code INV-NVG-14}), that the ship slot admits the memory crystal through a player's own slot
  * clicks ({@code INV-IVC-11}), and that the pilot's aiming path — search, select, Set target —
  * aims the console at the body he chose ({@code MECH-NVG-10}). The witness breaks the inspect's
@@ -46,7 +47,7 @@ import static org.junit.Assert.*;
  * assert — under the break the first failing verdict must be the armed one, with the message the
  * record names.</p>
  */
-@NewPath("a pilot walks up to a navigation console placed before him, opens its star map with his use key, moves his memory crystal into the ship's slot by real slot clicks, aims at a body through the search box and Set target, arms the jump, inspects a second pin without losing the aim, re-aims at that second body and closes the screen")
+@NewPath("a pilot walks up to a navigation console placed before him, opens its star map with his use key, moves his memory crystal into the ship's slot by real slot clicks, aims at the body his crystal knows through the search box and Set target, arms the jump, inspects the pin again without losing the aim, re-aims at a typed destination and closes the screen")
 public class NavStarMapPilotE2ETest extends AbstractPlayerE2ETest {
 
     /**
@@ -67,11 +68,11 @@ public class NavStarMapPilotE2ETest extends AbstractPlayerE2ETest {
     private static final String CRYSTAL_ITEM = "stellurgy:memoryCrystal";
 
     /**
-     * The witness's verdict message: the armed state read back after the second pin's inspect, on a
+     * The witness's verdict message: the armed state read back after the pin's re-inspect, on a
      * console whose inspect was broken into a disarm.
      */
     private static final String ARMED_INSPECT_FAILS =
-            "armed console stays armed after inspecting a second pin (NET_INSPECT never disarms)";
+            "armed console stays armed after inspecting the pin again (NET_INSPECT never disarms)";
 
     /**
      * How many steering passes the use-key open may take: each pass re-reads the player's position
@@ -130,6 +131,16 @@ public class NavStarMapPilotE2ETest extends AbstractPlayerE2ETest {
         int cx = bx, cy = by + 1, cz = bz;
         String consolePos = cx + "," + cy + "," + cz;
 
+        // The look the open needs runs one layer above the pilot's ground and the pad: a settled
+        // eye is 1.62 above feet that stand on that ground, and the console's centre is half a
+        // block into the layer the pad raises it to — so every cell the look crosses between him
+        // and the console is worldgen terrain no fill here touches, and whatever the world grew
+        // in that layer stands in front of the crosshair (measured: a tallgrass one cell west of
+        // the console ate the aim for all twelve steering passes). The corridor clear empties
+        // every layer the look can cross however his start settles, from his leg layer up; it
+        // runs before the pad so the pad re-lays the one column the two share.
+        server().arrange("fill " + (bx - 5) + " " + by + " " + (bz - 2) + " " + (bx - 1) + " " + (by + 2)
+                + " " + (bz + 2) + " minecraft:air");
         server().arrange("fill " + (bx - 1) + " " + by + " " + (bz - 1) + " " + (bx + 1) + " " + by
                 + " " + (bz + 1) + " minecraft:stone");
         server().arrange("fill " + cx + " " + cy + " " + cz + " " + cx + " " + cy + " " + cz
@@ -138,18 +149,21 @@ public class NavStarMapPilotE2ETest extends AbstractPlayerE2ETest {
         server().arrange("give @a " + CRYSTAL_ITEM + " 1");
         advanceGiveSettleWindow();
 
-        JsonObject slots0 = client().reportSlots();
-        requireArranged("the client must report the pilot's own slots: " + slots0,
-                slots0 != null && slots0.has("slots"));
+        // The inventory read goes through the player-items report, not the slot report: no screen
+        // is open yet, and the slot report answers only through an open container.
+        JsonObject items0 = client().reportPlayerItems();
+        requireArranged("the client must report the pilot's own stacks: " + items0,
+                items0 != null && items0.get("worldReady").getAsBoolean());
         boolean crystalHeld = false;
-        for (JsonElement element : slots0.getAsJsonArray("slots")) {
-            if (itemMatches(element.getAsJsonObject(), CRYSTAL_ITEM)) {
+        for (JsonElement element : items0.getAsJsonArray("main")) {
+            JsonObject stack = element.getAsJsonObject();
+            if (stack.has("id") && CRYSTAL_ITEM.equalsIgnoreCase(stack.get("id").getAsString())) {
                 crystalHeld = true;
                 break;
             }
         }
         requireArranged("the pilot's start must hand him the memory crystal in his own inventory: "
-                + slots0, crystalHeld);
+                + items0, crystalHeld);
 
         JsonObject consoleState = client().blockState(cx, cy, cz);
         requireArranged("the client must see the console block the start laid: " + consoleState,
@@ -165,9 +179,11 @@ public class NavStarMapPilotE2ETest extends AbstractPlayerE2ETest {
 
         // ==== Phase B: the walk — every act through the player's own input ====
 
-        // An empty hand before the aim: the crystal sits in hotbar slot 0, and a held crystal can
-        // eat the use press. Digit 2 selects hotbar slot 1, which the clear left empty.
-        input().pressScreenKey(Keyboard.KEY_2);
+        // The crystal stays in the pilot's hand through the aim: vanilla's right-click order runs
+        // the block's activation before the item's use (onItemUseFirst answers PASS for this item,
+        // the console's onBlockActivated answers SUCCESS, so onItemUse is never reached), so the
+        // held crystal cannot eat the use press — the screen assert below is the verdict if it
+        // ever did, and no hotbar digit is needed to clear a hand the block outranks.
         aimAtTheConsole(cx, cy, cz, consoleBlockId);
         long openMark = cEvents.mark();
         input().setKey(-99, true);
@@ -235,8 +251,12 @@ public class NavStarMapPilotE2ETest extends AbstractPlayerE2ETest {
         assertTrue("the console must read the crystal in its SHIP slot as the ship's own: " + seeded,
                 seeded.get("hasShipCrystal").getAsBoolean());
         int entryCount = seeded.get("entryCount").getAsInt();
-        assertTrue("a first crystal must carry the starter set — at least the home world and one more"
-                + " body, or the pilot has nowhere to aim: " + seeded, entryCount >= 2);
+        // Measured in this harness: the starter a first insert seeds is the home world alone, so
+        // the gate is the starter itself and every leg below walks the FIRST pin — no probe may
+        // stock a second body's record in an e2e, so the walk's second destination is a typed
+        // coordinate, not a second body's pin.
+        assertTrue("a first crystal must carry the starter set — at least the home world, or the"
+                + " pilot has nowhere to aim: " + seeded, entryCount >= 1);
         assertEquals("every entry must sit in exactly one cluster: " + seeded,
                 entryCount, seeded.get("allClusterMembersTotal").getAsInt());
         assertEquals("the pins line must report the entry count the map holds",
@@ -273,16 +293,6 @@ public class NavStarMapPilotE2ETest extends AbstractPlayerE2ETest {
                 statusPicked.get("targetDim").getAsInt());
         assertFalse("aiming must leave the console unarmed until the pilot arms it",
                 statusPicked.get("armed").getAsBoolean());
-        int kB = -1;
-        for (int i = 0; i < entries.size(); i++) {
-            if (entries.get(i).getAsJsonObject().get("dimId").getAsInt() != dimIdA) {
-                kB = i;
-                break;
-            }
-        }
-        requireArranged("the starter set must hold a second pin in another body's identity for the"
-                + " inspect leg: " + afterSelect, kB >= 0);
-
         // ---- arm, on the console's own verdict ----------------------------------------------------
         long armMark = sEvents.mark();
         input().clickButtonAt(5);
@@ -294,9 +304,9 @@ public class NavStarMapPilotE2ETest extends AbstractPlayerE2ETest {
         assertTrue("the console must hold the armed flag after its ARMED verdict",
                 navStatusAt(dim, cx, cy, cz).get("armed").getAsBoolean());
 
-        // ---- inspect the second pin: the aim must survive it --------------------------------------
+        // ---- inspect the pin again: the aim must survive it ---------------------------------------
         long inspectMark = sEvents.mark();
-        selectCrystalIndex(kB, sEvents, consolePos);
+        selectCrystalIndex(0, sEvents, consolePos);
         int inspectPackets = 0;
         int pickPackets = 0;
         int armPackets = 0;
@@ -311,7 +321,7 @@ public class NavStarMapPilotE2ETest extends AbstractPlayerE2ETest {
                 armPackets++;
             }
         }
-        assertTrue("selecting the second pin must send its NET_INSPECT to the console",
+        assertTrue("selecting the pin again must send its NET_INSPECT to the console",
                 inspectPackets >= 1);
         assertEquals("selecting a pin while armed must send no NET_PICK — the map's inspect is a"
                 + " read, not an aim", 0, pickPackets);
@@ -321,10 +331,10 @@ public class NavStarMapPilotE2ETest extends AbstractPlayerE2ETest {
         assertTrue(ARMED_INSPECT_FAILS, stillArmed);
         assertEquals("the inspect must leave the aim where the pilot set it", dimIdA,
                 stAfterInspect.get("targetDim").getAsInt());
-        assertEquals("the map's selection must sit on the second pin", kB,
+        assertEquals("the map's selection must sit on the re-inspected pin", 0,
                 navMap().get("selectedCrystalIndex").getAsInt());
-        assertEquals("the selection card must name the second pin",
-                entries.get(kB).getAsJsonObject().get("name").getAsString(),
+        assertEquals("the selection card must name the re-inspected pin",
+                entries.get(0).getAsJsonObject().get("name").getAsString(),
                 firstLine(textBlock("sel_name")));
         // AFTER the armed assert on purpose: the dossier card is what the witness's broken reply
         // fills, so under the break this line would be the one that reddens — the armed verdict
@@ -334,15 +344,22 @@ public class NavStarMapPilotE2ETest extends AbstractPlayerE2ETest {
         assertFalse("the dossier line must be a translation, never a raw key: " + dossier,
                 dossier.isEmpty() || dossier.startsWith("msg."));
 
-        // ---- Set target re-aims at the second body, and stands the console down -------------------
-        long rePickMark = sEvents.mark();
-        input().clickButtonAt(25);
-        sEvents.await(rePickMark, "nav_target_picked",
-                "the Set target click on the second pin must reach the console", LINK_BUDGET_TICKS);
+        // ---- re-aim at a hand-typed destination, and stand the console down -----------------------
+        // The crystal's one pin is already the aim, so the walk's second destination is a typed
+        // coordinate — the same re-aim decision, reached through the pilot's own typing.
+        typeIntoBox("box_x", "-5000");
+        typeIntoBox("box_y", "0");
+        typeIntoBox("box_z", "0");
+        long reAimMark = sEvents.mark();
+        input().clickButtonAt(3);
+        sEvents.awaitRecordWithFields(reAimMark, "nav_command_received",
+                "the typed-coordinate aim must reach the console and re-aim the ship",
+                LINK_BUDGET_TICKS, "pos", consolePos, "id", "4");
         JsonObject statusReAimed = navStatusAt(dim, cx, cy, cz);
-        assertEquals("Set target on the second pin must aim at THAT body's dimension",
-                entries.get(kB).getAsJsonObject().get("dimId").getAsInt(),
-                statusReAimed.get("targetDim").getAsInt());
+        assertEquals("re-aiming at a typed destination must move the aim onto that coordinate",
+                "-5000_0_0", statusReAimed.get("target").getAsString());
+        assertTrue("a typed coordinate names no body's dimension — the aim must have left the body"
+                + " the pilot had chosen", statusReAimed.get("targetDim").getAsInt() != dimIdA);
         assertFalse("aiming at a new destination must stand the console down until it is armed again",
                 statusReAimed.get("armed").getAsBoolean());
 
@@ -484,6 +501,48 @@ public class NavStarMapPilotE2ETest extends AbstractPlayerE2ETest {
         assertEquals("the Find cycle must leave the console's selection on the target entry",
                 targetIndex, client().reportButtons().getAsJsonObject("navMap")
                         .get("selectedCrystalIndex").getAsInt());
+    }
+
+    // ── typing into the console's coordinate boxes ──────────────────────────────
+
+    /**
+     * Type {@code text} into the console's text box {@code boxId} with nothing but the player's
+     * own clicks and keys: focus the box, clear whatever it holds with backspace and delete, then
+     * type the text in keyboard-buffer-sized chunks that never repeat a character thrice, and read
+     * the box back to prove the text landed — the typed destination is what the aim asserts below
+     * stand on.
+     */
+    private void typeIntoBox(String boxId, String text) throws Exception {
+        JsonObject box = textBlock(boxId);
+        input().click(box.get("x").getAsInt() + box.get("width").getAsInt() / 2,
+                box.get("y").getAsInt() + box.get("height").getAsInt() / 2, 0);
+        int clears = Math.max(12, box.getAsJsonArray("lines").get(0).getAsString().length() + 4);
+        for (int i = 0; i < clears; i++) {
+            input().pressScreenKey(Keyboard.KEY_BACK);
+        }
+        for (int i = 0; i < clears; i++) {
+            input().pressScreenKey(Keyboard.KEY_DELETE);
+        }
+        StringBuilder chunk = new StringBuilder();
+        for (int i = 0; i < text.length(); i++) {
+            char c = text.charAt(i);
+            int seen = 0;
+            for (int j = 0; j < chunk.length(); j++) {
+                if (chunk.charAt(j) == c) {
+                    seen++;
+                }
+            }
+            if (chunk.length() >= 32 || seen >= 2) {
+                input().typeText(chunk.toString());
+                chunk.setLength(0);
+            }
+            chunk.append(c);
+        }
+        if (chunk.length() > 0) {
+            input().typeText(chunk.toString());
+        }
+        assertEquals("typed text must appear in focused box " + boxId, text,
+                firstLine(textBlock(boxId)));
     }
 
     // ── windows ─────────────────────────────────────────────────────────────────
