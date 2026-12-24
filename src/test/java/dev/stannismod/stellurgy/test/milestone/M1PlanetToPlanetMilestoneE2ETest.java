@@ -241,14 +241,10 @@ public class M1PlanetToPlanetMilestoneE2ETest extends AbstractPlayerE2ETest {
     private static final int BUTTON_BUILD = 1;
 
     /**
-     * Button ids the navigation console assigns its own controls: 5 = ARM, and one "pick" button per
-     * listed address starting at 10.
+     * The navigation console's ARM widget tag on its own screen (GButton.tag), clicked through the
+     * input pipeline.
      */
     private static final int BUTTON_ARM = 5;
-    private static final int BUTTON_PICK_FIRST = 10;
-
-    /** How many addresses the console puts a pick button next to. */
-    private static final int LISTED_ADDRESSES = 4;
 
     /** The console's own slots, in container numbering: 0 = the source slot, 1 = the SHIP's slot. */
     private static final int CONSOLE_SLOT_SHIP = 1;
@@ -708,11 +704,11 @@ public class M1PlanetToPlanetMilestoneE2ETest extends AbstractPlayerE2ETest {
                         + "client — every choice the pilot makes about where to fly is made on that "
                         + "screen, so a console that swallows the press strands a jump-capable ship. "
                         + "screen=\"" + consoleScreen + "\"",
-                consoleScreen.startsWith("dev.stannismod.stellurgy.libvulpes.inventory.GuiModular"));
+                consoleScreen.startsWith("dev.stannismod.stellurgy.inventory.nav.GuiNavigationComputer"));
 
         // Move the crystal into the SHIP slot with an explicit pick-up / put-down pair. A shift-click
-        // would merge it into the source slot instead, where the address list is never read from —
-        // silently, with no error — so the two clicks are what a player actually performs here.
+        // routes by the container's own pairing rules — a contract of its own, pinned elsewhere —
+        // while the two clicks name the slot they land in, so this leg stays about the list.
         JsonObject slots = client().reportSlots();
         int crystalSlot = slotHolding(slots, CRYSTAL_ITEM);
         requireArranged("the crystal handed to the pilot must be reachable from the console's "
@@ -752,13 +748,14 @@ public class M1PlanetToPlanetMilestoneE2ETest extends AbstractPlayerE2ETest {
                         + " | screen=" + screenOf(client().reportState()),
                 listed >= MIN_DESTINATIONS_LISTED);
 
-        // Reopen the window: its buttons are built when the screen is, so the list the pilot clicks
-        // on is the one he sees after the crystal is in. Closing and looking again is what he does.
-        // No settle: the close and the right-click that reopens travel in order on one connection.
+        // Reopen the window: the star map it shows is built when the screen is, so the pins the
+        // pilot picks from are the ones the console knows with the crystal in. Closing and looking
+        // again is what he does. No settle: the close and the use-key press that reopens travel in
+        // order on one connection.
         input().pressScreenKey(Keyboard.KEY_ESCAPE);
         consoleScreen = ArrangementFailure.arranged(() -> openConsoleFromTheDeck(slotDim, navAfcSub, navSub, budget));
         requireArranged("the console must reopen once the crystal is in it: " + consoleScreen,
-                consoleScreen.startsWith("dev.stannismod.stellurgy.libvulpes.inventory.GuiModular"));
+                consoleScreen.startsWith("dev.stannismod.stellurgy.inventory.nav.GuiNavigationComputer"));
 
         // He picks where to go. Not blind: he clicks an address, sees what the console says is at it,
         // and moves on if that is not somewhere he can land — which is what the pick button's own body
@@ -770,15 +767,17 @@ public class M1PlanetToPlanetMilestoneE2ETest extends AbstractPlayerE2ETest {
         String targetCell = "";
         String targetInfo = "";
         StringBuilder considered = new StringBuilder();
+        // The console's own position as its command records carry it, for the selection link below.
+        String navSubPosStr = navSub[0] + "," + navSub[1] + "," + navSub[2];
         // He reads EVERY listed address before he chooses -- a search that stopped at the first fit would end on
         // what it read, a poll with clicks in it -- and then picks the one he chose, again, below.
-        for (int candidate = 0; candidate < LISTED_ADDRESSES; candidate++) {
+        for (int candidate = 0; candidate < listed; candidate++) {
             // The CLICK IS AWAITED, not slept off. Ten ticks was a guess that has to cover a button
             // press travelling to the server and the computer answering it; when it did not, the
             // reading below was of the PREVIOUS candidate's target and the search silently
             // considered the same address twice.
             long pickMark = events.mark();
-            input().clickButtonAt(BUTTON_PICK_FIRST + candidate);
+            selectCandidateAndSetTarget(candidate, events, navSubPosStr, budget);
             events.await(pickMark, "nav_target_picked",
                     "a click on a listed address must reach the navigation computer — the console's "
                             + "buttons are the only way a pilot chooses where to go, and a press that "
@@ -812,7 +811,7 @@ public class M1PlanetToPlanetMilestoneE2ETest extends AbstractPlayerE2ETest {
                 targetDim != Integer.MIN_VALUE && targetDim >= 0);
         // He read every address, so the console now holds the LAST one he clicked: he clicks the one he chose.
         long chosenMark = events.mark();
-        input().clickButtonAt(BUTTON_PICK_FIRST + pickIndex);
+        selectCandidateAndSetTarget(pickIndex, events, navSubPosStr, budget);
         events.await(chosenMark, "nav_target_picked",
                 "his click on the address he chose must reach the navigation computer — it holds the last one he"
                         + " read until he does", budget * 5);
@@ -3076,6 +3075,95 @@ public class M1PlanetToPlanetMilestoneE2ETest extends AbstractPlayerE2ETest {
             return null;
         }
         return new double[]{x, y, z};
+    }
+
+    /**
+     * Select the map entry at {@code candidate} and press Set target on it, with nothing but the
+     * pilot's own typing and clicks: the entry's own name into the search box (capped to the box's
+     * width), one Find click per search match ahead of it, the one NET_INSPECT the last Find click
+     * sends linked on for the candidate's own index, and then the Set target press — whose
+     * {@code nav_target_picked} answer is the CALLER's link, kept there so this helper never
+     * swallows the record the caller is waiting on.
+     */
+    private void selectCandidateAndSetTarget(int candidate, Events events, String consolePos, int budget)
+            throws Exception {
+        JsonObject reportButtons = client().reportButtons();
+        JsonObject navMap = reportButtons.getAsJsonObject("navMap");
+        requireArranged("the open navigation console must report its star map: " + reportButtons,
+                navMap != null && navMap.has("entries"));
+        com.google.gson.JsonArray entries = navMap.getAsJsonArray("entries");
+        requireArranged("the entry this leg is about must be on the map: candidate=" + candidate
+                + " entries=" + entries, candidate >= 0 && candidate < entries.size());
+        String name = entries.get(candidate).getAsJsonObject().get("name").getAsString();
+        requireArranged("a map entry must carry a name to search by: " + entries.get(candidate),
+                name != null && !name.trim().isEmpty());
+        String q = name.length() > 60 ? name.substring(0, 60).trim() : name.trim();
+        String needle = q.toLowerCase(java.util.Locale.ROOT);
+        int matchCount = 0;
+        int rank = -1;
+        for (int i = 0; i < entries.size(); i++) {
+            String entryName = entries.get(i).getAsJsonObject().get("name").getAsString();
+            if (entryName.toLowerCase(java.util.Locale.ROOT).contains(needle)) {
+                if (i == candidate) {
+                    rank = matchCount;
+                }
+                matchCount++;
+            }
+        }
+        requireArranged("the entry this leg is about must be among its own search matches: q=" + q
+                + " entries=" + entries, rank >= 0 && rank < matchCount);
+
+        JsonObject box = null;
+        for (com.google.gson.JsonElement element : reportButtons.getAsJsonArray("textBlocks")) {
+            JsonObject block = element.getAsJsonObject();
+            if ("box_search".equals(block.get("id").getAsString())) {
+                box = block;
+                break;
+            }
+        }
+        requireArranged("the console's search box must be on the open screen: " + reportButtons,
+                box != null);
+        input().click(box.get("x").getAsInt() + box.get("width").getAsInt() / 2,
+                box.get("y").getAsInt() + box.get("height").getAsInt() / 2, 0);
+        int clears = Math.max(12, box.getAsJsonArray("lines").get(0).getAsString().length() + 4);
+        for (int i = 0; i < clears; i++) {
+            input().pressScreenKey(Keyboard.KEY_BACK);
+        }
+        for (int i = 0; i < clears; i++) {
+            input().pressScreenKey(Keyboard.KEY_DELETE);
+        }
+        StringBuilder chunk = new StringBuilder();
+        for (int i = 0; i < q.length(); i++) {
+            char c = q.charAt(i);
+            int seen = 0;
+            for (int j = 0; j < chunk.length(); j++) {
+                if (chunk.charAt(j) == c) {
+                    seen++;
+                }
+            }
+            if (chunk.length() >= 32 || seen >= 2) {
+                input().typeText(chunk.toString());
+                chunk.setLength(0);
+            }
+            chunk.append(c);
+        }
+        if (chunk.length() > 0) {
+            input().typeText(chunk.toString());
+        }
+
+        int clicksToDo = rank + 1;
+        long findMark = events.mark();
+        for (int c = 0; c < clicksToDo; c++) {
+            input().clickButtonAt(24);
+        }
+        events.awaitRecordWithFields(findMark, "nav_command_received",
+                "the last Find click must reach the console and select the entry this leg is about",
+                budget, "pos", consolePos, "id", "8", "inspect", Integer.toString(candidate));
+        assertEquals("the Find cycle must leave the console's selection on the entry this leg is"
+                        + " about: " + client().reportButtons().getAsJsonObject("navMap"),
+                candidate, client().reportButtons().getAsJsonObject("navMap")
+                        .get("selectedCrystalIndex").getAsInt());
+        input().clickButtonAt(25);
     }
 
     /** A server command that OBSERVES, sent in its role. */

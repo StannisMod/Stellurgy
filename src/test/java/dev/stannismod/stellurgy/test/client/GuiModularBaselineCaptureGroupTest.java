@@ -2,6 +2,7 @@ package dev.stannismod.stellurgy.test.client;
 
 import com.github.stannismod.forge.testing.TestArtefacts;
 import com.google.gson.JsonObject;
+import dev.stannismod.stellurgy.inventory.nav.GuiNavigationComputer;
 import dev.stannismod.stellurgy.libvulpes.inventory.GuiModular;
 import dev.stannismod.stellurgy.libvulpes.inventory.GuiModularFullScreen;
 import dev.stannismod.stellurgy.test.Events;
@@ -25,9 +26,10 @@ import static org.junit.Assert.assertTrue;
  * A read-only CAPTURE INSTRUMENT, not a contract pin: it takes in-game pictures of the GUI screens
  * a player can open today, as the "before" half of a GUI-layer design baseline.
  *
- * <p><b>The tour.</b> Five screens of the current modular-GUI family, chosen to cover its forms:
- * the navigation console (the screen the hyperdrive is read and armed at — the drive's own blocks
- * open nothing, by design, so this console IS the hyperdrive GUI a player has today), the flight
+ * <p><b>The tour.</b> The navigation console's own star-map screen — the screen the hyperdrive is
+ * read and armed at, a screen of its own rather than a member of the modular family (the drive's
+ * own blocks open nothing, by design, so this console IS the hyperdrive GUI a player has today) —
+ * plus four screens of the current modular-GUI family, chosen to cover its forms: the flight
  * computer's tabbed console standing over a built drive, a machine window carrying the player's
  * inventory (the guidance computer), the satellite control terminal, and the fullscreen planet
  * selector. Each is opened the way a player opens it: stand near the block, look at it, confirm the
@@ -40,12 +42,13 @@ import static org.junit.Assert.assertTrue;
  * {@code build/gui-baseline/<name>.png}, copied out of the throwaway game directory before the
  * harness deletes it.</p>
  *
- * <p><b>The anchor every method names</b> is {@code MECH-LVP-13}, its opening half: one handler
- * routes a machine's gui id to the modular-GUI family, and the client shows the family member that
- * id means. That routing is exactly what a reach assertion can redden — a block that stops opening,
- * an id routed to the wrong screen — so each method pins the clause it exercises. The five methods
- * together walk three of the five ids ({@code MODULARNOINV}, {@code MODULAR}, {@code
- * MODULARFULLSCREEN}).</p>
+ * <p><b>The anchors the methods name</b> are {@code MECH-IVC-01} for the navigation console — its
+ * own screen, opened by its own routing — and {@code MECH-LVP-13}, its opening half, for the four
+ * modular-family screens: one handler routes a machine's gui id to the modular-GUI family, and the
+ * client shows the family member that id means. That routing is exactly what a reach assertion can
+ * redden — a block that stops opening, an id routed to the wrong screen — so each method pins the
+ * clause it exercises. The four modular methods together walk three of the five ids ({@code
+ * MODULARNOINV}, {@code MODULAR}, {@code MODULARFULLSCREEN}).</p>
  *
  * <p><b>What this class deliberately does NOT pin</b>: module behaviour, button wiring, layout or
  * content of any screen. A regression in those changes a picture, not a verdict here — the reader
@@ -94,14 +97,14 @@ public class GuiModularBaselineCaptureGroupTest extends AbstractSharedClientTest
 
     // ── the tour ──────────────────────────────────────────────────────────────
 
-    @Pins("MECH-LVP-13")
+    @Pins("MECH-IVC-01")
     @Test
     public void capture01NavigationConsoleTheHyperdriveReadoutToday() throws Exception {
         FixtureSite site = standAPlatformUnder("the navigation console's site");
         BlockPos console = placeTheMachineOn(site, "navigationcomputer",
                 "the navigation console must stand on the platform");
         standThePlayerBeforeTheMachine(site, "the player must face the navigation console");
-        openThroughTheUseKeyAndCapture(console, "stellurgy:navigationcomputer", GuiModular.class,
+        openThroughTheUseKeyAndCapture(console, "stellurgy:navigationcomputer", GuiNavigationComputer.class,
                 "hyperdrive", "the navigation console's screen");
     }
 
