@@ -190,7 +190,10 @@ public class NavigationComputerGuiClientGroupTest extends AbstractSharedClientTe
         JsonObject seeded = navMap();
         assertTrue("the ship crystal must be seen once inserted", seeded.get("hasShipCrystal").getAsBoolean());
         int entryCount = seeded.get("entryCount").getAsInt();
-        assertTrue("the inserted starter crystal must carry at least two entries", entryCount >= 2);
+        // The starter in the harness universe carries the home world only (no second body
+        // outside the home zone is registered here), so the gate is the seeded home entry —
+        // every count below stays relative to the measured entryCount.
+        assertTrue("the inserted starter crystal must carry the home world's entry", entryCount >= 1);
         assertEquals("every entry must sit in exactly one cluster",
                 entryCount, seeded.get("allClusterMembersTotal").getAsInt());
         assertTrue("cluster count must not exceed the entry count",
@@ -1051,7 +1054,11 @@ public class NavigationComputerGuiClientGroupTest extends AbstractSharedClientTe
                 placed.ok() && "stellurgy:navigationcomputer".equals(placed.text("block")));
         consoleDim = site.dim;
         consolePos = new int[]{bx, by, bz};
-        expectedBlockId = bot().blockState(bx, by, bz).get("block").getAsString();
+        // From the arrange reply, not a client blockState read: the client learns the
+        // placement through a chunk update, so an immediate read races it (an early read
+        // sees air and every later pick of the real console fails the id check), and the
+        // aim loop's own ray-trace pick is what proves the client holds the console.
+        expectedBlockId = placed.text("block");
         standOnFloorTheClientHolds(bx + 0.5D, site.y + 1, bz + 3.5D, 180.0F, 30.0F, what);
         emptyTheHandOnClient(what + " — an empty hand, so the use key reaches the console");
     }

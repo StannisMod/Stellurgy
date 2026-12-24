@@ -88,6 +88,16 @@ public class ContainerNavigationComputer extends Container {
         } else {
             slot.onSlotChanged();
         }
+        // The tile writes a crystal's starter memory on insert, and only on the server, so the
+        // client's own prediction of this transfer holds an unseeded stack. Vanilla then sees the
+        // predicted answer match and raises isChangingQuantityOnly around its post-click
+        // detectAndSendChanges, under which EntityPlayerMP.sendSlotContents drops the slot packet —
+        // the open client would keep an unseeded crystal until the screen reopens. Push the
+        // authoritative slots here instead, while that flag is still down; this is the same
+        // act-then-detect shape vanilla uses for enchant-item clicks.
+        if (!playerIn.world.isRemote) {
+            detectAndSendChanges();
+        }
         int afterCount = slot.getStack().isEmpty() ? 0 : slot.getStack().getCount();
         return afterCount < beforeCount ? before : ItemStack.EMPTY;
     }

@@ -270,7 +270,7 @@ a rolled-back clock.
   or holding the last accepted dossier — and it stores a defensive copy
   (`new java.util.LinkedHashMap<>(fields)`), while `selectForInspection` clears
   `navInfoFields`/`navInfoTier` only when the selected crystal index actually changes.
-  `ContainerNavigationComputer.java:100-125`. [T]
+  `ContainerNavigationComputer.java:110-135`. [T]
   `NavigationComputerTest#acceptBodyInfoAcceptsOnlyMatchingCoordinateAndNeverMutatesOnStale`.
 - **INV-NVG-16** `[T][V]` The map's release decision (`NavClickLogic.decideOnRelease`) returns `ACTION_NONE`
   keeping prior selection and resetting click memory when `!clickEligible` (pan drag or release outside plot),
