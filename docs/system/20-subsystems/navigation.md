@@ -242,7 +242,10 @@ a rolled-back clock.
   never a `0` stand-in — and `sectorErrorMask` sets exactly the offending coordinate bits.
   `NavInputValidation.java:26-52,59-71`. Pinned by `NavWireAndInputUnitTest#strictSectorParserNeverFallsBackToZero`
   and `NavWireAndInputUnitTest#strictChannelParserNeverFallsBackToZero` (each `@Pins` + `@RedWitness`, run by
-  `testUnit`).
+  `testUnit`). The same refusal through the real screen: invalid sector or channel text sends zero wire packets,
+  shows the red hint (`Invalid integer` / `Invalid channel: integer needed`) and leaves the server's target and
+  channel untouched, while valid text up to the full negative int range parses and sends. [T]
+  `NavigationComputerGuiClientGroupTest#strictSectorAndChannelValidationZeroPacketsAndRedHints`.
 - **INV-NVG-13** `[T][V]` `NavWireMap.wireIdForButtonTag` maps widget tags to machine packet ids
   (`0→0, 1→1, 2→2, 3→4, 4→5, 5→6, 6→7, 25→3`, `OptionalInt.empty()` for local-only tags `20..24` and unknown
   tags), keeping tag `6` (`sky_labels` → wire `7`) and tag `25` (`Set target` → wire `3`) from colliding with
@@ -253,7 +256,10 @@ a rolled-back clock.
   (`answerSelectedBodyInfo` reads the entry's own coordinate, never the console's `target`, and never
   calls `disarm()`); aiming happens only through `NET_PICK` (`3`, `Set target` or double-click) via
   `setTargetBody` and its re-aim-disarms rule. `TileNavigationComputer.java:689-695,818-845`. [T]
-  `NavigationComputerTest#inspectPacketAnswersPinANotTargetAndKeepsCommitment`.
+  `NavigationComputerTest#inspectPacketAnswersPinANotTargetAndKeepsCommitment`. On the armed console through
+  the real screen — a single click on a map pin inspects while the armed flag and the aim survive it, and the
+  `Set target` press re-aims: [T] `NavigationComputerGuiClientGroupTest#mapInspectNeverDisarmsDoubleClickAndSetTargetAim`
+  (`@Pins` + `@RedWitness` on the inspect's server branch).
 - **INV-NVG-15** `[T][V]` `ContainerNavigationComputer.acceptBodyInfo` stores incoming body-info fields
   only when `fields.get(PlanetInfoField.COORDINATE)` equals the currently inspected entry's
   `entry.coord().cellKey()` — on mismatch `navInfoFields` is left untouched, whether previously empty
@@ -268,7 +274,8 @@ a rolled-back clock.
   `ACTION_PICK` (resetting click memory to `-1/-1` so a third click starts a fresh cycle) only when the
   release-time delta `nowMs - lastClickReleaseMs` is in `0L..250L` inclusive AND
   `lastClickIndex == hitLabelIndex == selectedBefore`. `NavClickLogic.java:22,39-41,50-63`. [T]
-  `NavStarMapMathUnitTest#clickDecisionSeparatesInspectPanAndDoubleClick`.
+  `NavStarMapMathUnitTest#clickDecisionSeparatesInspectPanAndDoubleClick`. Feeding the real screen's mouse
+  gestures: [T] `NavigationComputerGuiClientGroupTest#mapInspectNeverDisarmsDoubleClickAndSetTargetAim`.
 - **INV-NVG-17** `[T][V]` The star map's projection is exact linear algebra over a fractional-sector camera that
   is never rounded: the flat planes centre at (194, 98) and D3 at (200, 94), XY and YZ draw up as up, XZ draws
   south as down, and pan and zoom are built on one shared exact inverse so the point under the cursor stays

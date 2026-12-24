@@ -208,6 +208,10 @@ public final class ClientInstruments {
         // seated. It is fed the raw input; what it decides is the subject of the tests that call it.
         rows.add(new String[]{"dev.stannismod.stellurgy.client.KeyBindings", "acceptShipPilotMouseDelta",
                 Kind.FEED_INPUT.name()});
+        // Arranges the forecast panel's input snapshot on the open fixture's client tile, so the
+        // multi-line wrap, the scroll and the scrollbar run through the real frame pipeline. Never
+        // a player's act: mechanics only, which is why rows() above does not carry it.
+        rows.add(new String[]{client + "NavForecastArrangement", "applyForecastMode", Kind.ARRANGE.name()});
         return rows;
     }
 
