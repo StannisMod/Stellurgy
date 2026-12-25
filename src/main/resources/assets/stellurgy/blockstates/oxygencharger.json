@@ -1,24 +1,53 @@
 {
-    "forge_marker": 1,
-    "defaults": {
-        "transform": "forge:default-block",
-        "model": "minecraft:half_slab",
-        "textures": {
-            "top": "stellurgy:blocks/gaschargertop",
-            "front": "stellurgy:blocks/panelside",
-            "side": "stellurgy:blocks/panelside",
-            "bottom": "libvulpes:blocks/machinegeneric"
-        }
+  "forge_marker": 1,
+  "variants": {
+    "facing=north,state=false": {
+      "model": "stellurgy:oxygencharger"
     },
-    "variants": {
-        "facing=north,state=false": [{}],
-        "facing=south,state=false": [{}],
-        "facing=west,state=false":  [{}],
-        "facing=east,state=false":  [{}],
-        "facing=north,state=true": [{}],
-        "facing=south,state=true": [{}],
-        "facing=west,state=true":  [{}],
-        "facing=east,state=true":  [{}],
-        "inventory" : [{}]
+    "facing=north,state=true": {
+      "model": "stellurgy:oxygencharger",
+      "textures": {
+        "common_status_red": "stellurgy:blocks/oxygencharger/common_status_green"
+      }
+    },
+    "facing=south,state=false": {
+      "model": "stellurgy:oxygencharger",
+      "y": 180
+    },
+    "facing=south,state=true": {
+      "model": "stellurgy:oxygencharger",
+      "y": 180,
+      "textures": {
+        "common_status_red": "stellurgy:blocks/oxygencharger/common_status_green"
+      }
+    },
+    "facing=west,state=false": {
+      "model": "stellurgy:oxygencharger",
+      "y": 270
+    },
+    "facing=west,state=true": {
+      "model": "stellurgy:oxygencharger",
+      "y": 270,
+      "textures": {
+        "common_status_red": "stellurgy:blocks/oxygencharger/common_status_green"
+      }
+    },
+    "facing=east,state=false": {
+      "model": "stellurgy:oxygencharger",
+      "y": 90
+    },
+    "facing=east,state=true": {
+      "model": "stellurgy:oxygencharger",
+      "y": 90,
+      "textures": {
+        "common_status_red": "stellurgy:blocks/oxygencharger/common_status_green"
+      }
+    },
+    "inventory": {
+      "model": "stellurgy:oxygencharger",
+      "textures": {
+        "common_status_red": "stellurgy:blocks/oxygencharger/common_status_green"
+      }
     }
+  }
 }
