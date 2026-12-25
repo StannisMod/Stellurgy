@@ -1628,8 +1628,31 @@ final class SatelliteVerbs {
         EntityRocket rocket = new EntityRocket(world, storage, new dev.stannismod.stellurgy.api.StatsRocket(),
                 x + 0.5d, y, z + 0.5d);
         boolean spawned = world.spawnEntity(rocket);
+        // Hold the rocket's spawn chunk for the rocket's life: a rocket parked here stands in a
+        // plot chunk nobody watches, and the vanilla autosave (every 900 server ticks) would
+        // otherwise unload it - persisting the live rocket into the chunk's entity NBT and
+        // removing it from the world, after which its own disposal answers found:false for a
+        // rocket alive on disk. `rocket remove` releases the ticket with the rocket, and
+        // `chunk release-all` sweeps any a scenario failed to dispose of.
+        boolean chunkHeld = spawned
+                && probe.worldAdmin.holdChunkForRocket(world, rocket.getEntityId(), x >> 4, z >> 4);
+        if (spawned && !chunkHeld) {
+            // Loud, and the spawn is not undone: the scenario asked for a parked rocket, and one
+            // whose chunk is not held redden hundreds of ticks later for a reason that is not its
+            // subject - refusing at the arrangement names the real failure.
+            ProbeShared.send(sender, "{\"ok\":false,\"error\":\"chunk ticket refused\",\"rocketId\":"
+                    + rocket.getEntityId() + ",\"satId\":" + props.getId() + "}");
+            return;
+        }
+        if (spawned) {
+            // Console-visible on purpose: the parked-rocket window is the server's autosave tick
+            // (every 900 ticks), and a disposal that fails hours of runs later is diagnosed from
+            // where the rocket stood on that clock, not from the wall clock.
+            dev.stannismod.stellurgy.Stellurgy.logger.info("[TESTPROBE] rocket-with rocket {} holds chunk ({},{}) of dim {} at server tick {}",
+                    rocket.getEntityId(), x >> 4, z >> 4, dim, server.getTickCounter());
+        }
         ProbeShared.send(sender, "{\"ok\":" + spawned + ",\"rocketId\":" + rocket.getEntityId() + ",\"satId\":" + props.getId()
-                + ",\"powerGeneration\":" + props.getPowerGeneration() + "}");
+                + ",\"powerGeneration\":" + props.getPowerGeneration() + ",\"chunkHeld\":" + chunkHeld + "}");
     }
 
 

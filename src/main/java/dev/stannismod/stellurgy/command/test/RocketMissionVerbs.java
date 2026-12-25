@@ -63,14 +63,63 @@ final class RocketMissionVerbs {
             // wherever the craft had got to. The entity is marked dead on this call, so the reply's
             // `removed` is the disposal itself; the world drops it from its lists on its next tick.
             // What is NOT reclaimed is the rocket's StorageChunk — it is collected with the entity.
-            EntityRocket rocket = findRocket(server, ProbeShared.parseIntOr(args[1], Integer.MIN_VALUE));
+            int entityId = ProbeShared.parseIntOr(args[1], Integer.MIN_VALUE);
+            EntityRocket rocket = findRocket(server, entityId);
             if (rocket == null) {
                 ProbeShared.send(sender, "{\"ok\":true,\"found\":false}");
                 return;
             }
             rocket.removePassengers();
             rocket.setDead();
-            ProbeShared.send(sender, "{\"ok\":true,\"found\":true,\"removed\":" + rocket.isDead + "}");
+            // A rocket `satellite rocket-with` stood came with its spawn chunk held by a probe
+            // ticket, and a held chunk never unloads - so nothing would ever re-save the chunk the
+            // rocket stands in, and the last autosave's NBT (with the rocket ALIVE) would stay on
+            // disk past the release, ready to re-materialize the rocket under the next scenario
+            // that loads that plot. A dead entity is not written to chunk NBT, so one save of the
+            // chunk the rocket stands in, drained to disk before the reply, leaves nothing behind;
+            // then the ticket goes with the rocket. The save time is stamped beside the save the
+            // way vanilla's own save paths stamp it (ChunkProviderServer does so at both of its
+            // save sites): needsSaving re-saves an entity-holding chunk whenever its stamp lags
+            // the world clock, and an unstamped save would buy the next autosave a redundant
+            // rewrite of the same bytes. And one silence named: a serialization failure inside
+            // the vanilla save is swallowed by vanilla itself (AnvilChunkLoader logs "Failed to
+            // save chunk" and returns normally), so a save that never queued reads as a quiet
+            // drain - that path announces itself in the server log, not in this reply.
+            boolean ticketReleased = false;
+            if (probe.worldAdmin.rocketChunkTickets.containsKey(entityId)) {
+                net.minecraft.world.WorldServer rocketWorld = server.getWorld(rocket.dimension);
+                int cx = net.minecraft.util.math.MathHelper.floor(rocket.posX) >> 4;
+                int cz = net.minecraft.util.math.MathHelper.floor(rocket.posZ) >> 4;
+                if (rocketWorld != null) {
+                    net.minecraft.world.gen.ChunkProviderServer provider = rocketWorld.getChunkProvider();
+                    net.minecraft.world.chunk.Chunk chunk = provider.getLoadedChunk(cx, cz);
+                    if (chunk != null) {
+                        try {
+                            chunk.setLastSaveTime(rocketWorld.getTotalWorldTime());
+                            provider.chunkLoader.saveChunk(rocketWorld, chunk);
+                        } catch (net.minecraft.world.MinecraftException | java.io.IOException saveFailed) {
+                            ProbeShared.send(sender, "{\"error\":\"could not save the rocket's chunk after"
+                                    + " its removal\",\"msg\":\"" + ProbeShared.escapeJson(String.valueOf(saveFailed)) + "\"}");
+                            return;
+                        }
+                        String ioFault = WorldAdminVerbs.drainChunkFileIo(rocketWorld, cx, cz);
+                        if (ioFault != null) {
+                            ProbeShared.send(sender, "{\"error\":\"rocket removed but its chunk save did not"
+                                    + " reach disk\",\"detail\":\"" + ProbeShared.escapeJson(ioFault) + "\"}");
+                            return;
+                        }
+                    }
+                }
+                probe.worldAdmin.releaseRocketChunkTicket(entityId);
+                ticketReleased = true;
+            }
+            // Console-visible on purpose: the parked-rocket window is the server's autosave tick
+            // (every 900 ticks), and whether a disposal survived crossing one is read off this
+            // clock, not the wall clock.
+            dev.stannismod.stellurgy.Stellurgy.logger.info("[TESTPROBE] rocket remove disposed rocket {} at server tick {} (ticketReleased={})",
+                    entityId, server.getTickCounter(), ticketReleased);
+            ProbeShared.send(sender, "{\"ok\":true,\"found\":true,\"removed\":" + rocket.isDead
+                    + ",\"ticketReleased\":" + ticketReleased + "}");
             return;
         }
         if ("assemble".equalsIgnoreCase(args[0]) && args.length >= 4) {

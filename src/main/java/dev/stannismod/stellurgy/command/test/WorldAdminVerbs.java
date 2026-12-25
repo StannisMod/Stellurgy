@@ -1236,6 +1236,54 @@ final class WorldAdminVerbs {
     }
 
     /**
+     * The chunk tickets `satellite rocket-with` parks on the rockets it stands, keyed by the
+     * rocket's entity id. Probe-local fixture state beside {@link #chunkTickets}: a rocket a
+     * scenario parks in a plot chunk thousands of blocks from spawn has nobody holding its
+     * chunk, and the vanilla autosave (every 900 server ticks) unloads every chunk no player
+     * watches - persisting a LIVE rocket into the chunk's entity NBT and removing it from the
+     * world, after which `rocket remove` answers found:false for a rocket alive on disk. The
+     * ticket goes with the rocket: `rocket remove` releases it, and `chunk release-all` sweeps
+     * any a scenario failed to dispose of.
+     */
+    final java.util.Map<Integer, net.minecraftforge.common.ForgeChunkManager.Ticket>
+            rocketChunkTickets = new java.util.concurrent.ConcurrentHashMap<>();
+
+    /**
+     * Hold the chunk {@code (cx,cz)} for the rest of rocket {@code rocketEntityId}'s life.
+     * Returns false when the ticket is refused (mod quota exhausted) - the caller must refuse
+     * loudly, because a scenario that parks a rocket now expects its chunk to stay loaded, and
+     * everything four hundred ticks downstream would otherwise fail for a reason that is not
+     * the scenario's subject.
+     */
+    boolean holdChunkForRocket(net.minecraft.world.WorldServer world, int rocketEntityId, int cx, int cz) {
+        net.minecraftforge.common.ForgeChunkManager.Ticket stale = rocketChunkTickets.remove(rocketEntityId);
+        if (stale != null) {
+            net.minecraftforge.common.ForgeChunkManager.releaseTicket(stale);
+        }
+        net.minecraftforge.common.ForgeChunkManager.Ticket ticket =
+                net.minecraftforge.common.ForgeChunkManager.requestTicket(
+                        dev.stannismod.stellurgy.Stellurgy.instance, world,
+                        net.minecraftforge.common.ForgeChunkManager.Type.NORMAL);
+        if (ticket == null) {
+            return false;
+        }
+        net.minecraftforge.common.ForgeChunkManager.forceChunk(ticket, new net.minecraft.util.math.ChunkPos(cx, cz));
+        rocketChunkTickets.put(rocketEntityId, ticket);
+        return true;
+    }
+
+    /**
+     * Release the ticket parked on rocket {@code rocketEntityId}, if any. Idempotent - a
+     * scenario's {@code finally} may call it blind.
+     */
+    void releaseRocketChunkTicket(int rocketEntityId) {
+        net.minecraftforge.common.ForgeChunkManager.Ticket t = rocketChunkTickets.remove(rocketEntityId);
+        if (t != null) {
+            net.minecraftforge.common.ForgeChunkManager.releaseTicket(t);
+        }
+    }
+
+    /**
      * Wall-clock bound for one chunk file IO drain. A healthy drain is a few region writes
      * (tens of milliseconds), so ten seconds is far beyond any healthy wait, and expiry means
      * the IO thread is stuck - which callers must report loudly instead of out-waiting.
@@ -1487,7 +1535,17 @@ final class WorldAdminVerbs {
                 }
             }
             chunkTickets.clear();
-            ProbeShared.send(sender, "{\"ok\":true,\"released\":" + n + "}");
+            // The rocket-parked tickets ride the same sweep: a scenario that failed to dispose of
+            // its rocket must not leave its chunk held for the rest of the boot.
+            int rockets = rocketChunkTickets.size();
+            for (net.minecraftforge.common.ForgeChunkManager.Ticket t : rocketChunkTickets.values()) {
+                try {
+                    net.minecraftforge.common.ForgeChunkManager.releaseTicket(t);
+                } catch (RuntimeException ignored) {
+                }
+            }
+            rocketChunkTickets.clear();
+            ProbeShared.send(sender, "{\"ok\":true,\"released\":" + n + ",\"rocketsReleased\":" + rockets + "}");
             return;
         }
         if ("list".equals(sub)) {
@@ -1497,6 +1555,13 @@ final class WorldAdminVerbs {
                 if (!first) sb.append(',');
                 first = false;
                 sb.append("\"").append(k).append("\"");
+            }
+            sb.append("],\"rocketTickets\":[");
+            boolean firstRocket = true;
+            for (Integer rocketId : new java.util.TreeSet<>(rocketChunkTickets.keySet())) {
+                if (!firstRocket) sb.append(',');
+                firstRocket = false;
+                sb.append(rocketId);
             }
             sb.append("]}");
             ProbeShared.send(sender, sb.toString());
