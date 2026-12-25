@@ -2,7 +2,6 @@ package dev.stannismod.stellurgy.client.render.multiblocks;
 
 import dev.stannismod.stellurgy.backwardCompat.WavefrontObject;
 import dev.stannismod.stellurgy.client.render.ModelResourceLoader;
-import dev.stannismod.stellurgy.inventory.TextureResources;
 import dev.stannismod.stellurgy.libvulpes.block.RotatableBlock;
 import dev.stannismod.stellurgy.libvulpes.tile.multiblock.TileMultiBlock;
 import net.minecraft.client.renderer.GlStateManager;
@@ -17,8 +16,7 @@ public class RenderTerraformerAtm extends TileEntitySpecialRenderer {
 
     WavefrontObject model;
 
-    ResourceLocation tubeTexture = new ResourceLocation("stellurgy:textures/models/tubes.png");
-
+    ResourceLocation texture = new ResourceLocation("stellurgy:textures/models/terraformeratm.png");
 
     public RenderTerraformerAtm() {
         model = ModelResourceLoader.load(new ResourceLocation("stellurgy:models/terraformerAtm.obj"));
@@ -45,33 +43,19 @@ public class RenderTerraformerAtm extends TileEntitySpecialRenderer {
         EnumFacing front = RotatableBlock.getFront(tile.getWorld().getBlockState(tile.getPos())); //tile.getWorldObj().getBlockMetadata(tile.xCoord, tile.yCoord, tile.zCoord));
         GL11.glRotatef((front.getFrontOffsetX() == 1 ? 180 : 0) + front.getFrontOffsetZ() * 90f, 0, 1, 0);
         GL11.glTranslated(1f, 0, 0f);
-        bindTexture(TextureResources.fan);
+        bindTexture(texture);
         model.renderOnly("Fan");
-
-        bindTexture(TextureResources.metalPlate);
         model.renderOnly("Body");
-        float col = .4f;
-        GL11.glColor3f(col, col, col);
         model.renderOnly("DarkBody");
-        col = 1f;
-        GL11.glColor3f(col, col, col);
-
-        bindTexture(TextureResources.diamondMetal);
         model.renderOnly("Floor");
-
 
         //Baked a light map, make tubes smooth
         GlStateManager.disableLighting();
-        bindTexture(tubeTexture);
         model.renderOnly("Tubes");
-        GlStateManager.disableTexture2D();
 
-        GlStateManager.color(0, 0.9f, col);
         OpenGlHelper.setLightmapTextureCoords(OpenGlHelper.lightmapTexUnit, 196, 196);
         model.renderOnly("BlueRing");
-        GlStateManager.color(col, col, col);
         GlStateManager.enableLighting();
-        GlStateManager.enableTexture2D();
 
         GL11.glPopMatrix();
     }

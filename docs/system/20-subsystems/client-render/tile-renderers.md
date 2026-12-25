@@ -79,7 +79,7 @@ loaded into an `orbitRing` instance field of
 | `TileMicrowaveReciever` | `RendererMicrowaveReciever` | `advancedVFX`-gated beam |
 | `TileBiomeScanner` | `RenderBiomeScanner` | three-group whole-model draw (INV-CLR-30) |
 | `TileBlackHoleGenerator` | `RenderBlackHoleGenerator` | real-time spin; producing-power glow cubes (INV-CLR-38) |
-| `TileAtmosphereTerraformer` | `RenderTerraformerAtm` | |
+| `TileAtmosphereTerraformer` | `RenderTerraformerAtm` | `terraformeratm.obj` (`RenderTerraformerAtm.java:22`) draws six non-empty UV-textured swatch groups `Fan`, `Body`, `DarkBody`, `Floor`, `Tubes`, `BlueRing` (`:46-57`) after one `bindTexture` of the exclusive swatch `textures/models/terraformeratm.png` (`:19,46`); lighting is off across `Tubes` and `BlueRing` and re-enabled after (`:53-58`), `BlueRing` additionally uses lightmap `196,196` (`:56`), `canRender()` guards the whole draw (`:34-35`) [V]; formed-draw readiness is pinned under `INV-CLR-17` |
 | `TileFluidTank` | `RenderTank` | draws fluid sprite quads from `getFluid()` (`:29-44`) |
 | `TileOrbitalLaserDrill` | `RenderOrbitalLaserDrill` | (`RenderOrbitalLaserDrillTile` variant commented out in proxy); flat-swatch groups with focal emitter (INV-CLR-41) |
 | `TileRailgun` | `RendererRailgun` | recoil-window two-group draw vs whole model (INV-CLR-40) |
@@ -169,7 +169,7 @@ the tile (progress/enabled) or wall-clock; no client-side persistence.
 - [V] `RenderTank` no-ops cleanly when the tank fluid is null. `RenderTank.java:29`.
 - [V] Three machine model locations are written with camelCase literals while their packaged
   `.obj` filenames are all-lowercase: `RendererCuttingMachine.java:27` (`cuttingMachine.obj`),
-  `RendererRollingMachine.java:25` (`rollingMachine.obj`) and `RenderTerraformerAtm.java:24`
+  `RendererRollingMachine.java:25` (`rollingMachine.obj`) and `RenderTerraformerAtm.java:22`
   (`terraformerAtm.obj`). `ResourceLocation` lowercases its path on construction, and both
   `ModelResourceLoader` (`ModelResourceLoader.java:53`) and `WavefrontObject`
   (`WavefrontObject.java:71-72,92`) read that lowercased path, so the lookup names the lowercase
