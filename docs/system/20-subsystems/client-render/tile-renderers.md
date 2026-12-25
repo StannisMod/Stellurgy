@@ -86,7 +86,7 @@ loaded into an `orbitRing` instance field of
   in its own `.mtl` `Kd` colours (`glColor3f` in the list at `SocketRenderContext.java:445`, texturing disabled at
   draw time and texture/colour restored after) so each part keeps its own band; unresolved, empty or foreign-master
   sockets and missing handles draw nothing — never a stand-in or whole-machine re-skin
-  (`SocketRenderContext.java:136-145,158-185,366-405,432-463`). Moving groups and workpieces stay in the TESRs (`MECH-CLR-24`, `INV-CLR-28`); volume remesh, turret/hyperdrive composition and shot-origin changes stay outside, and live client observation of detail identity is `INV-CLR-55`.
+  (`SocketRenderContext.java:136-145,158-185,366-405,432-463`). Moving groups and workpieces stay in the TESRs (`MECH-CLR-24`, `INV-CLR-28`); volume remesh, turret/hyperdrive composition and shot-origin changes stay outside, and live client drawing of detail identity and unready non-draw is pinned by `INV-CLR-55`.
 
 ### Renderer table (tile ← TESR, from `ClientProxy.registerRenderers` bindings)
 
@@ -317,18 +317,21 @@ the tile (progress/enabled) or wall-clock; no client-side persistence.
   Pinned by `SocketVisualBudgetLawsTest#cleanBudgetFanFormulaAndExactBoundary`,
   `SocketVisualBudgetLawsTest#overBudgetAndOversizedFootprintRejected`.
   FOR: maintainer ruling 2026-12-25, «разрешаю, по рекомендации» (gloss: allowed per the recommendation). Serves INV-CLR-55.
-- **INV-CLR-55 [PLANNED][BEH]** Installed motor detail follows real occupant identity on a formed pilot host and substitutes
+- **INV-CLR-55 [T][BEH]** Installed motor detail follows real occupant identity on a formed pilot host and substitutes
   nothing when unresolved (P1.5 §1.3, §2.2, §6, F8): on a formed cutting machine with `canRender()` true (and by shared socket
   law on lathe and precision assembler) the host draws cached chassis `Hull` and existing moving groups/workpiece under its
-  chassis transform and draws at each bound socket the detail model resolved for the `PartVisualKey` of that cell's
-  `TilePlaceholder.getReplacedState()` — real registry id plus `facing` from already-synced placeholder state, no new sync
-  stream. When only the installed motor at one socket changes between two distinct motor tiers (e.g. `motor` ↔
-  `advancedmotor`), subsequent frames draw the new tier's resolved detail model for that socket and not the old one, while
-  chassis `Hull` stays the host's own. When a socket cell has no `TilePlaceholder` of this controller, has `AIR`/non-motor
-  replaced state, or yields a `PartVisualKey` failing INV-CLR-49 resolution, nothing is drawn for that socket detail and
-  instrumentation records a failed/unresolved socket state (or empty occupant state for `AIR`/missing placeholder), never
-  a stand-in model. When `canRender()` is false neither chassis nor socket detail draws. Drawn detail model identity is
-  observed through client render instrumentation records, never screenshot pixel matching or static checks.
+  chassis transform (`RendererCuttingMachine.java:36-45,74-89`, `SocketRenderContext.java:131-152`) and draws at each bound
+  socket the detail model resolved for the `PartVisualKey` of that cell's `TilePlaceholder.getReplacedState()` through
+  `SocketOccupantResolver` (`SocketRenderContext.java:104-120,158-185`, `SocketOccupantResolver.java:25-33`) — real registry id
+  plus `facing` from already-synced placeholder state, no new sync stream. When only the installed motor at one socket changes
+  between two distinct motor tiers (`motor` and `advancedmotor`), subsequent frames draw the new tier's resolved detail model
+  for that socket and not the old one, while chassis `Hull` stays the host's own. When a socket cell has no `TilePlaceholder` of
+  this controller, has `AIR` or non-motor replaced state, or yields a `PartVisualKey` failing INV-CLR-49 resolution, nothing is
+  drawn for that socket detail and instrumentation records a failed/unresolved socket state (or empty occupant state for `AIR`
+  or missing placeholder), never a stand-in model (`PartVisualResolver.java:28-49,85-86`). When `canRender()` is false neither
+  chassis nor socket detail draws (`RendererCuttingMachine.java:36-37`). Drawn detail identity is observed through client render
+  instrumentation records, never screenshot pixel matching or static checks.
+  Pinned by `V0MetalworkingModelCaptureGroupTest#capture03InstalledMotorDetailFollowsOccupantAndDrawsNothingWhenUnresolved`.
   FOR: maintainer ruling 2026-12-25, «разрешаю, по рекомендации» (gloss: allowed per the recommendation).
 
 ## Failure modes & edge cases
@@ -362,7 +365,7 @@ read the renderer's loaded `model` field (`CuttingModelAccessor`/`RollingModelAc
 translates to (`RendererCuttingMachine.java:79-82`, `RendererRollingMachine.java:53-67`). Armed `MetalworkingPoseArming`
 windows apply a non-symmetric work-progress snapshot around each matching render and restore it at return. The methods
 capture idle, working and 16-block (`1280x720`, FOV `70`) framebuffer views; palette/pixel appearance is reviewed from
-those pictures rather than asserted as pixel values (`V0MetalworkingModelCaptureGroupTest.java:81,232,388,419`). [V]
+those pictures rather than asserted as pixel values (`V0MetalworkingModelCaptureGroupTest.java:81,232,647,678`). [V]
 
 `ModelResourceLoaderTest` (`testUnit`) pins `INV-CLR-26` and `INV-CLR-27` on the loader decision:
 `#aWellFormedObjResourceYieldsItsOwnGroupsFacesAndVertices` compares loaded groups/faces and
@@ -372,9 +375,8 @@ vertex count of `lathe.obj` against an independent line count of the OBJ text;
 `#anObjWithOutOfRangeFaceIndexDegradesWithoutThrowing` stage a missing resource, a
 format-invalid vertex line (`ModelFormatException`) and an out-of-range face index
 (`ModelFormatException` whose cause chain holds `IndexOutOfBoundsException`), and check the logger
-error with resource name and cause
-and that `renderOnly`/`renderPart`/`renderAllExcept` on the degraded handle complete without
-throwing. That unit pin does not see OpenGL calls, real display-list compilation or a TESR
+error with resource name and cause and that `renderOnly`/`renderPart`/`renderAllExcept` on the degraded handle complete
+without throwing. That unit pin does not see OpenGL calls, real display-list compilation or a TESR
 `render(...)` frame (no GL context in `testUnit`).
 
 `AssetBindingsContractTest` (`testUnit`, plain JVM reading resource files and Java source, no client
@@ -387,12 +389,10 @@ and binding pins only. They do not pin `INV-CLR-29` through `INV-CLR-44`, whose 
 above remain with their existing `testClient` capture methods; those capture methods are not disabled
 and run when a client capture pass is requested rather than on every model or texture edit.
 
-The socket frame/basis (`INV-CLR-48`), exact-match part resolution (`INV-CLR-49`), revisioned immutable
-snapshots (`INV-CLR-50`), cell/envelope validator and pilot specs (`INV-CLR-51`), handle lifecycle coordinator
-(`INV-CLR-52`), four-motor asset law (`INV-CLR-53`) and full-assembly budget (`INV-CLR-54`) are pinned by pure
-`testUnit` law classes in `src/test/java/dev/stannismod/stellurgy/test/unit/` (`SocketBasisSpecLawsTest`,
-`PartVisualResolutionLawsTest`, `SocketRevisionSnapshotLawsTest`, `SocketSpecValidatorLawsTest`,
-`SocketRenderCacheCoordinatorLawsTest`, `SocketVisualBudgetLawsTest`, `MotorAssetFormatLawsTest`,
-`MotorAssetTriMountGlowLawsTest`, `MotorAssetRecessAndDeltaLawsTest`) plus two cross-handoff joint methods in
-`testIntegration` `SocketCompositionJointsTest` (placeholder occupant handoff and `constructionRequirements`
-cell handoff). They never open a GL context or draw a frame; `MECH-CLR-35` display-list compilation and pilot wiring are code-read `[V]` above, and live TESR detail drawing is `INV-CLR-55`.
+Pins for `INV-CLR-48` through `INV-CLR-54` are the pure `testUnit` law classes and `testIntegration` handoff methods named in
+those clauses' own `Pinned by` lines; they never open a GL context or draw a frame. `INV-CLR-55` is pinned on the real client
+by `capture03InstalledMotorDetailFollowsOccupantAndDrawsNothingWhenUnresolved` on `V0MetalworkingModelCaptureGroupTest`, observing real
+`GlStateManager.callList` arrivals inside `SocketRenderContext` (cached `Hull` and per-socket detail display lists), each
+`SocketPartOutcome` model, key and reason, placeholder `onDataPacket` applications and TESR `canRender` guard/context calls
+through client trace records, with a `MachineRenderArming` one-render window supplying `canRender()` false and positive
+per-socket outcome records for unresolved or empty states rather than absence-by-timeout checks or pixel matching. [V]

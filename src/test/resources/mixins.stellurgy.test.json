@@ -368,6 +368,9 @@
     "M7RailgunModelCensusEvents",
     "M8OrbitalDrillModelCensusEvents",
     "M9AstrobodyModelCensusEvents",
-    "M10EtcherGravityModelCensusEvents"
+    "M10EtcherGravityModelCensusEvents",
+    "MixinSocketDetailDrawTrace",
+    "MixinCuttingSocketFrameTrace",
+    "MixinSocketPlaceholderSyncTrace"
   ]
 }

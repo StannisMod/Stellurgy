@@ -8,6 +8,7 @@ import dev.stannismod.stellurgy.test.Events;
 import dev.stannismod.stellurgy.test.FixtureSite;
 import dev.stannismod.stellurgy.test.Reply;
 import dev.stannismod.stellurgy.test.contract.Pins;
+import dev.stannismod.stellurgy.test.contract.RedWitness;
 import dev.stannismod.stellurgy.test.trace.MachineRenderArming;
 import dev.stannismod.stellurgy.test.trace.MetalworkingPoseArming;
 import org.junit.FixMethodOrder;
@@ -381,6 +382,264 @@ public class V0MetalworkingModelCaptureGroupTest extends AbstractSharedClientTes
             resizeClient(packedPrevSize / 100000, packedPrevSize % 100000);
             bot().setRenderDistance(oldDistance);
         }
+    }
+
+    @RedWitness(member = "SocketRenderContext#drawSocketDetail",
+            verdict = "ready cutting host draws cached chassis Hull and the exact V0 motor detail for its placeholder key",
+            note = "in SocketRenderContext.drawSocketDetail inverted the outcome.isSuccess() term of the early-return guard so a resolved outcome returns without drawing",
+            fails = "INV-CLR-55 ready socket draws its resolved detail", on = "2026-12-25")
+    @RedWitness(member = "PartVisualKeys#fromBlockState",
+            verdict = "changing only the installed motor tier draws the new tier model and not the old one",
+            note = "in PartVisualKeys.fromBlockState constructed the PartVisualKey with hardcoded libvulpes:motor registryId instead of the block state's own registry id",
+            fails = "INV-CLR-55 tier change draws the new motor tier model", on = "2026-12-25")
+    @RedWitness(member = "SocketOccupantResolver#resolve",
+            verdict = "AIR replaced state draws no detail and records empty occupant state",
+            note = "in SocketOccupantResolver.resolve dropped the replacedState.getBlock() == Blocks.AIR disjunct from the empty-occupant check so AIR falls through to UNKNOWN_ID resolution",
+            fails = "INV-CLR-55 AIR records empty occupant reason", on = "2026-12-25")
+    @RedWitness(member = "PartVisualResolver#resolve",
+            verdict = "non-motor replaced state fails resolution and draws no stand-in model",
+            note = "in PartVisualResolver.resolve widened the descriptor id match with a V0-band fallback branch for registryId stellurgy:cuttingmachine so an unlisted non-motor id substitutes the V0 motor",
+            fails = "INV-CLR-55 non-motor socket draws nothing", on = "2026-12-26")
+    @RedWitness(member = "SocketRenderContext#renderSockets",
+            verdict = "a placeholder not belonging to this controller master draws nothing and records empty occupant state",
+            note = "in SocketRenderContext.renderSockets handed constant true for masterMatches into SocketOccupantResolver.resolve instead of the computed masterMatches boolean",
+            fails = "INV-CLR-55 detached master socket draws nothing", on = "2026-12-26")
+    @RedWitness(member = "RendererCuttingMachine#render",
+            verdict = "when canRender() is false neither cached chassis nor socket detail draws",
+            note = "in RendererCuttingMachine.render weakened the !multiBlockTile.canRender() early-return guard with an && Boolean.FALSE conjunct so an unready pass runs renderSockets",
+            fails = "INV-CLR-55 canRender false skips socket context passes", on = "2026-12-26")
+    @Pins("INV-CLR-55")
+    @Test
+    public void capture03InstalledMotorDetailFollowsOccupantAndDrawsNothingWhenUnresolved() throws Exception {
+        scenario().asserting("INV-CLR-55 formed cutting host draws cached Hull and exact motor detail by occupant, "
+                + "follows tier change, draws nothing on unresolved and on canRender false");
+        Events ce = clientEvents();
+        FixtureSite site = site();
+        final int dim = site.dim;
+        scenario().requireArranged("plot sits in dimension 0 for MachineRenderArming windows: " + dim, dim == 0);
+        final int cx = site.x;
+        final int cy = site.y;
+        final int cz = site.z;
+        // drive.0 cell [0,0,1] of cuttingmachine.json with controller offset (1,0,0) and front NORTH
+        // maps to (cx+1, cy, cz+1) - the motor block cell handleFixtureCuttingMachine places.
+        final int sx = cx + 1;
+        final int sy = cy;
+        final int sz = cz + 1;
+        final String xs = String.valueOf(cx), ys = String.valueOf(cy), zs = String.valueOf(cz);
+        final String motorId = "libvulpes:motor";
+        final String advMotorId = "libvulpes:advancedmotor";
+        final String motorModel = "libvulpes:models/block/models/motor.obj";
+        final String advMotorModel = "libvulpes:models/block/models/advancedmotor.obj";
+
+        try {
+            site.makeRoom(command -> arrange(command).raw(), 2, 4,
+                    "open-air cutting socket plot is empty and inside its own plot");
+
+            Reply floor = arrange("stellurgytest fill " + dim + " " + (cx - 4) + " " + (cy - 1) + " " + (cz - 9)
+                    + " " + (cx + 4) + " " + (cy - 1) + " " + (cz + 2) + " minecraft:stone");
+            requireArranged("stone floor platform for the camera stand was built: " + floor.raw(),
+                    floor.has("ok") && floor.ok());
+
+            Reply fixture = arrange("stellurgytest fixture machine cutting " + dim + " " + cx + " " + cy + " " + cz);
+            requireArranged("cutting fixture placed six blocks: " + fixture.raw(),
+                    fixture.has("ok") && fixture.ok());
+            JsonArray motorPos = new JsonParser().parse(fixture.raw()).getAsJsonObject()
+                    .getAsJsonArray("motorPos");
+            requireArranged("fixture motor block sits at the drive.0 socket cell: " + fixture.raw(),
+                    motorPos != null && motorPos.size() == 3
+                            && motorPos.get(0).getAsInt() == sx
+                            && motorPos.get(1).getAsInt() == sy
+                            && motorPos.get(2).getAsInt() == sz);
+
+            Reply formed = act("stellurgytest machine try-complete " + dim + " " + cx + " " + cy + " " + cz);
+            requireArranged("machine try-complete formed the structure on the server: " + formed.raw(),
+                    formed.has("ok") && formed.ok()
+                            && formed.has("isComplete") && formed.bool("isComplete"));
+
+            long seqMotor1 = arrangeSocketOccupant(dim, sx, sy, sz, cx, cy, cz, "set", motorId, "north",
+                    false, motorId);
+            requireArranged("initial V0 motor placeholder sync sequence is positive", seqMotor1 > 0);
+
+            // Stand on the stone platform north of the controller, eye aimed at the host centre so its
+            // render bounding box is inside the camera frustum for every real TESR pass below. Must be
+            // in place BEFORE any TESR-driven record can be expected to render.
+            double px = cx + 0.5D, py = cy, pz = cz - 6.5D;
+            double tx = cx + 0.5D, ty = cy + 0.6D, tz = cz + 0.5D;
+            double dx = tx - px, dy = ty - (py + EYE_HEIGHT), dz = tz - pz;
+            float yaw = (float) Math.toDegrees(Math.atan2(-dx, dz));
+            float pitch = (float) -Math.toDegrees(Math.atan2(dy, Math.sqrt(dx * dx + dz * dz)));
+            standOnFloorTheClientHolds(px, py, pz, yaw, pitch,
+                    "camera stands on stone floor facing the formed cutting host");
+
+            long mAfterCam = ce.mark();
+            ce.awaitRecordWithFields(mAfterCam, "cutting_render_ready",
+                    "client cutting TESR reports the formed host complete and renderable", LINK_TICKS,
+                    "x", xs, "y", ys, "z", zs, "canRender", "true", "complete", "true");
+
+            // Stage 1: ready host with V0 motor draws chassis Hull and the exact V0 motor detail model.
+            String rReady = nextSocketDrawAfter(mAfterCam, cx, cy, cz);
+            assertEquals("INV-CLR-55 ready socket draws its resolved detail",
+                    "true", Events.text(rReady, "drew"));
+            assertEquals("INV-CLR-55 ready socket outcome is a success",
+                    "true", Events.text(rReady, "ok"));
+            assertEquals("INV-CLR-55 ready socket draws the V0 motor model for its key",
+                    motorModel, Events.text(rReady, "model"));
+            assertEquals("INV-CLR-55 ready socket key registry id", motorId, Events.text(rReady, "keyId"));
+            assertEquals("INV-CLR-55 ready socket key variant", "facing=north", Events.text(rReady, "keyVar"));
+            assertEquals("INV-CLR-55 ready socket reason is OK", "OK", Events.text(rReady, "reason"));
+            assertTrue("INV-CLR-55 drawn detail used a live GL list handle: " + rReady,
+                    Events.number(rReady, "listId") > 0);
+            assertEquals("INV-CLR-55 host draws cached chassis Hull once per pass",
+                    1L, (long) Events.number(rReady, "chassisCalls"));
+            assertTrue("INV-CLR-55 chassis Hull used a live GL list handle: " + rReady,
+                    Events.number(rReady, "chassisHandle") > 0);
+            long chassisHandle = (long) Events.number(rReady, "chassisHandle");
+            Events.assertInstrumentRan(ce.since(seqMotor1, "socket_detail_draw"),
+                    "socket_detail_draw_trace", "socket detail observation must be woven and running");
+
+            // Stage 2: change only the installed motor tier at the same socket cell.
+            long seqAdv = arrangeSocketOccupant(dim, sx, sy, sz, cx, cy, cz, "set", advMotorId, "north",
+                    false, advMotorId);
+            String rAdv = nextSocketDrawAfter(seqAdv, cx, cy, cz);
+            assertEquals("INV-CLR-55 tier change draws the new motor tier model",
+                    advMotorModel, Events.text(rAdv, "model"));
+            assertEquals("INV-CLR-55 tier change draws the detail", "true", Events.text(rAdv, "drew"));
+            assertEquals("INV-CLR-55 tier change key registry id", advMotorId, Events.text(rAdv, "keyId"));
+            assertEquals("INV-CLR-55 tier change reason is OK", "OK", Events.text(rAdv, "reason"));
+            assertEquals("INV-CLR-55 chassis list stays the host's own on tier change",
+                    chassisHandle, (long) Events.number(rAdv, "chassisHandle"));
+            assertEquals("INV-CLR-55 chassis still drawn once on tier change",
+                    1L, (long) Events.number(rAdv, "chassisCalls"));
+
+            // Stage 3: AIR replaced state is an empty occupant, never an unresolved stand-in.
+            long seqAir = arrangeSocketOccupant(dim, sx, sy, sz, cx, cy, cz, "set", "minecraft:air", "-",
+                    false, "minecraft:air");
+            String rAir = nextSocketDrawAfter(seqAir, cx, cy, cz);
+            assertEquals("INV-CLR-55 AIR records empty occupant reason",
+                    "EMPTY_OCCUPANT", Events.text(rAir, "reason"));
+            assertEquals("INV-CLR-55 AIR replaced state draws no detail", "false", Events.text(rAir, "drew"));
+            assertEquals("INV-CLR-55 AIR replaced state outcome is not success", "false", Events.text(rAir, "ok"));
+            assertEquals("INV-CLR-55 AIR replaced state names no model", "", Events.text(rAir, "model"));
+            assertEquals("INV-CLR-55 chassis still drawn with AIR socket",
+                    1L, (long) Events.number(rAir, "chassisCalls"));
+
+            // Stage 4: non-motor occupant key fails INV-CLR-49 resolution and draws no stand-in.
+            long seqNonMotor = arrangeSocketOccupant(dim, sx, sy, sz, cx, cy, cz, "set",
+                    "stellurgy:cuttingmachine", "north", false, "stellurgy:cuttingmachine");
+            String rNonMotor = nextSocketDrawAfter(seqNonMotor, cx, cy, cz);
+            assertEquals("INV-CLR-55 non-motor socket draws nothing", "false", Events.text(rNonMotor, "drew"));
+            assertEquals("INV-CLR-55 non-motor key fails with UNKNOWN_ID reason",
+                    "UNKNOWN_ID", Events.text(rNonMotor, "reason"));
+            assertEquals("INV-CLR-55 non-motor outcome is not success", "false", Events.text(rNonMotor, "ok"));
+            assertEquals("INV-CLR-55 non-motor failure names no stand-in model", "", Events.text(rNonMotor, "model"));
+            assertEquals("INV-CLR-55 non-motor key keeps real registry id",
+                    "stellurgy:cuttingmachine", Events.text(rNonMotor, "keyId"));
+
+            // Stage 5: placeholder no longer pointing to this controller's master (no TilePlaceholder of this controller).
+            long seqDetached = arrangeSocketOccupant(dim, sx, sy, sz, cx, cy, cz, "detach-master",
+                    advMotorId, "north", true, advMotorId);
+            String rDetached = nextSocketDrawAfter(seqDetached, cx, cy, cz);
+            assertEquals("INV-CLR-55 detached master socket draws nothing",
+                    "false", Events.text(rDetached, "drew"));
+            assertEquals("INV-CLR-55 detached master records empty occupant reason",
+                    "EMPTY_OCCUPANT", Events.text(rDetached, "reason"));
+            assertEquals("INV-CLR-55 detached master carries no occupant key", "", Events.text(rDetached, "keyId"));
+            assertEquals("INV-CLR-55 detached master names no model", "", Events.text(rDetached, "model"));
+            assertEquals("INV-CLR-55 chassis still drawn on detached master socket",
+                    1L, (long) Events.number(rDetached, "chassisCalls"));
+
+            // Stage 6: restoring the V0 motor occupant restores the V0 detail draw before the unready window.
+            long seqRestored = arrangeSocketOccupant(dim, sx, sy, sz, cx, cy, cz, "set", motorId, "north",
+                    false, motorId);
+            String rRestored = nextSocketDrawAfter(seqRestored, cx, cy, cz);
+            assertEquals("INV-CLR-55 restored motor socket draws its detail again",
+                    "true", Events.text(rRestored, "drew"));
+            assertEquals("INV-CLR-55 restored motor model", motorModel, Events.text(rRestored, "model"));
+
+            // Stage 7: canRender() false inside one armed one-render readiness window draws nothing.
+            long mUnready = ce.mark();
+            int unreadyHandle = Integer.parseInt(bot().invokeStaticInt(MachineRenderArming.class.getName(),
+                    "open", cx, cy, cz, 0).get("returned").getAsString());
+            requireArranged("MachineRenderArming unready window opened: " + unreadyHandle, unreadyHandle > 0);
+            String passUnready;
+            String snapUnready;
+            try {
+                passUnready = ce.awaitRecordWithFields(mUnready, "cutting_socket_pass",
+                        "a positive cutting TESR pass record with canRender false", LINK_TICKS,
+                        "x", xs, "y", ys, "z", zs, "canRender", "false");
+                snapUnready = ce.awaitRecordWithFields(mUnready, "machine_render_snapshot",
+                        "the armed unready window closed one real TESR pass", LINK_TICKS,
+                        "handle", String.valueOf(unreadyHandle));
+            } finally {
+                bot().invokeStaticInt(MachineRenderArming.class.getName(), "close", unreadyHandle);
+            }
+            assertEquals("INV-CLR-55 canRender false skips socket context passes",
+                    0L, (long) Events.number(passUnready, "contextCalls"));
+            assertEquals("INV-CLR-55 armed snapshot observed ready false",
+                    "false", Events.text(snapUnready, "ready"));
+            assertEquals("INV-CLR-55 canRender false submits no TESR model groups",
+                    0L, (long) Events.number(snapUnready, "parts"));
+
+            // Positive recovery after the unready window: ready passes resume with the V0 motor detail.
+            long mAfter = ce.mark();
+            String passAfter = ce.awaitRecordWithFields(mAfter, "cutting_socket_pass",
+                    "ready cutting passes resume after the unready window closes", LINK_TICKS,
+                    "x", xs, "y", ys, "z", zs, "canRender", "true");
+            assertEquals("INV-CLR-55 socket context runs again on restored ready passes",
+                    1L, (long) Events.number(passAfter, "contextCalls"));
+        } finally {
+            try {
+                act("stellurgytest machine deconstruct " + dim + " " + cx + " " + cy + " " + cz);
+            } catch (Exception ignored) {
+                // Best-effort removal of this scenario's plot machine; never masks a verdict above.
+            }
+        }
+    }
+
+    /**
+     * Sends one `arrange placeholder-occupant` command for this scenario's socket cell and LINKs on the
+     * client tile's own onDataPacket application carrying the requested replaced state and master state.
+     * Returns the client log sequence of that applied packet so subsequent draw reads take only passes
+     * rendered strictly after the new state reached the client. Throws ArrangementFailure on a premise fault.
+     */
+    private long arrangeSocketOccupant(int dim, int sx, int sy, int sz, int mx, int my, int mz,
+                                       String action, String blockId, String facing,
+                                       boolean expectMasterNull, String expectReplaced) throws Exception {
+        Events ce = clientEvents();
+        long mark = ce.mark();
+        Reply reply = arrange("stellurgytest arrange placeholder-occupant " + dim + " " + sx + " " + sy + " " + sz
+                + " " + action + " " + mx + " " + my + " " + mz + " " + blockId + " " + facing);
+        requireArranged("placeholder-occupant arrangement must report the arranged state: " + reply.raw(),
+                reply.has("ok") && reply.bool("ok")
+                        && reply.has("replaced") && expectReplaced.equals(reply.text("replaced"))
+                        && reply.has("masterPosIsNull")
+                        && reply.bool("masterPosIsNull") == expectMasterNull);
+        String sync = ce.awaitRecordWithFields(mark, "socket_placeholder_synced",
+                "client placeholder applied the arranged replaced state and master state", LINK_TICKS,
+                "x", String.valueOf(sx), "y", String.valueOf(sy), "z", String.valueOf(sz),
+                "replaced", expectReplaced, "masterNull", String.valueOf(expectMasterNull));
+        requireArranged("synced placeholder master position equals this controller when master set",
+                expectMasterNull || ((long) Events.number(sync, "mx") == mx
+                        && (long) Events.number(sync, "my") == my
+                        && (long) Events.number(sync, "mz") == mz));
+        Events.assertInstrumentRan(ce.since(mark, "socket_placeholder_synced"), "socket_placeholder_sync_trace",
+                "the placeholder sync observation point must be woven and running");
+        return (long) Events.number(sync, "seq");
+    }
+
+    /**
+     * LINKs on the first published socket_detail_draw record for this controller and socket drive.0 whose
+     * client sequence is strictly after afterSyncSeq, and returns that one JSON record.
+     */
+    private String nextSocketDrawAfter(long afterSyncSeq, int cx, int cy, int cz) throws Exception {
+        Events ce = clientEvents();
+        String rec = ce.awaitRecordWithFields(afterSyncSeq + 1L, "socket_detail_draw",
+                "a socket detail draw pass rendered after the synced occupant state", LINK_TICKS,
+                "x", String.valueOf(cx), "y", String.valueOf(cy), "z", String.valueOf(cz),
+                "socket", "drive.0");
+        Events.assertInstrumentRan(ce.since(afterSyncSeq + 1L, "socket_detail_draw"),
+                "socket_detail_draw_trace", "the socket detail draw observation point must be running");
+        return rec;
     }
 
     // -- assertions on the recorded subject -------------------------------------
