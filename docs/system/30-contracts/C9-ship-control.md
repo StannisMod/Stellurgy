@@ -341,7 +341,7 @@ Which test pins which clause, and what is still violated.
 - **SHIPCTL-7** owed at the harness tier: the world-distance fallback does not exist (exact binding
   only) and every reseat path filters candidate seats by the durable ship id
   (`CrewTransfer.matchSeat(..., expectedShipId, resolver)`). Asserted by `CrewTransferSeatMatchTest`
-  (unit); a `[BEH]` clause is pinned by a mechanics test or an e2e.
+  (unit); its behavioural `[BEH]` pin is owed on a mechanics/e2e test (or `testIntegration` where the exact production method runs on vanilla registries without mod statics).
 - **SHIPCTL-9/15** `[T]`: `BlockPilotSeat.onBlockActivated` — occupied refusal names the occupant
   (wins, one message per click), self-click silent, not-assembled action-bar notice on a successful
   sit (`msg.pilotseat.*`, en+ru). Pinned by `VSPilotSeatMountMessagesTest` (client).

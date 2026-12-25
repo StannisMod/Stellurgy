@@ -162,7 +162,7 @@ id, and equal text on a different mount is a new observation (`MixinRocketEventH
 | tier (dir) | harness | boots | side | typical role |
 |------------|---------|-------|------|--------------|
 | `unit/` | none / `MinecraftBootstrap` | JVM only | common | pure math, NBT round-trip, contract pins, static asset/model/recipe format-binding pins, no world |
-| `integration/` | `MinecraftBootstrap` | static registries | common | packet wire round-trip, XML loader, atmosphere/dim logic; soft-dependency adapter arms run in headless JUnit with the library on only the dedicated task's classpath (`integration/softdep/<mod>/` excluded from `testIntegration`/`test`), never global `testRuntimeOnly` (`build.gradle:399-433`) |
+| `integration/` | `MinecraftBootstrap` | static registries | common | packet wire round-trip, XML loader, atmosphere/dim logic; `[BEH]` pins whose exact production method/container/recipe/serializer runs on vanilla registries without a live ticking world or mod statics; soft-dependency adapter arms run in headless JUnit with the library on only the dedicated task's classpath (`integration/softdep/<mod>/` excluded from `testIntegration`/`test`), never global `testRuntimeOnly` (`build.gradle:399-433`) |
 | `server/` | `AbstractSharedServerTest` / `AbstractHeadlessServerTest` | real dedicated server | server | probe-driven world scenarios, persistence-restart; `server/galacticraft/` runs only in `testServerGalacticraft` on its own `galacticraftTestJar` classpath (`build.gradle:1058,1083-1088`) |
 | `client/` | `AbstractSharedClientTest` / `AbstractOwnBootClientTest` + helpers | server + client bot | both | cross-side replication, GUI, item right-click, keybind→packet |
 
@@ -221,9 +221,10 @@ implementations `[V]`.
   build (`TestBindingsCheck#checkBootDeclaration`) classes a concrete class of an own-boot base
   (`AbstractMechanicsTest`, `AbstractOwnBootClientTest`, `AbstractHeadlessServerTest`) as taking a boot
   of its own, owed an `@OwnBoot` reason; a class on a shared base declares nothing. A class of an
-  own-boot base that declares `@RunWith(ClassScopeRunner.class)` and its own `@ClassScope` shares one
-  pair across its scenarios and is judged as a group (maintainer ruling 2026-10-16) [V]
-  [T `BootDeclarationTest#aClassThatSharesItsOwnPairIsAGroupAndOneThatDoesNotOwesAReason`].
+  own-boot base declaring `@RunWith(ClassScopeRunner.class)` and its own `@ClassScope` is judged as a group
+  and must NOT carry `@OwnBoot` (`TestBindingsCheck.java:1121-1143`); declaring those two annotations is the
+  group's declaration, while holding one pair for the class run is the scope's and its lifecycle hooks' job
+  [V] [T `BootDeclarationTest#aClassThatSharesItsOwnPairIsAGroupAndOneThatDoesNotOwesAReason`].
 - **MECH-TST-10 — what a red-witness record may name beyond a Java member, and what it may not
   replace with.** How a record addresses a Java member is INV-TST-11…14. Beyond that, `path#key` names
   a resource under `src/main/resources`: in a `.lang`/`.cfg`/`.properties` file the value of that key's
