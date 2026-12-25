@@ -1,0 +1,41 @@
+# Inventory material table for solararray.obj - samples palette swatch texture.
+
+newmtl common_frame
+Kd 1.000000 1.000000 1.000000
+Ka 0.000000 0.000000 0.000000
+Ks 0.000000 0.000000 0.000000
+d 1.000000
+illum 1
+map_Kd stellurgy:models/solararray
+
+newmtl common_hull_main
+Kd 1.000000 1.000000 1.000000
+Ka 0.000000 0.000000 0.000000
+Ks 0.000000 0.000000 0.000000
+d 1.000000
+illum 1
+map_Kd stellurgy:models/solararray
+
+newmtl common_hull_shadow
+Kd 1.000000 1.000000 1.000000
+Ka 0.000000 0.000000 0.000000
+Ks 0.000000 0.000000 0.000000
+d 1.000000
+illum 1
+map_Kd stellurgy:models/solararray
+
+newmtl common_recess
+Kd 1.000000 1.000000 1.000000
+Ka 0.000000 0.000000 0.000000
+Ks 0.000000 0.000000 0.000000
+d 1.000000
+illum 1
+map_Kd stellurgy:models/solararray
+
+newmtl v1_accent_copper
+Kd 1.000000 1.000000 1.000000
+Ka 0.000000 0.000000 0.000000
+Ks 0.000000 0.000000 0.000000
+d 1.000000
+illum 1
+map_Kd stellurgy:models/solararray

@@ -37,6 +37,18 @@
                 "front": "stellurgy:blocks/crystallizer_active"
             }
         },
-        "inventory" : [{}]
+        "inventory": [
+
+            {
+
+                "model": "stellurgy:models/inventory/crystallizer.obj",
+
+                "transform": "forge:default-block",
+
+                "custom": { "flip-v": true }
+
+            }
+
+        ]
     }
 }

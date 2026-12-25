@@ -37,6 +37,18 @@
                 "front": "stellurgy:blocks/machineelectrolyzer_active"
             }
         },
-        "inventory" : [{}]
+        "inventory": [
+
+            {
+
+                "model": "stellurgy:models/inventory/electrolyser.obj",
+
+                "transform": "forge:default-block",
+
+                "custom": { "flip-v": true }
+
+            }
+
+        ]
     }
 }

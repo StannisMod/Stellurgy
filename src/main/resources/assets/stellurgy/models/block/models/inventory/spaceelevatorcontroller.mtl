@@ -1,0 +1,41 @@
+# Inventory material table for spaceelevatorcontroller.obj - samples palette swatch texture.
+
+newmtl common_frame
+Kd 1.000000 1.000000 1.000000
+Ka 0.000000 0.000000 0.000000
+Ks 0.000000 0.000000 0.000000
+d 1.000000
+illum 1
+map_Kd stellurgy:models/spaceelevator
+
+newmtl common_hull_main
+Kd 1.000000 1.000000 1.000000
+Ka 0.000000 0.000000 0.000000
+Ks 0.000000 0.000000 0.000000
+d 1.000000
+illum 1
+map_Kd stellurgy:models/spaceelevator
+
+newmtl common_hull_shadow
+Kd 1.000000 1.000000 1.000000
+Ka 0.000000 0.000000 0.000000
+Ks 0.000000 0.000000 0.000000
+d 1.000000
+illum 1
+map_Kd stellurgy:models/spaceelevator
+
+newmtl common_panel_light
+Kd 1.000000 1.000000 1.000000
+Ka 0.000000 0.000000 0.000000
+Ks 0.000000 0.000000 0.000000
+d 1.000000
+illum 1
+map_Kd stellurgy:models/spaceelevator
+
+newmtl v2_accent_violet
+Kd 1.000000 1.000000 1.000000
+Ka 0.000000 0.000000 0.000000
+Ks 0.000000 0.000000 0.000000
+d 1.000000
+illum 1
+map_Kd stellurgy:models/spaceelevator

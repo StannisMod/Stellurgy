@@ -18,6 +18,18 @@
         "facing=south,state=true": { "model": "minecraft:orientable", "y": 180 },
         "facing=west,state=true":  { "model": "minecraft:orientable", "y": 270 },
         "facing=east,state=true":  { "model": "minecraft:orientable", "y": 90 },
-        "inventory" : [{}]
+        "inventory": [
+
+            {
+
+                "model": "stellurgy:models/inventory/beacon.obj",
+
+                "transform": "forge:default-block",
+
+                "custom": { "flip-v": true }
+
+            }
+
+        ]
     }
 }

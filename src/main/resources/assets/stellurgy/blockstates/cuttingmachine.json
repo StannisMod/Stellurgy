@@ -37,6 +37,18 @@
                 "front": "stellurgy:blocks/cuttingmachine_active"
             }
         },
-        "inventory" : [{}]
+        "inventory": [
+
+            {
+
+                "model": "stellurgy:models/inventory/cuttingmachine.obj",
+
+                "transform": "forge:default-block",
+
+                "custom": { "flip-v": true }
+
+            }
+
+        ]
     }
 }

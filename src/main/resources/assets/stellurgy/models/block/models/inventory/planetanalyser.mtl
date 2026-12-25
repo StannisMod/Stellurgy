@@ -1,0 +1,73 @@
+# Inventory material table for planetanalyser.obj - samples palette swatch texture.
+
+newmtl common_frame
+Kd 1.000000 1.000000 1.000000
+Ka 0.000000 0.000000 0.000000
+Ks 0.000000 0.000000 0.000000
+d 1.000000
+illum 1
+map_Kd stellurgy:models/astrobodydataprocessor
+
+newmtl common_hull_main
+Kd 1.000000 1.000000 1.000000
+Ka 0.000000 0.000000 0.000000
+Ks 0.000000 0.000000 0.000000
+d 1.000000
+illum 1
+map_Kd stellurgy:models/astrobodydataprocessor
+
+newmtl common_hull_shadow
+Kd 1.000000 1.000000 1.000000
+Ka 0.000000 0.000000 0.000000
+Ks 0.000000 0.000000 0.000000
+d 1.000000
+illum 1
+map_Kd stellurgy:models/astrobodydataprocessor
+
+newmtl common_panel_light
+Kd 1.000000 1.000000 1.000000
+Ka 0.000000 0.000000 0.000000
+Ks 0.000000 0.000000 0.000000
+d 1.000000
+illum 1
+map_Kd stellurgy:models/astrobodydataprocessor
+
+newmtl common_recess
+Kd 1.000000 1.000000 1.000000
+Ka 0.000000 0.000000 0.000000
+Ks 0.000000 0.000000 0.000000
+d 1.000000
+illum 1
+map_Kd stellurgy:models/astrobodydataprocessor
+
+newmtl v1_accent_copper
+Kd 1.000000 1.000000 1.000000
+Ka 0.000000 0.000000 0.000000
+Ks 0.000000 0.000000 0.000000
+d 1.000000
+illum 1
+map_Kd stellurgy:models/astrobodydataprocessor
+
+newmtl v1_process_cyan
+Kd 1.000000 1.000000 1.000000
+Ka 0.000000 0.000000 0.000000
+Ks 0.000000 0.000000 0.000000
+d 1.000000
+illum 1
+map_Kd stellurgy:models/astrobodydataprocessor
+
+newmtl v1_status_green
+Kd 1.000000 1.000000 1.000000
+Ka 0.000000 0.000000 0.000000
+Ks 0.000000 0.000000 0.000000
+d 1.000000
+illum 1
+map_Kd stellurgy:models/astrobodydataprocessor
+
+newmtl v1_trim_gold
+Kd 1.000000 1.000000 1.000000
+Ka 0.000000 0.000000 0.000000
+Ks 0.000000 0.000000 0.000000
+d 1.000000
+illum 1
+map_Kd stellurgy:models/astrobodydataprocessor

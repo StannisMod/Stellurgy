@@ -19,6 +19,18 @@
         "facing=south,state=true": { "model": "stellurgy:orientablebottom", "y": 180 },
         "facing=west,state=true":  { "model": "stellurgy:orientablebottom", "y": 270 },
         "facing=east,state=true":  { "model": "stellurgy:orientablebottom", "y": 90 },
-        "inventory" : [{}]
+        "inventory": [
+
+            {
+
+                "model": "stellurgy:models/inventory/biomescanner.obj",
+
+                "transform": "forge:default-block",
+
+                "custom": { "flip-v": true }
+
+            }
+
+        ]
     }
 }
