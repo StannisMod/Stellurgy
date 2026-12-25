@@ -1,0 +1,862 @@
+{
+  "ambientocclusion": false,
+  "textures": {
+    "common_frame": "stellurgy:blocks/suitworkstation/common_frame",
+    "common_hull_main": "stellurgy:blocks/suitworkstation/common_hull_main",
+    "common_hull_shadow": "stellurgy:blocks/suitworkstation/common_hull_shadow",
+    "common_panel_light": "stellurgy:blocks/suitworkstation/common_panel_light",
+    "v1_accent_copper": "stellurgy:blocks/suitworkstation/v1_accent_copper",
+    "v1_process_cyan": "stellurgy:blocks/suitworkstation/v1_process_cyan",
+    "v1_trim_gold": "stellurgy:blocks/suitworkstation/v1_trim_gold",
+    "particle": "stellurgy:blocks/suitworkstation/common_frame"
+  },
+  "elements": [
+    {
+      "name": "bench_leg_l",
+      "from": [
+        2.0,
+        2.0,
+        2.8
+      ],
+      "to": [
+        4.0,
+        4.6,
+        5.2
+      ],
+      "faces": {
+        "down": {
+          "texture": "#common_frame"
+        },
+        "up": {
+          "texture": "#common_frame"
+        },
+        "north": {
+          "texture": "#common_frame"
+        },
+        "south": {
+          "texture": "#common_frame"
+        },
+        "west": {
+          "texture": "#common_frame"
+        },
+        "east": {
+          "texture": "#common_frame"
+        }
+      }
+    },
+    {
+      "name": "bench_leg_r",
+      "from": [
+        12.0,
+        2.0,
+        2.8
+      ],
+      "to": [
+        14.0,
+        4.6,
+        5.2
+      ],
+      "faces": {
+        "down": {
+          "texture": "#common_frame"
+        },
+        "up": {
+          "texture": "#common_frame"
+        },
+        "north": {
+          "texture": "#common_frame"
+        },
+        "south": {
+          "texture": "#common_frame"
+        },
+        "west": {
+          "texture": "#common_frame"
+        },
+        "east": {
+          "texture": "#common_frame"
+        }
+      }
+    },
+    {
+      "name": "diag_screen",
+      "from": [
+        2.6,
+        7.0,
+        2.6
+      ],
+      "to": [
+        5.8,
+        9.6,
+        3.2
+      ],
+      "faces": {
+        "down": {
+          "texture": "#v1_process_cyan"
+        },
+        "up": {
+          "texture": "#v1_process_cyan"
+        },
+        "north": {
+          "texture": "#v1_process_cyan"
+        },
+        "south": {
+          "texture": "#v1_process_cyan"
+        },
+        "west": {
+          "texture": "#v1_process_cyan"
+        },
+        "east": {
+          "texture": "#v1_process_cyan"
+        }
+      }
+    },
+    {
+      "name": "diag_terminal",
+      "from": [
+        2.0,
+        6.0,
+        3.2
+      ],
+      "to": [
+        6.4,
+        10.2,
+        5.4
+      ],
+      "faces": {
+        "down": {
+          "texture": "#common_frame"
+        },
+        "up": {
+          "texture": "#common_frame"
+        },
+        "north": {
+          "texture": "#common_frame"
+        },
+        "south": {
+          "texture": "#common_frame"
+        },
+        "west": {
+          "texture": "#common_frame"
+        },
+        "east": {
+          "texture": "#common_frame"
+        }
+      }
+    },
+    {
+      "name": "helmet_collar",
+      "from": [
+        5.2,
+        11.4,
+        7.2
+      ],
+      "to": [
+        10.8,
+        12.4,
+        8.8
+      ],
+      "faces": {
+        "down": {
+          "texture": "#v1_accent_copper"
+        },
+        "up": {
+          "texture": "#v1_accent_copper"
+        },
+        "north": {
+          "texture": "#v1_accent_copper"
+        },
+        "south": {
+          "texture": "#v1_accent_copper"
+        },
+        "west": {
+          "texture": "#v1_accent_copper"
+        },
+        "east": {
+          "texture": "#v1_accent_copper"
+        }
+      }
+    },
+    {
+      "name": "helmet_dome",
+      "from": [
+        5.6,
+        12.4,
+        7.2
+      ],
+      "to": [
+        10.4,
+        14.4,
+        8.8
+      ],
+      "faces": {
+        "down": {
+          "texture": "#common_panel_light"
+        },
+        "up": {
+          "texture": "#common_panel_light"
+        },
+        "north": {
+          "texture": "#common_panel_light"
+        },
+        "south": {
+          "texture": "#common_panel_light"
+        },
+        "west": {
+          "texture": "#common_panel_light"
+        },
+        "east": {
+          "texture": "#common_panel_light"
+        }
+      }
+    },
+    {
+      "name": "helmet_visor",
+      "from": [
+        6.0,
+        12.6,
+        6.6
+      ],
+      "to": [
+        10.0,
+        14.0,
+        7.2
+      ],
+      "faces": {
+        "down": {
+          "texture": "#v1_process_cyan"
+        },
+        "up": {
+          "texture": "#v1_process_cyan"
+        },
+        "north": {
+          "texture": "#v1_process_cyan"
+        },
+        "south": {
+          "texture": "#v1_process_cyan"
+        },
+        "west": {
+          "texture": "#v1_process_cyan"
+        },
+        "east": {
+          "texture": "#v1_process_cyan"
+        }
+      }
+    },
+    {
+      "name": "leg_rest",
+      "from": [
+        5.6,
+        2.0,
+        7.2
+      ],
+      "to": [
+        10.4,
+        5.2,
+        8.8
+      ],
+      "faces": {
+        "down": {
+          "texture": "#common_frame"
+        },
+        "up": {
+          "texture": "#common_frame"
+        },
+        "north": {
+          "texture": "#common_frame"
+        },
+        "south": {
+          "texture": "#common_frame"
+        },
+        "west": {
+          "texture": "#common_frame"
+        },
+        "east": {
+          "texture": "#common_frame"
+        }
+      }
+    },
+    {
+      "name": "rack_box_low_l",
+      "from": [
+        3.2,
+        3.2,
+        11.2
+      ],
+      "to": [
+        7.2,
+        6.4,
+        12.0
+      ],
+      "faces": {
+        "down": {
+          "texture": "#common_panel_light"
+        },
+        "up": {
+          "texture": "#common_panel_light"
+        },
+        "north": {
+          "texture": "#common_panel_light"
+        },
+        "south": {
+          "texture": "#common_panel_light"
+        },
+        "west": {
+          "texture": "#common_panel_light"
+        },
+        "east": {
+          "texture": "#common_panel_light"
+        }
+      }
+    },
+    {
+      "name": "rack_box_low_r",
+      "from": [
+        8.8,
+        3.2,
+        11.2
+      ],
+      "to": [
+        12.8,
+        6.4,
+        12.0
+      ],
+      "faces": {
+        "down": {
+          "texture": "#v1_trim_gold"
+        },
+        "up": {
+          "texture": "#v1_trim_gold"
+        },
+        "north": {
+          "texture": "#v1_trim_gold"
+        },
+        "south": {
+          "texture": "#v1_trim_gold"
+        },
+        "west": {
+          "texture": "#v1_trim_gold"
+        },
+        "east": {
+          "texture": "#v1_trim_gold"
+        }
+      }
+    },
+    {
+      "name": "rack_box_up_l",
+      "from": [
+        3.2,
+        7.2,
+        11.2
+      ],
+      "to": [
+        7.2,
+        12.4,
+        12.0
+      ],
+      "faces": {
+        "down": {
+          "texture": "#common_hull_shadow"
+        },
+        "up": {
+          "texture": "#common_hull_shadow"
+        },
+        "north": {
+          "texture": "#common_hull_shadow"
+        },
+        "south": {
+          "texture": "#common_hull_shadow"
+        },
+        "west": {
+          "texture": "#common_hull_shadow"
+        },
+        "east": {
+          "texture": "#common_hull_shadow"
+        }
+      }
+    },
+    {
+      "name": "rack_box_up_r",
+      "from": [
+        8.8,
+        7.2,
+        11.2
+      ],
+      "to": [
+        12.8,
+        12.4,
+        12.0
+      ],
+      "faces": {
+        "down": {
+          "texture": "#common_hull_shadow"
+        },
+        "up": {
+          "texture": "#common_hull_shadow"
+        },
+        "north": {
+          "texture": "#common_hull_shadow"
+        },
+        "south": {
+          "texture": "#common_hull_shadow"
+        },
+        "west": {
+          "texture": "#common_hull_shadow"
+        },
+        "east": {
+          "texture": "#common_hull_shadow"
+        }
+      }
+    },
+    {
+      "name": "rack_frame",
+      "from": [
+        2.4,
+        2.0,
+        12.0
+      ],
+      "to": [
+        13.6,
+        13.6,
+        14.8
+      ],
+      "faces": {
+        "down": {
+          "texture": "#common_hull_main"
+        },
+        "up": {
+          "texture": "#common_hull_main"
+        },
+        "north": {
+          "texture": "#common_hull_main"
+        },
+        "south": {
+          "texture": "#common_hull_main"
+        },
+        "west": {
+          "texture": "#common_hull_main"
+        },
+        "east": {
+          "texture": "#common_hull_main"
+        }
+      }
+    },
+    {
+      "name": "shoulder_l",
+      "from": [
+        1.8,
+        9.6,
+        7.2
+      ],
+      "to": [
+        4.8,
+        11.4,
+        8.8
+      ],
+      "faces": {
+        "down": {
+          "texture": "#common_panel_light"
+        },
+        "up": {
+          "texture": "#common_panel_light"
+        },
+        "north": {
+          "texture": "#common_panel_light"
+        },
+        "south": {
+          "texture": "#common_panel_light"
+        },
+        "west": {
+          "texture": "#common_panel_light"
+        },
+        "east": {
+          "texture": "#common_panel_light"
+        }
+      }
+    },
+    {
+      "name": "shoulder_r",
+      "from": [
+        11.2,
+        9.6,
+        7.2
+      ],
+      "to": [
+        14.2,
+        11.4,
+        8.8
+      ],
+      "faces": {
+        "down": {
+          "texture": "#common_panel_light"
+        },
+        "up": {
+          "texture": "#common_panel_light"
+        },
+        "north": {
+          "texture": "#common_panel_light"
+        },
+        "south": {
+          "texture": "#common_panel_light"
+        },
+        "west": {
+          "texture": "#common_panel_light"
+        },
+        "east": {
+          "texture": "#common_panel_light"
+        }
+      }
+    },
+    {
+      "name": "spine_post",
+      "from": [
+        7.0,
+        2.0,
+        9.0
+      ],
+      "to": [
+        9.0,
+        12.6,
+        10.8
+      ],
+      "faces": {
+        "down": {
+          "texture": "#common_frame"
+        },
+        "up": {
+          "texture": "#common_frame"
+        },
+        "north": {
+          "texture": "#common_frame"
+        },
+        "south": {
+          "texture": "#common_frame"
+        },
+        "west": {
+          "texture": "#common_frame"
+        },
+        "east": {
+          "texture": "#common_frame"
+        }
+      }
+    },
+    {
+      "name": "suit_base",
+      "from": [
+        0.8,
+        0.0,
+        0.8
+      ],
+      "to": [
+        15.2,
+        2.0,
+        15.2
+      ],
+      "faces": {
+        "down": {
+          "texture": "#common_hull_shadow"
+        },
+        "up": {
+          "texture": "#common_hull_shadow"
+        },
+        "north": {
+          "texture": "#common_hull_shadow"
+        },
+        "south": {
+          "texture": "#common_hull_shadow"
+        },
+        "west": {
+          "texture": "#common_hull_shadow"
+        },
+        "east": {
+          "texture": "#common_hull_shadow"
+        }
+      }
+    },
+    {
+      "name": "tank_module_a",
+      "from": [
+        8.0,
+        6.0,
+        3.0
+      ],
+      "to": [
+        9.6,
+        8.4,
+        4.8
+      ],
+      "faces": {
+        "down": {
+          "texture": "#v1_accent_copper"
+        },
+        "up": {
+          "texture": "#v1_accent_copper"
+        },
+        "north": {
+          "texture": "#v1_accent_copper"
+        },
+        "south": {
+          "texture": "#v1_accent_copper"
+        },
+        "west": {
+          "texture": "#v1_accent_copper"
+        },
+        "east": {
+          "texture": "#v1_accent_copper"
+        }
+      }
+    },
+    {
+      "name": "tank_module_b",
+      "from": [
+        10.2,
+        6.0,
+        3.0
+      ],
+      "to": [
+        11.8,
+        8.4,
+        4.8
+      ],
+      "faces": {
+        "down": {
+          "texture": "#common_panel_light"
+        },
+        "up": {
+          "texture": "#common_panel_light"
+        },
+        "north": {
+          "texture": "#common_panel_light"
+        },
+        "south": {
+          "texture": "#common_panel_light"
+        },
+        "west": {
+          "texture": "#common_panel_light"
+        },
+        "east": {
+          "texture": "#common_panel_light"
+        }
+      }
+    },
+    {
+      "name": "tank_module_c",
+      "from": [
+        12.4,
+        6.0,
+        3.0
+      ],
+      "to": [
+        14.0,
+        8.4,
+        4.8
+      ],
+      "faces": {
+        "down": {
+          "texture": "#common_panel_light"
+        },
+        "up": {
+          "texture": "#common_panel_light"
+        },
+        "north": {
+          "texture": "#common_panel_light"
+        },
+        "south": {
+          "texture": "#common_panel_light"
+        },
+        "west": {
+          "texture": "#common_panel_light"
+        },
+        "east": {
+          "texture": "#common_panel_light"
+        }
+      }
+    },
+    {
+      "name": "torso_block",
+      "from": [
+        4.8,
+        5.2,
+        7.0
+      ],
+      "to": [
+        11.2,
+        11.4,
+        9.0
+      ],
+      "faces": {
+        "down": {
+          "texture": "#common_hull_main"
+        },
+        "up": {
+          "texture": "#common_hull_main"
+        },
+        "north": {
+          "texture": "#common_hull_main"
+        },
+        "south": {
+          "texture": "#common_hull_main"
+        },
+        "west": {
+          "texture": "#common_hull_main"
+        },
+        "east": {
+          "texture": "#common_hull_main"
+        }
+      }
+    },
+    {
+      "name": "workbench_top",
+      "from": [
+        1.2,
+        4.6,
+        2.4
+      ],
+      "to": [
+        14.8,
+        6.0,
+        5.6
+      ],
+      "faces": {
+        "down": {
+          "texture": "#common_hull_main"
+        },
+        "up": {
+          "texture": "#common_hull_main"
+        },
+        "north": {
+          "texture": "#common_hull_main"
+        },
+        "south": {
+          "texture": "#common_hull_main"
+        },
+        "west": {
+          "texture": "#common_hull_main"
+        },
+        "east": {
+          "texture": "#common_hull_main"
+        }
+      }
+    }
+  ],
+  "display": {
+    "gui": {
+      "rotation": [
+        30,
+        225,
+        0
+      ],
+      "translation": [
+        0,
+        0,
+        0
+      ],
+      "scale": [
+        0.625,
+        0.625,
+        0.625
+      ]
+    },
+    "ground": {
+      "rotation": [
+        0,
+        0,
+        0
+      ],
+      "translation": [
+        0,
+        3,
+        0
+      ],
+      "scale": [
+        0.25,
+        0.25,
+        0.25
+      ]
+    },
+    "fixed": {
+      "rotation": [
+        0,
+        0,
+        0
+      ],
+      "translation": [
+        0,
+        0,
+        0
+      ],
+      "scale": [
+        0.5,
+        0.5,
+        0.5
+      ]
+    },
+    "thirdperson_righthand": {
+      "rotation": [
+        75,
+        45,
+        0
+      ],
+      "translation": [
+        0,
+        2.5,
+        0
+      ],
+      "scale": [
+        0.375,
+        0.375,
+        0.375
+      ]
+    },
+    "thirdperson_lefthand": {
+      "rotation": [
+        75,
+        45,
+        0
+      ],
+      "translation": [
+        0,
+        2.5,
+        0
+      ],
+      "scale": [
+        0.375,
+        0.375,
+        0.375
+      ]
+    },
+    "firstperson_righthand": {
+      "rotation": [
+        0,
+        45,
+        0
+      ],
+      "translation": [
+        0,
+        0,
+        0
+      ],
+      "scale": [
+        0.4,
+        0.4,
+        0.4
+      ]
+    },
+    "firstperson_lefthand": {
+      "rotation": [
+        0,
+        225,
+        0
+      ],
+      "translation": [
+        0,
+        0,
+        0
+      ],
+      "scale": [
+        0.4,
+        0.4,
+        0.4
+      ]
+    }
+  }
+}

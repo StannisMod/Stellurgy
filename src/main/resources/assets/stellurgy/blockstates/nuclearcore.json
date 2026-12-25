@@ -1,17 +1,22 @@
 {
-    "forge_marker": 1,
-    "defaults": {
-        "transform": "forge:default-block",
-        "model": "minecraft:orientable",
-        "textures": {
-            "top": "libvulpes:blocks/machinegeneric",
-            "front": "stellurgy:blocks/machinenuclear",
-            "side": "stellurgy:blocks/machinenuclear"
-        }
-    },
-    "variants": {
-        "default": [{}],
-        "normal": [{}],
-        "inventory" : [{}]
-    }
+  "forge_marker": 1,
+  "defaults": {
+    "model": "stellurgy:nuclearcore"
+  },
+  "variants": {
+    "inventory": [
+      {
+        "model": "stellurgy:nuclearcore",
+        "x": 0,
+        "y": 0
+      }
+    ],
+    "normal": [
+      {
+        "model": "stellurgy:nuclearcore",
+        "x": 0,
+        "y": 0
+      }
+    ]
+  }
 }
