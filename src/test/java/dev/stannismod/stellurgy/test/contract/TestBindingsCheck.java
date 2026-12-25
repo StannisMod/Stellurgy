@@ -527,6 +527,7 @@ public final class TestBindingsCheck {
             case "BridgeCommand":       // the client bridge's command table and the kind of each
             case "E2EConfinement":      // the build's confinement of e2e and mechanics test code
             case "PinMap":              // what pins a clause
+            case "AssetBindingsCheck":  // what static asset/model/recipe bindings accept or refuse
             case "TestBindingsCheck":   // this check
             case "WitnessReplay":       // which member a red-witness record names, and its replay
             case "MemberAddress":       // where in a file that member is, or why the record names none
