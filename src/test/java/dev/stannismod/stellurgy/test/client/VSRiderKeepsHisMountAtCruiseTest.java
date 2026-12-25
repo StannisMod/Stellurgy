@@ -2,6 +2,7 @@ package dev.stannismod.stellurgy.test.client;
 
 import dev.stannismod.stellurgy.test.*;
 import com.google.gson.JsonObject;
+import com.google.gson.JsonParser;
 import dev.stannismod.stellurgy.test.contract.Pins;
 import dev.stannismod.stellurgy.test.contract.RedWitness;
 import dev.stannismod.stellurgy.test.contract.Regions;
@@ -1531,5 +1532,169 @@ public class VSRiderKeepsHisMountAtCruiseTest extends AbstractSharedVsClientTest
         scenario().requireArranged("the named craft must map the observed point: " + point, point.ok());
         return new double[]{point.number("subX") - seat.seatX,
                 point.number("subY") - seat.seatY, point.number("subZ") - seat.seatZ};
+    }
+
+    /** Duration of the two-read tick-rate window on the site's world clock (and the client live world
+     *  advanced with it): 40 ticks (2 s nominal) measures a sustained tick rate rather than one tick's
+     *  coincidence, and stays a single short observation window. The test's own measurement parameter,
+     *  not a production threshold. */
+    private static final int SEAT_TICK_WINDOW_TICKS = 40;
+
+    /** Deadline for ONE discrete link of this scenario's arrangement (a placement packet, a mount
+     *  packet): 120 ticks = 6 s nominal. A link closes on arrival; expiry means the act never landed. */
+    private static final int SEAT_TICK_LINK_BUDGET_TICKS = 120;
+
+    /** Half-width in blocks of the plank platform built on this scenario's own open-air plot site. */
+    private static final int SEAT_PLATFORM_RADIUS = 4;
+
+    private static final String SEAT_TICK_INSTRUMENT =
+            "dev.stannismod.stellurgy.test.client.ClientSeatTickInstrument";
+
+    /**
+     * SHIPCTL-27 on a bare terrain pilot seat: once the client's own chunk holding a ridden mount and
+     * its pilot unloads through {@code WorldClient.doPreChunk}, the pair stays in {@code loadedEntityList}
+     * with their ride links and their chunk stays out of the client chunk mapping, and BOTH mount and
+     * rider keep advancing {@code ticksExisted} per tick.
+     *
+     * <p>Wiring not seen here: boarding enters through {@code ClientBot.interactBlock}
+     * ({@code PlayerControllerMP.processRightClickBlock}), which bypasses {@code Minecraft.rightClickMouse}'s
+     * raytrace and VS's hook on it; platform, seat and pre-click position are probe-arranged. The subject
+     * is the client entity loop's tick delivery to a stayed mount and rider, not the boarding pipeline.</p>
+     */
+    @Test
+    @Pins("SHIPCTL-27")
+    @RedWitness(member = "EntityDummy#unloadChunkEntities",
+            note = "kept the pre-fix entity.addedToChunk = false assignment in the staying-entities loop,"
+                    + " which cleared addedToChunk on the mount and rider kept in loadedEntityList when"
+                    + " their client chunk unloaded",
+            fails = "SHIPCTL-27: with the client chunk absent from chunkMapping, the stayed ridden mount"
+                    + " and its rider must both keep advancing ticksExisted (mountRate=0.0 riderRate=0.0",
+            on = "2026-12-25")
+    public void aSeatedPilotAndHisMountKeepTickingWhenTheirClientChunkUnloads() throws Exception {
+        FixtureSite site = site();
+        final int dim = site.dim;
+        final int seatX = site.x + 1, seatY = site.y, seatZ = site.z;
+        final int seatCx = seatX >> 4, seatCz = seatZ >> 4;
+        final int[] mountBox = new int[]{-1};
+
+        int half = SEAT_PLATFORM_RADIUS;
+        Reply platform = arrange("stellurgytest fill " + dim + " " + (site.x - half) + " " + (seatY - 1)
+                + " " + (site.z - half) + " " + (site.x + half) + " " + (seatY - 1) + " "
+                + (site.z + half) + " minecraft:planks").requireOk();
+        int expectedPlatform = (2 * half + 1) * (2 * half + 1);
+        scenario().requireArranged("the plank platform fill must change every cell of its box: " + platform,
+                platform.integer("volume") == expectedPlatform
+                        && platform.integer("placed") == expectedPlatform);
+        Reply airspace = arrange("stellurgytest fill " + dim + " " + (site.x - half) + " " + seatY
+                + " " + (site.z - half) + " " + (site.x + half) + " " + (seatY + 3) + " "
+                + (site.z + half) + " minecraft:air").requireOk();
+        int expectedAir = (2 * half + 1) * 4 * (2 * half + 1);
+        scenario().requireArranged("the airspace fill above the platform must cover its whole box: " + airspace,
+                airspace.integer("volume") == expectedAir);
+        Reply placedSeat = arrange("stellurgytest place " + dim + " " + seatX + " " + seatY + " "
+                + seatZ + " stellurgy:pilotseat").requireOk();
+        scenario().requireArranged("the pilot seat block must be placed on the platform: " + placedSeat,
+                placedSeat.bool("placed"));
+
+        emptyTheHandOnClient("the player must hold nothing before clicking the pilot seat");
+        String botName = PlayerState.botName(command -> read(command).raw());
+        double playerX = site.x - 1 + 0.5d, playerY = seatY, playerZ = seatZ + 0.5d;
+        ClientEvents.placeOntoGroundItHolds(bot(), clientEvents(), command -> arrange(command).raw(),
+                "tp " + botName + " " + playerX + " " + playerY + " " + playerZ,
+                playerX, playerY, playerZ,
+                "place the player beside the pilot seat on a floor the client holds",
+                SEAT_TICK_LINK_BUDGET_TICKS);
+        JsonObject seatOnClient = bot().blockState(seatX, seatY, seatZ);
+        scenario().requireArranged("the client must hold the pilot seat block before the click: " + seatOnClient,
+                seatOnClient.has("chunkEmpty") && !seatOnClient.get("chunkEmpty").getAsBoolean()
+                        && "stellurgy:pilotseat".equals(seatOnClient.get("block").getAsString()));
+
+        long serverMountMark = serverEvents().mark();
+        long clientMountMark = clientEvents().mark();
+        bot().interactBlock(seatX, seatY, seatZ);
+        try {
+            String serverMounts = serverEvents().awaitMatching(serverMountMark, "mount",
+                    reply -> Events.anyRecordHasAll(reply, "who", botName, "ok", "true"),
+                    "carrying who = \"" + botName + "\" and ok = \"true\"",
+                    "the server must mount this player on the pilot seat it clicked",
+                    SEAT_TICK_LINK_BUDGET_TICKS);
+            java.util.List<String> serverMatched = Events.recordsWhereAll(serverMounts,
+                    "who", botName, "ok", "true");
+            mountBox[0] = Reply.of(serverMatched.get(serverMatched.size() - 1)).integer("mount");
+            clientEvents().awaitMatching(clientMountMark, "mount",
+                    reply -> Events.anyRecordHasAll(reply, "mount", String.valueOf(mountBox[0]),
+                            "ok", "true"),
+                    "carrying mount = " + mountBox[0] + " and ok = \"true\"",
+                    "the client must ride the very mount entity the server created",
+                    SEAT_TICK_LINK_BUDGET_TICKS);
+        } catch (AssertionError notMounted) {
+            scenario().arrangementFailed("boarding arrangement never completed: " + notMounted.getMessage());
+        }
+
+        final int mountId = mountBox[0];
+        try {
+            JsonObject before = readSeatTickSnapshot(mountId);
+            requireSeatedTickPremises("before the client chunk unload", before, dim, mountId);
+            scenario().requireArranged("before unload the mount's and rider's chunk must be in the client"
+                            + " chunkMapping: " + before,
+                    before.get("mountChunkInMapping").getAsBoolean()
+                            && before.get("riderChunkInMapping").getAsBoolean());
+
+            JsonObject unloaded = bot().invokeStaticInt(SEAT_TICK_INSTRUMENT,
+                    "unloadClientChunkOnClient", seatCx, seatCz);
+            scenario().requireArranged("the client doPreChunk unload call must complete on the client"
+                            + " thread: " + unloaded,
+                    unloaded.has("ok") && unloaded.get("ok").getAsBoolean()
+                            && "ok".equals(unloaded.get("returned").getAsString()));
+
+            JsonObject afterUnload = readSeatTickSnapshot(mountId);
+            requireSeatedTickPremises("after the client chunk unload", afterUnload, dim, mountId);
+            scenario().requireArranged("after doPreChunk the mount's and rider's chunk must be absent from"
+                            + " the client chunkMapping: " + afterUnload,
+                    !afterUnload.get("mountChunkInMapping").getAsBoolean()
+                            && !afterUnload.get("riderChunkInMapping").getAsBoolean());
+
+            Window<JsonObject> span = Window.over(() -> readSeatTickSnapshot(mountId), serverClient(),
+                    GameTicks.world(dim), worldAndClient(dim), SEAT_TICK_WINDOW_TICKS);
+            double mountRate = span.rate(snap -> snap.get("mountTicks").getAsLong());
+            double riderRate = span.rate(snap -> snap.get("riderTicks").getAsLong());
+            JsonObject standing = readSeatTickSnapshot(mountId);
+            boolean stillHeld = standing.get("mountInLoadedList").getAsBoolean()
+                    && standing.get("riderInLoadedList").getAsBoolean()
+                    && standing.get("ridingLinked").getAsBoolean()
+                    && !standing.get("mountChunkInMapping").getAsBoolean()
+                    && !standing.get("riderChunkInMapping").getAsBoolean();
+            assertTrue("SHIPCTL-27: with the client chunk absent from chunkMapping, the stayed ridden mount"
+                            + " and its rider must both keep advancing ticksExisted (mountRate=" + mountRate
+                            + " riderRate=" + riderRate + " window=" + span + " endState=" + standing + ")",
+                    mountRate > 0.0d && riderRate > 0.0d && stillHeld);
+        } finally {
+            arrange("stellurgytest player dismount");
+            if (mountBox[0] > 0) {
+                arrange("stellurgytest entity remove " + dim + " " + mountBox[0]);
+            }
+            arrange("stellurgytest place " + dim + " " + seatX + " " + seatY + " " + seatZ + " minecraft:air");
+        }
+    }
+
+    private JsonObject readSeatTickSnapshot(int mountId) throws Exception {
+        JsonObject reply = bot().invokeStaticInt(SEAT_TICK_INSTRUMENT, "snapshotOnClient", mountId);
+        return new JsonParser().parse(reply.get("returned").getAsString()).getAsJsonObject();
+    }
+
+    private void requireSeatedTickPremises(String stage, JsonObject snap, int dim, int mountId) {
+        scenario().requireArranged("seat tick premises " + stage + " must hold in the client world: " + snap,
+                snap.get("worldPresent").getAsBoolean()
+                        && snap.get("worldDim").getAsInt() == dim
+                        && snap.get("mountFound").getAsBoolean()
+                        && snap.get("mountEntityId").getAsInt() == mountId
+                        && snap.get("mountInLoadedList").getAsBoolean()
+                        && snap.get("mountCountInLoadedList").getAsInt() == 1
+                        && snap.get("riderPresent").getAsBoolean()
+                        && snap.get("riderInLoadedList").getAsBoolean()
+                        && snap.get("riderCountInLoadedList").getAsInt() == 1
+                        && snap.get("ridingLinked").getAsBoolean()
+                        && snap.get("riderIsMainPlayer").getAsBoolean()
+                        && snap.get("riderId").getAsInt() == snap.get("playerEntityId").getAsInt());
     }
 }

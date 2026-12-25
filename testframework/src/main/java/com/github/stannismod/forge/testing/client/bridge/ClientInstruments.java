@@ -212,6 +212,10 @@ public final class ClientInstruments {
         // multi-line wrap, the scroll and the scrollbar run through the real frame pipeline. Never
         // a player's act: mechanics only, which is why rows() above does not carry it.
         rows.add(new String[]{client + "NavForecastArrangement", "applyForecastMode", Kind.ARRANGE.name()});
+        // Seat mount/rider tick-delivery mechanics test: reads one client snapshot, and arranges S by
+        // vanilla's own client chunk-unload entry point. Never in rows(), so an e2e cannot call either.
+        rows.add(new String[]{client + "ClientSeatTickInstrument", "snapshotOnClient", Kind.READ.name()});
+        rows.add(new String[]{client + "ClientSeatTickInstrument", "unloadClientChunkOnClient", Kind.ARRANGE.name()});
         return rows;
     }
 

@@ -615,10 +615,10 @@ public class EntityDummy extends Entity {
      * out of the chunk's {@code unloadEntities} batch and out of the {@code entityLists} that
      * {@code saveChunkData} serialises right after {@code onUnload}, so neither is evicted and no
      * duplicate is stored in this chunk's NBT. Both stay in {@code loadedEntityList} and the world's
-     * id lookup, keep their {@code ridingEntity} / passenger links and entity ids, and stay subject to
-     * the seat's own glue. Clearing {@code addedToChunk} records that they no longer sit in a chunk's
-     * list; each one's next position write re-registers it into its current chunk. Riderless dummies
-     * and entities riding non-dummy mounts follow ordinary chunk unloading.</p>
+     * id lookup, keep their {@code ridingEntity} / passenger links and entity ids, and keep
+     * {@code addedToChunk} set: the world entity loop's {@code addedToChunk} gates still admit them to
+     * ticking and to the passenger loop on both sides (a riding player is ticked only by its mount's
+     * passenger loop). Riderless dummies and entities riding non-dummy mounts unload normally.</p>
      */
     public static void unloadChunkEntities(World world, java.util.Collection<Entity> entities) {
         java.util.List<Entity> staying = new java.util.ArrayList<>();
@@ -629,7 +629,6 @@ public class EntityDummy extends Entity {
         }
         for (Entity entity : staying) {
             entities.remove(entity);
-            entity.addedToChunk = false;
         }
         world.unloadEntities(entities);
     }

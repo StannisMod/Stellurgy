@@ -261,9 +261,10 @@ pilot's own jump key pressed anywhere on the JUMP leg takes the craft back (SHIP
   When a chunk unloads while a non-dead `EntityDummy` carrying passengers (or a non-dead entity riding
   a dummy) sits in one of that chunk's entity lists, the mount and its riders stay in the world's
   `loadedEntityList` and id lookup, are removed from the unloading chunk's own entity set before
-  `world.unloadEntities` and before that chunk's NBT is saved (their `addedToChunk` cleared so the next
-  position write re-registers them in their current chunk), and keep their ride links and entity ids
-  (`entity/EntityDummy.java:623-635`, `entity/EntityDummy.java:642-648` `[V]`). The chunk-unload
+  `world.unloadEntities` and before that chunk's NBT is saved, keep their `addedToChunk` set so the
+  world's entity-loop tick and passenger gates still admit them while no chunk lists them (`SHIPCTL-27`),
+  and keep their ride links and entity ids
+  (`entity/EntityDummy.java:623-634`, `entity/EntityDummy.java:641-647` `[V]`). The chunk-unload
   hand-off is redirected to that filter with `require = 1`
   (`mixin/MixinChunkUnloadKeepsRiddenSeats.java:28-34` `[V]`), so neither vanilla's
   `unloadedEntityList` drain nor a Forge dormant-chunk reload before that drain can detach a rider
@@ -283,6 +284,17 @@ pilot's own jump key pressed anywhere on the JUMP leg takes the craft back (SHIP
   retirement, seat glue, dismount window, riderless input release and telemetry) and that passenger loop
   run on every server tick while `addedToChunk` holds. Dead dummies keep vanilla handling. Pinned by
   `test/server/VSPilotSeatDummyReuseTest#aSeatDummyTicksOnTheServerLoopWhenItsAreaIsNotLoaded`.
+
+- **SHIPCTL-27** `[T][BEH]` **A ridden seat mount and its rider keep ticking on the client after their
+  client chunk unloads.** On the client, unloading the chunk of a non-dead `EntityDummy` and its riding
+  player through `WorldClient.doPreChunk(cx, cz, false)` (which removes the chunk from `chunkMapping`
+  via `ChunkProviderClient.unloadChunk` after `chunk.onUnload`) leaves the pair in `loadedEntityList`
+  under `SHIPCTL-25` with `addedToChunk` still set (`entity/EntityDummy.java:623-634` `[V]`). That flag
+  is what admits both the mount's own `ticksExisted`/`onUpdate` and its passenger loop — the client's
+  path to `EntityPlayerSP.updateRidden` and `CPacketInput` — on `World.updateEntityWithOptionalForce`
+  (`World.java:2156`, `World.java:2221-2228` `[V]`, mount `canUpdate` admitted by `SHIPCTL-26`); the
+  riding player is skipped by the outer loop (`World.java:1910-1915` `[V]`). Pinned by
+  `VSRiderKeepsHisMountAtCruiseTest#aSeatedPilotAndHisMountKeepTickingWhenTheirClientChunkUnloads`.
 
 ## Rulings index (R1-R22, all maintainer, 2026-07-19 / 2026-07-20)
 
