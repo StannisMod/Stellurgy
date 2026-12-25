@@ -1,19 +1,59 @@
 {
-    "forge_marker": 1,
-    "defaults": {
-        "textures": {
-            "#None": "stellurgy:/models/advcombustion"
-        },
-        "model": "stellurgy:models/advrocket.obj",
-        "transform": "forge:default-block"
+  "forge_marker": 1,
+  "defaults": {
+    "model": "stellurgy:models/advrocket.obj",
+    "transform": "forge:default-block"
+  },
+  "variants": {
+    "facing=north": {
+      "model": "stellurgy:models/advrocket.obj",
+      "x": 90,
+      "custom": {
+        "flip-v": true
+      }
     },
-    "variants": {
-        "facing=north": { "model": "stellurgy:models/advrocket.obj", "texture": "stellurgy:textures/models/advcombustion", "x": 90 },
-        "facing=south": {  "model": "stellurgy:models/advrocket.obj", "texture": "stellurgy:textures/models/advcombustion", "x": 90, "y": 180 },
-        "facing=west":  { "model": "stellurgy:models/advrocket.obj", "texture": "stellurgy:textures/models/advcombustion", "x": 90, "y": 270 },
-        "facing=east":  { "model": "stellurgy:models/advrocket.obj", "texture": "stellurgy:textures/models/advcombustion", "x": 90, "y": 90 },
-        "facing=up":  { "model": "stellurgy:models/advrocket.obj", "texture": "stellurgy:textures/models/advcombustion", "x": 180 },
-        "facing=down":  { "model": "stellurgy:models/advrocket.obj", "texture": "stellurgy:textures/models/advcombustion" },
-        "inventory": { "model": "stellurgy:models/advrocket.obj", "texture": "stellurgy:textures/models/advcombustion"}
+    "facing=south": {
+      "model": "stellurgy:models/advrocket.obj",
+      "x": 90,
+      "y": 180,
+      "custom": {
+        "flip-v": true
+      }
+    },
+    "facing=west": {
+      "model": "stellurgy:models/advrocket.obj",
+      "x": 90,
+      "y": 270,
+      "custom": {
+        "flip-v": true
+      }
+    },
+    "facing=east": {
+      "model": "stellurgy:models/advrocket.obj",
+      "x": 90,
+      "y": 90,
+      "custom": {
+        "flip-v": true
+      }
+    },
+    "facing=up": {
+      "model": "stellurgy:models/advrocket.obj",
+      "x": 180,
+      "custom": {
+        "flip-v": true
+      }
+    },
+    "facing=down": {
+      "model": "stellurgy:models/advrocket.obj",
+      "custom": {
+        "flip-v": true
+      }
+    },
+    "inventory": {
+      "model": "stellurgy:models/advrocket.obj",
+      "custom": {
+        "flip-v": true
+      }
     }
+  }
 }

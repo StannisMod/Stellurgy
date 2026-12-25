@@ -89,8 +89,38 @@ loaded into an `orbitRing` instance field of
 | `TileCentrifuge` | `RenderCentrifuge` | `Hull` + powered-rotating `Cylinder` (INV-CLR-34) |
 | `TilePrecisionLaserEtcher` | `RendererPrecisionLaserEtcher` | progress-driven; three-group running draw (INV-CLR-43) |
 | `TileSolarArray` | `RendererSolarArray` | two-group whole-model draw (INV-CLR-31) |
-| `TileBrokenPart` | `RendererBrokenPart` | renders the broken multiblock part model |
-| `TilePlasmaTorchPart` | `RendererBrokenPart` | the torch motor's tile — a `TileBrokenPart` subclass, so the exact-class TESR dispatch needs its own binding beside the base's (`ClientProxy#init`) |
+| `TileBrokenPart` | `RendererBrokenPart` | whole-model `renderAll()` draw of the per-motor `.obj` on its swatch `.png` with `stage/3` wear darkening and vanilla break-stage overlay (rules below) |
+| `TilePlasmaTorchPart` | `RendererBrokenPart` | the torch motor's tile — a `TileBrokenPart` subclass, so the exact-class TESR dispatch needs its own binding beside the base's (`ClientProxy.java:147,150-151`); shares the draw path above |
+
+`RendererBrokenPart` [V] draws `IBrokenPartBlock` motor tiles (`TileBrokenPart` and its subclass
+`TilePlasmaTorchPart`, each constructed with `maxStage = 10` in `BlockRocketMotor.java:156`,
+`BlockBipropellantRocketMotor.java:143`, `BlockAdvancedRocketMotor.java:36`,
+`BlockAdvancedBipropellantRocketMotor.java:35`, `BlockNuclearRocketMotor.java:76`,
+`BlockPlasmaTorchMotor.java:218`); those motor blocks render `INVISIBLE` in the chunk and rely on this
+TESR for their world model. The constructor loads one `WavefrontObject` per registered
+`IBrokenPartBlock` into the instance map `models` from `<domain>:models/block/models/<name>.obj`,
+where `<name>` is the lowercased second dot-segment of `getUnlocalizedName()`
+(`RendererBrokenPart.java:25-37`); a lookup miss throws `IllegalStateException` (`:39-46`). `render`
+guards on `block instanceof IBrokenPartBlock` and rotates around the block centre by
+`BlockFullyRotatable.FACING` when applicable (`:67-88`), then branches on `destroyStage`:
+`destroyStage >= 0` binds `DESTROY_STAGES[destroyStage]` and applies the texture-matrix 5890 scale(4)
+/ translate(0.0625) transform around `renderAll()`, restoring matrix mode afterwards and leaving GL
+colour untouched (`:90-96,103,105-108`); `destroyStage < 0` binds the swatch
+`textures/models/<name>.png` on the block's registry domain, applies `GlStateManager.color(b, b, b, 1.0F)`
+with `b = wearBrightness(stage)` — `1.0` when `stage / 3 <= 0`, `0.8` for bucket `1`, `0.6` for bucket
+`2`, `0.45` for bucket `>= 3` (stages `0..2`, `3..5`, `6..8`, `9+`) — across `renderAll()` and resets
+`GlStateManager.color(1, 1, 1, 1)` immediately after (`:48-60,97-101,109-111`). Every face UV sits
+inside its material's uniform swatch slot and the groups draw as `POSITION_TEX_NORMAL`
+(`WavefrontObject.java:285,439-446`), so GL colour modulates the swatch colour.
+
+Inventory and item-model rendering of the same motors comes from their `forge_marker: 1` blockstates:
+every `facing=...` variant and `inventory` names `stellurgy:models/<name>.obj` (resolved to
+`models/block/models/<name>.obj` after Forge's `block/` prefix) with `custom: {"flip-v": true}` as a
+JSON boolean, `defaults` carrying `transform: forge:default-block`, and no `textures` or `texture`
+keys. Forge's `OBJLoader` resolves each material's `map_Kd stellurgy:models/<name>` in `.mtl` to
+`textures/models/<name>.png`; materials carry white `Kd` so the swatch pixel is untinted, and
+`flip-v` (`V_used = 1 - tc.v`) maps UVs to the same top-first swatch pixel as `WavefrontObject`'s
+`1 - vt_v` (`WavefrontObject.java:446`).
 
 `RenderLaser` is a shared helper (also an entity renderer for `EntityLaserNode`, see
 entity-armour-renderers) used by beam-drawing TESRs like `RenderBeacon`. `ClientDynamicTexture`
@@ -219,3 +249,14 @@ and blockstate `model` bindings plus explicit-domain Java texture literals (`INV
 and binding pins only. They do not pin `INV-CLR-29` through `INV-CLR-44`, whose `[T][BEH]` capture pins
 above remain with their existing `testClient` capture methods; those capture methods are not disabled
 and run when a client capture pass is requested rather than on every model or texture edit.
+
+For the motor models and blockstates drawn by `RendererBrokenPart`, `AssetBindingsContractTest`
+(`testUnit`) pins `INV-CLR-46` and `INV-CLR-47` — variant `model` resolution to
+`models/block/models/<name>.obj`, strict variant JSON including `custom` object form, and `.obj`
+`mtllib` plus `map_Kd` resolution to the packaged `textures/models/<name>.png` swatches
+(`proxy-lifecycle.md`); `WavefrontParserContractTest#everyPackagedObjLoadsWithItsGroupsAndConsistentFormats`
+(`testUnit`, `INV-BCMP-10`, `backward-compat.md`) pins that each packaged `.obj` loads in
+`WavefrontObject` with group names, face counts and `drawMode`/`glDrawingMode` consistent with its
+UV-carrying faces (`POSITION_TEX_NORMAL` here). These unit checks execute neither
+`RendererBrokenPart.render` nor `wearBrightness` GL colour changes nor a baked `OBJModel` draw; wear
+darkening, swatch appearance and inventory orientation are judged in game.

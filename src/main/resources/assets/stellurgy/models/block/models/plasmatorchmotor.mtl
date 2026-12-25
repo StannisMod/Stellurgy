@@ -1,0 +1,29 @@
+# Stellurgy rocket motor materials - white Kd over per-motor palette swatch
+
+newmtl common_frame
+Kd 1.000000 1.000000 1.000000
+map_Kd stellurgy:models/plasmatorchmotor
+
+newmtl common_hull_main
+Kd 1.000000 1.000000 1.000000
+map_Kd stellurgy:models/plasmatorchmotor
+
+newmtl common_hull_shadow
+Kd 1.000000 1.000000 1.000000
+map_Kd stellurgy:models/plasmatorchmotor
+
+newmtl common_panel_light
+Kd 1.000000 1.000000 1.000000
+map_Kd stellurgy:models/plasmatorchmotor
+
+newmtl common_recess
+Kd 1.000000 1.000000 1.000000
+map_Kd stellurgy:models/plasmatorchmotor
+
+newmtl v3_crystal_purple
+Kd 1.000000 1.000000 1.000000
+map_Kd stellurgy:models/plasmatorchmotor
+
+newmtl v3_seam_cyan
+Kd 1.000000 1.000000 1.000000
+map_Kd stellurgy:models/plasmatorchmotor
