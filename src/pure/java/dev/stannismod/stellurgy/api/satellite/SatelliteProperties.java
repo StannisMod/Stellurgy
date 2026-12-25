@@ -8,6 +8,7 @@ public class SatelliteProperties implements IWeighted {
     private int powerGeneration, powerStorage, maxData;
     /** Whether this is a shield part: it thins the dose reaching what is inside the chassis. */
     private boolean shield;
+    private boolean range;
     private long id;
     private String satType;
     private float weight;
@@ -42,6 +43,9 @@ public class SatelliteProperties implements IWeighted {
             flag |= Property.DATA.getFlag();
         if (this.shield)
             flag |= Property.SHIELD.getFlag();
+        if (this.range) {
+            flag |= Property.RANGE.getFlag();
+        }
 
         return flag;
     }
@@ -52,6 +56,15 @@ public class SatelliteProperties implements IWeighted {
      */
     public SatelliteProperties setShield(boolean shield) {
         this.shield = shield;
+        return this;
+    }
+
+    /**
+     * @param range whether this part adds orbital differential dynamic range
+     * @return this
+     */
+    public SatelliteProperties setRange(boolean range) {
+        this.range = range;
         return this;
     }
 
@@ -168,7 +181,8 @@ public class SatelliteProperties implements IWeighted {
         DATA,
         POWER_GEN,
         BATTERY,
-        SHIELD;
+        SHIELD,
+        RANGE;
 
         public int getFlag() {
             return 1 << ordinal();

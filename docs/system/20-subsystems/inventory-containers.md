@@ -118,6 +118,16 @@ their columns; buttons use anchors/offsets in that same coordinate system.
 The real client paths are pinned at satellite INV-SAT-44/45/47..50 and recipe
 INV-RCP-05/06; their data transport is described by C1/C2.
 
+`ModuleSatelliteReadout` stores no NBT and keeps only view state on the viewer (`residualView` toggled by R while
+the readout screen is open, focus and bounds of its own screen; `ModuleSatelliteReadout.java:93-102`). Its
+placement is computed per frame by `layout()` (`ModuleSatelliteReadout.java:207-237`);
+when no region is crossed yet the log still anchors at the left margin whenever rows exist (`empty` only when
+`rows()` is empty), so differential rows show before a band is crossed. On `DIFFERENTIAL` rows `valueOf` renders
+`OVER_RANGE` plus unit `s^-2` on overload, `diff` plus `valueText()` (`%.2e s^-2`) in range and `no dose here` if
+residual is absent, and `drawLog` prefixes that value with the tick and tags (`probe`/`rescued`); `drawDiffFraming`
+adds the range/framing lines above the log when differential rows exist (`ModuleSatelliteReadout.java:384-432`,
+`ModuleSatelliteReadout.java:478-499`, `ModuleSatelliteReadout.java:435-475`; behavioural rule and its pins in C35 `SEG-6` and satellite `MECH-SAT-32`).
+
 No NBT is owned here — modules read/mutate `DataStorage`/`SatelliteData`/`DimensionProperties` whose
 persistence lives in their home subsystems. Cross-side module state is rebuilt every GUI session:
 most widgets use **transient vanilla window properties** (16-bit int lanes), while `ModuleRecipeStatus`
@@ -160,7 +170,7 @@ real slot clicks: [T] `NavStarMapPilotE2ETest#navStarMapPilotInspectNeverDisarms
 ## Integration seams
 
 - **Forge event (C5):** `ModuleContainerPanYOnlyWithScrollCache.WheelRouter` is registered once by `ClientProxy.registerEventHandlers` and handles `GuiScreenEvent.MouseInputEvent.Pre` (ClientProxy.java:469; ModuleContainerPanYOnlyWithScrollCache.java:146).
-- **GUI-open wire (C2):** `guiId` ordinals are the client↔server GUI-open contract; Stellurgy `GuiHandler` is registered via `NetworkRegistry.registerGuiHandler(this, …)` (Stellurgy.java:996).
+- **GUI-open wire (C2):** `guiId` ordinals are the client↔server GUI-open contract; Stellurgy `GuiHandler` is registered via `NetworkRegistry.registerGuiHandler(this, …)` (Stellurgy.java:997).
 - **Assets (C7):** `TextureResources` ResourceLocations + `msg.satctrlcenter.*`, `msg.stellurgy.planetselector.*`, `stellurgy.sideselector.direction.*`, `data.label.*`, `msg.wirelessTransceiver.type` lang keys.
 - **Consumers:** `ModulePlanetSelector`/`ModulePlanetImage` (TileWarpController, TilePlanetSelector), `ModuleSatelliteTerminal` (TileSatelliteTerminal), `ModuleWirelessBufferBar` (TileWirelessTransceiver), `ModuleData`/`ModuleAutoData` (data-bus tiles), `ModuleOreMapper` (dead, ItemOreScanner comment).
 

@@ -177,6 +177,6 @@ public class SatelliteSeriesArchiveTest {
         DoseReadings observations = new DoseReadings();
         observations.readFromNBT(record);
         destination.take(id, new FailureJournal(), observations, 0, 0, 0, 0,
-                tick -> new Downlink.GroundPoint(0d, 0d), StellurgyConfiguration.DEFAULT_TERMINAL_READOUT_TAIL_ROWS);
+                tick -> new Downlink.GroundPoint(0d, 0d), StellurgyConfiguration.DEFAULT_TERMINAL_READOUT_TAIL_ROWS, null);
     }
 }

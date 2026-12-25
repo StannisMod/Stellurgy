@@ -14,6 +14,7 @@ import java.util.List;
 
 import static org.junit.Assert.assertEquals;
 import static org.junit.Assert.assertTrue;
+import dev.stannismod.stellurgy.test.GameTicks;
 
 /**
  * Satellites as a real client meets them: a satellite the server adds reaching the client's galaxy, a
@@ -1224,5 +1225,1026 @@ public class SatelliteClientGroupTest extends AbstractSharedClientTest {
             }
         }
         return -1;
+    }
+
+
+    /**
+     * MECH-SAT-35: physical part servicing through the open satellite container on the client clears the
+     * differential protective latch without erasing pre-swap entries and, once range admits the residual again,
+     * differential recording resumes on new segments. Latch clear trigger under test is server store on real
+     * part change from container slot clicks (never a probe repair verb or direct latch call). Differential
+     * range base is held at 0 during the clicks and settle windows so newly cleared state cannot re-trip before
+     * being read, then raised wide for the resume window.
+     *
+     * <p>What this does not see: range module count raising the limit (server orbit range test), pure latch
+     * stream semantics (unit latch law), pixel colours of the panel, and readout row display (terminal tests).</p>
+     */
+    @Pins("MECH-SAT-35")
+    @RedWitness(member = "OrbitalPartsInventory#store",
+                note = "In OrbitalPartsInventory.store, omit clearing the protective latch when changed parts are stored.",
+                fails = "servicing in parts panel clears latch and resumes diff",
+                on = "2026-12-25")
+    @Wait(shape = Wait.Shape.EXPERIMENT, at = "advanceServerAndClient(preLatchTicks);",
+            why = "server ticks after advancing space clock by four segment lengths let production bringUpToNow take those segments and latch on overrange before servicing")
+    @Wait(shape = Wait.Shape.EXPERIMENT, at = "bot().waitWorldTicks(1);",
+            why = "client and server ticks after the aim is applied let the client crosshair picker select the satellite entity before the use key press")
+    @Wait(shape = Wait.Shape.EXPERIMENT, at = "advanceServerAndClient(useKeyHeldTicks);",
+            why = "use key held over several client and server ticks so the right-click through the input loop reaches the entity and opens its container")
+    @Wait(shape = Wait.Shape.EXPERIMENT, at = "advanceServerAndClient(fromClickSettleTicks);",
+            why = "server ticks after the first slot click let the click packet execute on the server container and write the part change through store")
+    @Wait(shape = Wait.Shape.EXPERIMENT, at = "advanceServerAndClient(swapSettleTicks);",
+            why = "server ticks after placing the stack into its target slot let the second click execute on store; base range is zero so latch cannot re-trip")
+    @Wait(shape = Wait.Shape.EXPERIMENT, at = "advanceServerAndClient(resumeTicks);",
+            why = "server ticks after raising range and advancing space clock let production take new segments after servicing; differential counts are read after the window")
+    @Test
+    public void physicalServicingInSatelliteContainerClearsOverrangeLatchAndResumesDifferential() throws Exception {
+        String failsServicing = "servicing in parts panel clears latch and resumes diff";
+        long satId = Long.MIN_VALUE;
+        Reply point = null;
+        int slotDim = -1;
+        boolean liveCell = false;
+        try {
+            scenario().arranging("a released dosimeter satellite standing in a live cell beside the player");
+            dev.stannismod.stellurgy.test.FixtureSite site = site();
+            site.requireClear(c -> arrange(c).raw(), 1, 3, "rocket fixture and standing floor");
+            Reply rocket = arrange("stellurgytest satellite rocket-with " + site.dim + " " + site.x + " "
+                    + site.y + " " + site.z + " 10000 51.6 7 1 battery").requireOk("arranging dosimeter rocket");
+            satId = rocket.longInteger("satId");
+            act("stellurgytest satellite deploy " + rocket.integer("rocketId")).requireOk("deploying satellite");
+            dev.stannismod.stellurgy.test.Disposal.rocket(c -> arrange(c).raw(), rocket.integer("rocketId"));
+            Reply placed = read("stellurgytest satellite place " + satId);
+            scenario().requireArranged("satellite released onto an orbit with a standing point: " + placed.raw(),
+                    placed.bool("present") && placed.bool("hasOrbit")
+                            && !"null".equals(placed.object("point")));
+            point = Reply.of(placed.object("point"));
+            String cell = point.text("cell");
+            scenario().requireArranged("standing cell is a galactic cell: " + cell, cell.indexOf('.') < 0);
+            long serverPlaceMark = serverEvents().mark();
+            long clientPlaceMark = clientEvents().mark();
+            Reply occupied = arrange("stellurgytest space occupy " + point.longInteger("sx") + " "
+                    + point.longInteger("sy") + " " + point.longInteger("sz")).requireOk("holding cell live");
+            slotDim = occupied.integer("slotDim");
+            liveCell = true;
+            int px = point.integer("x");
+            int py = point.integer("y");
+            int pz = point.integer("z");
+            arrange("stellurgytest chunk forceload " + slotDim + " " + (px >> 4) + " " + (pz >> 4))
+                    .requireOk("forcing satellite chunk");
+            Reply floor = arrange("stellurgytest fill " + slotDim + " " + (px - 2) + " " + py + " " + (pz - 2)
+                    + " " + (px + 2) + " " + py + " " + (pz + 3) + " minecraft:stone").requireOk("standing floor");
+            final int floorVolume = 5 * 1 * 6;
+            scenario().requireArranged("floor placed in full: " + floor.raw(),
+                    floor.integer("placed") == floorVolume);
+
+            String bot = PlayerState.botName(c -> read(c).raw());
+            arrange("stellurgytest space enter " + bot + " " + slotDim + " " + px + " " + (py + 1) + " " + (pz + 2))
+                    .requireOk("moving player into satellite cell beside satellite");
+            awaitClientDim(clientPlaceMark, slotDim, "client must apply transfer into satellite cell");
+            awaitClientPlacedNear(clientPlaceMark, px, pz + 2, "client must apply placement beside satellite");
+            serverEvents().awaitRecordWithFields(serverPlaceMark, "entity_joined_world",
+                    "satellite entity must stand in the loaded slot world", 200,
+                    "cls", "EntitySatellite", "dim", String.valueOf(slotDim));
+            clientEvents().awaitRecordWithFields(clientPlaceMark, "entity_joined_world",
+                    "client must receive the satellite entity before aiming at it", 200,
+                    "cls", "EntitySatellite", "dim", String.valueOf(slotDim));
+
+            setTrackedConfig("satelliteDifferentialBaseRangeS2", "1.0e-30");
+            setTrackedConfig("satelliteDifferentialRangePerModuleS2", "0.0");
+            setTrackedConfig("satelliteRadiationWear", "false");
+            setTrackedConfig("satelliteRadiationWearScale", "0.0");
+            arrange("stellurgytest satellite force-charge " + placed.integer("dim") + " " + satId + " 10000")
+                    .requireOk("charging satellite battery before latch");
+            long step = read("stellurgytest satellite life " + satId).longInteger("segmentTicks");
+            scenario().requireArranged("segment length readable and positive", step > 0L);
+            long clockPre = read("stellurgytest space clock").longInteger("spaceClock");
+            arrange("stellurgytest space set-clock " + (clockPre + 4L * step))
+                    .requireOk("advancing space clock by four segments before latch");
+            int preLatchTicks = 60;
+            advanceServerAndClient(preLatchTicks);
+            Reply lifeBefore = read("stellurgytest satellite life " + satId);
+            long diffBeforeSwap = lifeBefore.longInteger("differentialRecorded");
+            assertTrue(failsServicing, lifeBefore.bool("differentialTripped") && diffBeforeSwap >= 1L);
+
+            setTrackedConfig("satelliteDifferentialBaseRangeS2", "0.0");
+            Reply near = read("stellurgytest entity near " + slotDim + " " + px + " " + (py + 2) + " " + pz
+                    + " 64 EntitySatellite").requireOk("reading live satellite entity position");
+            Reply[] nearList = near.elements("entities");
+            scenario().requireArranged("one live satellite entity near point: " + near.raw(),
+                    nearList != null && nearList.length >= 1);
+            double eX = nearList[0].number("x"), eY = nearList[0].number("y"), eZ = nearList[0].number("z");
+            int satEntityId = nearList[0].integer("id");
+            int fx = (int) Math.floor(eX), fz = (int) Math.floor(eZ);
+            int fy = Math.max(0, (int) Math.floor(eY));
+            arrange("stellurgytest fill " + slotDim + " " + (fx - 2) + " " + fy + " " + fz
+                    + " " + (fx + 2) + " " + (fy + 2) + " " + (fz + 3) + " minecraft:air").requireOk("clear aim corridor");
+            arrange("stellurgytest fill " + slotDim + " " + (fx - 1) + " " + fy + " " + (fz + 4)
+                    + " " + (fx + 1) + " " + fy + " " + (fz + 6) + " minecraft:stone").requireOk("aim standing platform");
+            emptyTheHandOnClient("the hand must be empty before aiming at the satellite");
+            double standX = eX, standY = fy + 1.0d, standZ = fz + 4.5d;
+            double eyeY = standY + 1.62d;
+            double dx = eX - standX, dy = (eY + 0.5d) - eyeY, dz = eZ - standZ;
+            float yaw = (float) Math.toDegrees(Math.atan2(-dx, dz));
+            float pitch = (float) Math.toDegrees(Math.atan2(-dy, Math.sqrt(dx * dx + dz * dz)));
+            standOnFloorTheClientHolds(standX, standY, standZ, yaw, pitch, "stand on floor aiming at satellite");
+            bot().waitWorldTicks(1);
+            JsonObject aim = bot().reportMouseOver();
+            scenario().requireArranged("crosshair must be on satellite entity before use key: " + aim.toString(),
+                    aim.has("typeOfHit") && "ENTITY".equals(aim.get("typeOfHit").getAsString())
+                            && aim.get("entityId").getAsInt() == satEntityId);
+
+            long serverOpenMark = serverEvents().mark();
+            long clientOpenMark = clientEvents().mark();
+            int useKeyHeldTicks = 4;
+            bot().input().setKey(-99, true);
+            advanceServerAndClient(useKeyHeldTicks);
+            bot().input().setKey(-99, false);
+            serverEvents().awaitRecordWithFields(serverOpenMark, "container_opened",
+                    "right-click must open satellite parts container on server", 200,
+                    "who", bot, "container", "ContainerModular");
+            clientEvents().awaitRecordWithField(clientOpenMark, "client_gui_opened", "gui", "GuiModular",
+                    "satellite parts GUI opens on client", 200);
+
+            JsonObject slots = bot().reportSlots();
+            int fromSlot = -1;
+            int toSlot = -1;
+            for (com.google.gson.JsonElement e : slots.getAsJsonArray("slots")) {
+                JsonObject slot = e.getAsJsonObject();
+                if (!slot.get("playerSlot").getAsBoolean()) {
+                    int index = slot.get("index").getAsInt();
+                    if (index == 1) {
+                        fromSlot = slot.get("slot").getAsInt();
+                    } else if (index == 3 && !slot.get("hasStack").getAsBoolean()) {
+                        toSlot = slot.get("slot").getAsInt();
+                    }
+                }
+            }
+            scenario().requireArranged("slot 1 must exist and slot 3 must be an empty chassis slot: " + slots.toString(),
+                    fromSlot >= 0 && toSlot >= 0);
+
+            long packetMark = clientEvents().mark();
+            bot().input().clickSlotAt(fromSlot, 0);
+            int fromClickSettleTicks = 20;
+            advanceServerAndClient(fromClickSettleTicks);
+            bot().input().clickSlotAt(toSlot, 0);
+            int swapSettleTicks = 20;
+            advanceServerAndClient(swapSettleTicks);
+            clientEvents().awaitRecordWithField(packetMark, "client_satellite_packet_applied", "satellite",
+                    String.valueOf(satId), "a satellite packet for the serviced satellite reaches the client", 200);
+
+            Reply lifeAfterSwap = read("stellurgytest satellite life " + satId);
+            boolean slot3HasPower = false;
+            boolean slot1HasPower = false;
+            for (Reply part : lifeAfterSwap.elements("parts")) {
+                int partSlot = part.integer("slot");
+                boolean isPower = part.text("item").equalsIgnoreCase("stellurgy:satellitepowersource");
+                if (partSlot == 3 && isPower) {
+                    slot3HasPower = true;
+                }
+                if (partSlot == 1 && isPower) {
+                    slot1HasPower = true;
+                }
+            }
+            assertTrue(failsServicing, slot3HasPower && !slot1HasPower);
+            assertTrue(failsServicing, !lifeAfterSwap.bool("differentialTripped"));
+            assertEquals(failsServicing, diffBeforeSwap, lifeAfterSwap.longInteger("differentialRecorded"));
+
+            setTrackedConfig("satelliteDifferentialBaseRangeS2", "1.0e6");
+            arrange("stellurgytest satellite force-charge " + placed.integer("dim") + " " + satId + " 10000")
+                    .requireOk("charging battery before resume");
+            long clockRes = read("stellurgytest space clock").longInteger("spaceClock");
+            arrange("stellurgytest space set-clock " + (clockRes + 4L * step))
+                    .requireOk("advancing space clock by four segments after servicing");
+            int resumeTicks = 80;
+            advanceServerAndClient(resumeTicks);
+            Reply lifeResumed = read("stellurgytest satellite life " + satId);
+            assertTrue(failsServicing, lifeResumed.longInteger("differentialRecorded") > diffBeforeSwap);
+            assertTrue(failsServicing, !lifeResumed.bool("differentialTripped") && lifeResumed.bool("functioning"));
+        } finally {
+            try {
+                bot().input().setKey(-99, false);
+            } catch (Exception ignored) {
+            }
+            try {
+                bot().closeScreen();
+            } catch (Exception ignored) {
+            }
+            restoreW3Config();
+            if (point != null && liveCell) {
+                try {
+                    arrange("stellurgytest chunk release " + slotDim + " " + (point.integer("x") >> 4) + " "
+                            + (point.integer("z") >> 4));
+                } catch (Exception ignored) {
+                }
+                try {
+                    arrange("stellurgytest space release " + point.longInteger("sx") + " "
+                            + point.longInteger("sy") + " " + point.longInteger("sz"));
+                } catch (Exception ignored) {
+                }
+            }
+            if (satId != Long.MIN_VALUE) {
+                try {
+                    Reply pl = read("stellurgytest satellite place " + satId);
+                    if (pl.bool("present")) {
+                        arrange("stellurgytest satellite set-dead " + pl.integer("dim") + " " + satId);
+                    }
+                } catch (Exception ignored) {
+                }
+            }
+        }
+    }
+
+    /**
+     * MECH-SAT-36: holding R on the client input pipeline within the configured radius of a live orbiting
+     * satellite for at least the configured real-time hold seconds delivers exactly one physical flight
+     * recorder copy flagged rescued with the satellite's retained differential entries, without consuming
+     * or stopping the source satellite's stream, and further holding past delivery delivers no second copy.
+     *
+     * <p>What this does not see: OS hardware keyboard interrupts and repeat (VirtualInput drives the game's
+     * keyboard poll and KeyInputEvent loop), and a pilot aboard a moving VS ship's subspace frame (rescue
+     * distance is measured in player.world; R also binds vertical-up thrust while piloting).</p>
+     */
+    @Pins("MECH-SAT-36")
+    @RedWitness(member = "ServerState#tickSatelliteRescue",
+                note = "In ServerState.tickSatelliteRescue, set state.delivered to false after a successful rescue delivery so further holding delivers again.",
+                fails = "holding R near a satellite rescues one retained copy",
+                on = "2026-12-25")
+    @Wait(shape = Wait.Shape.EXPERIMENT, at = "advanceServerAndClient(preAccrualTicks);",
+            why = "server ticks after advancing space clock by four segments let production bringUpToNow accrue retained differential entries on the satellite before rescue")
+    @Wait(shape = Wait.Shape.EXPERIMENT, at = "advanceServerAndClient(fullHoldTicks);",
+            why = "R held over more than twice the configured real-second hold duration (40 game ticks) so hold progress reaches the threshold and delivers once")
+    @Wait(shape = Wait.Shape.EXPERIMENT, at = "advanceServerAndClient(extraHoldTicks);",
+            why = "continued unbroken R hold past the first delivery window tests that one visit delivers at most one copy while delivered stays latched")
+    @Wait(shape = Wait.Shape.EXPERIMENT, at = "advanceServerAndClient(releaseSettleTicks);",
+            why = "server ticks after R release let the key-up packet land on the server before counts are read and cleanup runs")
+    @Test
+    public void holdingRTurnsASatellitesRetainedRecordIntoOneNonConsumingRescueCopy() throws Exception {
+        String failsFull = "holding R near a satellite rescues one retained copy";
+        long[] ids = null;
+        try {
+            setTrackedConfig("satelliteRescueRadiusBlocks", "32.0");
+            setTrackedConfig("satelliteRescueHoldSeconds", "2.0");
+            setTrackedConfig("satelliteDifferentialBaseRangeS2", "1.0e6");
+            setTrackedConfig("satelliteDifferentialRangePerModuleS2", "0.0");
+            setTrackedConfig("satelliteRadiationWear", "false");
+            setTrackedConfig("satelliteRadiationWearScale", "0.0");
+            ids = w3StageDosimeterBesidePlayer();
+            long satId = ids[0];
+            long step = read("stellurgytest satellite life " + satId).longInteger("segmentTicks");
+            scenario().requireArranged("segment ticks positive", step > 0L);
+            arrange("stellurgytest satellite force-charge " + ids[8] + " " + satId + " 10000").requireOk("charge battery");
+            long clock0 = read("stellurgytest space clock").longInteger("spaceClock");
+            arrange("stellurgytest space set-clock " + (clock0 + 4L * step))
+                    .requireOk("advance space clock four segments");
+            int preAccrualTicks = 60;
+            advanceServerAndClient(preAccrualTicks);
+            Reply lifeBefore = read("stellurgytest satellite life " + satId);
+            long diffRetainedBefore = lifeBefore.longInteger("differentialRecorded")
+                    - lifeBefore.longInteger("differentialDropped");
+            scenario().requireArranged("source satellite holds retained untripped differential entries: "
+                    + lifeBefore.raw(), lifeBefore.bool("present") && lifeBefore.bool("functioning")
+                    && diffRetainedBefore > 0L && !lifeBefore.bool("differentialTripped"));
+
+            long beforeCount = countRecordersInMain();
+            scenario().requireArranged("baseline holds no flight recorders: " + beforeCount, beforeCount == 0L);
+
+            bot().input().setKey(org.lwjgl.input.Keyboard.KEY_R, true);
+            int fullHoldTicks = 70;
+            advanceServerAndClient(fullHoldTicks);
+            long firstCount = countRecordersInMain();
+            int extraHoldTicks = 40;
+            advanceServerAndClient(extraHoldTicks);
+            long secondCount = countRecordersInMain();
+            bot().input().setKey(org.lwjgl.input.Keyboard.KEY_R, false);
+            int releaseSettleTicks = 12;
+            advanceServerAndClient(releaseSettleTicks);
+
+            assertEquals(failsFull, beforeCount + 1L, firstCount);
+            assertEquals(failsFull, beforeCount + 1L, secondCount);
+            JsonObject tag = firstRecorderTagIn(bot().reportPlayerItems());
+            assertTrue(failsFull, tag != null && tag.has("record"));
+            JsonObject rec = tag.getAsJsonObject("record");
+            assertTrue(failsFull, rec.has("rescued") && rec.get("rescued").getAsInt() != 0);
+            assertTrue(failsFull, rec.has("differential")
+                    && rec.getAsJsonObject("differential").getAsJsonArray("entries").size() >= diffRetainedBefore);
+            Reply lifeAfter = read("stellurgytest satellite life " + satId);
+            assertTrue(failsFull, lifeAfter.bool("present") && lifeAfter.bool("functioning"));
+            assertTrue(failsFull, lifeAfter.longInteger("differentialRecorded")
+                    - lifeAfter.longInteger("differentialDropped") >= diffRetainedBefore);
+        } finally {
+            try {
+                bot().input().setKey(org.lwjgl.input.Keyboard.KEY_R, false);
+            } catch (Exception ignored) {
+            }
+            try {
+                bot().closeScreen();
+            } catch (Exception ignored) {
+            }
+            restoreW3Config();
+            cleanupW3Stage(ids);
+        }
+    }
+
+    /**
+     * MECH-SAT-36: releasing R well before the configured hold time delivers zero rescue recorder copies,
+     * resets the partial hold in place without consuming the attempt, and a subsequent continuous full hold
+     * in the same spot delivers exactly one copy.
+     *
+     * <p>What this does not see: OS hardware keyboard interrupts and repeat, and re-arm after leaving the
+     * rescue radius (unit/server semantics stated in MECH-SAT-36).</p>
+     */
+    @Pins("MECH-SAT-36")
+    @RedWitness(member = "ServerState#tickSatelliteRescue",
+                note = "In ServerState.tickSatelliteRescue, replace state.heldTicks >= requiredHoldTicks with (state.heldTicks >= 1L) so delivery fires after one held tick.",
+                fails = "early release delivers no rescue recorder copy",
+                on = "2026-12-25")
+    @Wait(shape = Wait.Shape.EXPERIMENT, at = "advanceServerAndClient(preAccrualTicksEarly);",
+            why = "server ticks after advancing space clock by four segments let production accrue retained differential entries on source before the attempt")
+    @Wait(shape = Wait.Shape.EXPERIMENT, at = "advanceServerAndClient(earlyHoldTicks);",
+            why = "R held for 25 game ticks against a configured 80-tick (4.0 real second) threshold so release arrives strictly before completion")
+    @Wait(shape = Wait.Shape.EXPERIMENT, at = "advanceServerAndClient(keyUpSettleTicksEarly);",
+            why = "server ticks after early R release let the key-up packet reach the server so hold progress stops before counting")
+    @Wait(shape = Wait.Shape.EXPERIMENT, at = "advanceServerAndClient(retryHoldTicksEarly);",
+            why = "R held again in the same place past 110 ticks lets a fresh full hold reach the 80-tick threshold and deliver one copy")
+    @Wait(shape = Wait.Shape.EXPERIMENT, at = "advanceServerAndClient(retrySettleTicksEarly);",
+            why = "server ticks after the retry's R release let the key-up packet land on the server before the final count is read")
+    @Test
+    public void releasedBeforeTheHoldTimeDeliversNoRescueCopy() throws Exception {
+        String failsEarly = "early release delivers no rescue recorder copy";
+        long[] ids = null;
+        try {
+            setTrackedConfig("satelliteRescueRadiusBlocks", "32.0");
+            setTrackedConfig("satelliteRescueHoldSeconds", "4.0");
+            setTrackedConfig("satelliteDifferentialBaseRangeS2", "1.0e6");
+            setTrackedConfig("satelliteDifferentialRangePerModuleS2", "0.0");
+            setTrackedConfig("satelliteRadiationWear", "false");
+            setTrackedConfig("satelliteRadiationWearScale", "0.0");
+            ids = w3StageDosimeterBesidePlayer();
+            long satId = ids[0];
+            long step = read("stellurgytest satellite life " + satId).longInteger("segmentTicks");
+            scenario().requireArranged("segment ticks positive", step > 0L);
+            arrange("stellurgytest satellite force-charge " + ids[8] + " " + satId + " 10000").requireOk("charge battery");
+            long clock0 = read("stellurgytest space clock").longInteger("spaceClock");
+            arrange("stellurgytest space set-clock " + (clock0 + 4L * step))
+                    .requireOk("advance space clock four segments");
+            int preAccrualTicksEarly = 60;
+            advanceServerAndClient(preAccrualTicksEarly);
+            Reply lifeBefore = read("stellurgytest satellite life " + satId);
+            scenario().requireArranged("source satellite functioning with retained diff: " + lifeBefore.raw(),
+                    lifeBefore.bool("functioning") && lifeBefore.longInteger("differentialRecorded") > 0L);
+
+            long beforeCount = countRecordersInMain();
+            scenario().requireArranged("baseline holds no flight recorders: " + beforeCount, beforeCount == 0L);
+
+            bot().input().setKey(org.lwjgl.input.Keyboard.KEY_R, true);
+            int earlyHoldTicks = 25;
+            advanceServerAndClient(earlyHoldTicks);
+            bot().input().setKey(org.lwjgl.input.Keyboard.KEY_R, false);
+            int keyUpSettleTicksEarly = 15;
+            advanceServerAndClient(keyUpSettleTicksEarly);
+            long afterEarlyCount = countRecordersInMain();
+            assertEquals(failsEarly, beforeCount, afterEarlyCount);
+
+            bot().input().setKey(org.lwjgl.input.Keyboard.KEY_R, true);
+            int retryHoldTicksEarly = 115;
+            advanceServerAndClient(retryHoldTicksEarly);
+            bot().input().setKey(org.lwjgl.input.Keyboard.KEY_R, false);
+            int retrySettleTicksEarly = 12;
+            advanceServerAndClient(retrySettleTicksEarly);
+            long afterRetryCount = countRecordersInMain();
+            assertEquals(failsEarly, beforeCount + 1L, afterRetryCount);
+        } finally {
+            try {
+                bot().input().setKey(org.lwjgl.input.Keyboard.KEY_R, false);
+            } catch (Exception ignored) {
+            }
+            try {
+                bot().closeScreen();
+            } catch (Exception ignored) {
+            }
+            restoreW3Config();
+            cleanupW3Stage(ids);
+        }
+    }
+
+    /**
+     * SEG-6: a physical flight recorder earned by a real R-hold rescue carries its retained differential
+     * entries in item NBT, and placing that item into a real terminal's data slot 1 through client mouse
+     * slot clicks drives holdRecord so the rescued fromProbe differential rows appear both in server
+     * satellite-terminal info and on the client's synced terminal readout copy.
+     *
+     * <p>What this does not see: picking a stack up from a world block by hand and item tooltip rendering.</p>
+     */
+    @Pins("SEG-6")
+    @RedWitness(member = "ItemFlightRecorder#recordOf",
+                note = "In ItemFlightRecorder.recordOf, return Optional.empty() instead of reading ProbeRecord from the stack tag.",
+                fails = "rescued recorder diff rows reach terminal and client",
+                on = "2026-12-25")
+    @Wait(shape = Wait.Shape.EXPERIMENT, at = "advanceServerAndClient(preAccrualTicksRecorder);",
+            why = "server ticks after advancing space clock by four segments let production accrue retained differential entries before the rescue hold")
+    @Wait(shape = Wait.Shape.EXPERIMENT, at = "advanceServerAndClient(holdTicksForRecorder);",
+            why = "R held over 65 ticks past the configured 40-tick (2.0 s) threshold so the real rescue delivers a physical recorder into the player's inventory")
+    @Wait(shape = Wait.Shape.EXPERIMENT, at = "advanceServerAndClient(recorderSlotSettleTicks);",
+            why = "server ticks after the two container clicks let the server place the recorder into data slot 1, run recorderChanged and send the updated terminal tag")
+    @Test
+    public void aRescuedFlightRecorderShowsItsDiffRowsOnTheTerminal() throws Exception {
+        String failsRecTerm = "rescued recorder diff rows reach terminal and client";
+        long[] ids = null;
+        try {
+            setTrackedConfig("satelliteRescueRadiusBlocks", "32.0");
+            setTrackedConfig("satelliteRescueHoldSeconds", "2.0");
+            setTrackedConfig("satelliteDifferentialBaseRangeS2", "1.0e6");
+            setTrackedConfig("satelliteDifferentialRangePerModuleS2", "0.0");
+            setTrackedConfig("satelliteRadiationWear", "false");
+            setTrackedConfig("satelliteRadiationWearScale", "0.0");
+            ids = w3StageDosimeterBesidePlayer();
+            long satId = ids[0];
+            long bodyDim = ids[8];
+            long step = read("stellurgytest satellite life " + satId).longInteger("segmentTicks");
+            scenario().requireArranged("segment ticks positive", step > 0L);
+            arrange("stellurgytest satellite force-charge " + bodyDim + " " + satId + " 10000").requireOk("charge battery");
+            long clock0 = read("stellurgytest space clock").longInteger("spaceClock");
+            arrange("stellurgytest space set-clock " + (clock0 + 4L * step))
+                    .requireOk("advance space clock four segments");
+            int preAccrualTicksRecorder = 60;
+            advanceServerAndClient(preAccrualTicksRecorder);
+
+            bot().input().setKey(org.lwjgl.input.Keyboard.KEY_R, true);
+            int holdTicksForRecorder = 65;
+            advanceServerAndClient(holdTicksForRecorder);
+            bot().input().setKey(org.lwjgl.input.Keyboard.KEY_R, false);
+
+            JsonObject tag = firstRecorderTagIn(bot().reportPlayerItems());
+            scenario().requireArranged("real R-hold rescue produced a recorder carrying record NBT", tag != null);
+            scenario().requireArranged("rescued recorder tag has record.differential.entries and rescued flag: "
+                    + tag.toString(), tag.has("record")
+                    && tag.getAsJsonObject("record").has("differential")
+                    && tag.getAsJsonObject("record").getAsJsonObject("differential").has("entries")
+                    && tag.getAsJsonObject("record").get("rescued") != null
+                    && tag.getAsJsonObject("record").get("rescued").getAsInt() != 0);
+            final int nItem = tag.getAsJsonObject("record").getAsJsonObject("differential")
+                    .getAsJsonArray("entries").size();
+            scenario().requireArranged("rescued item NBT holds differential entries: " + nItem, nItem > 0);
+
+            dev.stannismod.stellurgy.test.FixtureSite site = site();
+            site.requireClear(c -> arrange(c).raw(), 0, 4, "terminal fixture for rescued recorder");
+            int dim = site.dim;
+            final int tx = site.x + 1, ty = site.y + 1, tz = site.z + 1;
+            Reply tFloor = arrange("stellurgytest fill " + dim + " " + site.x + " " + site.y + " " + site.z
+                    + " " + (site.x + 3) + " " + site.y + " " + (site.z + 3) + " minecraft:stone").requireOk("terminal floor");
+            scenario().requireArranged("terminal floor placed in full: " + tFloor.raw(), tFloor.integer("placed") == 16);
+            Reply termPlace = arrange("stellurgytest place " + dim + " " + tx + " " + ty + " " + tz
+                    + " stellurgy:satellitecontrolcenter").requireOk("placing terminal");
+            scenario().requireArranged("terminal block placed: " + termPlace.raw(), termPlace.bool("placed"));
+            arrange("stellurgytest energy inject " + dim + " " + tx + " " + ty + " " + tz + " 10000")
+                    .requireOk("powering terminal");
+
+            String bot = PlayerState.botName(c -> read(c).raw());
+            long dimMark = clientEvents().mark();
+            long enterMark = clientEvents().mark();
+            arrange("stellurgytest space enter " + bot + " " + dim + " " + tx + " " + ty + " " + (tz + 2))
+                    .requireOk("bring player back to plot world beside terminal");
+            awaitClientDim(dimMark, dim, "client back in plot world beside terminal");
+            awaitClientPlacedNear(enterMark, tx, tz + 2, "client placed beside terminal");
+            long openMark = clientEvents().mark();
+            bot().interactBlock(tx, ty, tz);
+            clientEvents().awaitRecordWithField(openMark, "client_gui_opened", "gui", "GuiModular",
+                    "terminal screen open", 200);
+
+            JsonObject slots = bot().reportSlots();
+            int fromSlot = -1;
+            int toSlot = -1;
+            for (com.google.gson.JsonElement e : slots.getAsJsonArray("slots")) {
+                JsonObject s = e.getAsJsonObject();
+                if (s.get("playerSlot").getAsBoolean() && s.get("hasStack").getAsBoolean()
+                        && "stellurgy:flightrecorder".equalsIgnoreCase(s.get("item").getAsString())) {
+                    fromSlot = s.get("slot").getAsInt();
+                } else if (!s.get("playerSlot").getAsBoolean() && s.get("index").getAsInt() == 1
+                        && !s.get("hasStack").getAsBoolean()) {
+                    toSlot = s.get("slot").getAsInt();
+                }
+            }
+            scenario().requireArranged("recorder in player inventory and empty terminal data slot 1 exist: "
+                    + slots.toString(), fromSlot >= 0 && toSlot >= 0 && fromSlot != toSlot);
+
+            long copyMark = clientEvents().mark();
+            bot().input().clickSlotAt(fromSlot, 0);
+            bot().input().clickSlotAt(toSlot, 0);
+            int recorderSlotSettleTicks = 25;
+            advanceServerAndClient(recorderSlotSettleTicks);
+            JsonObject slotsAfterPut = bot().reportSlots();
+            boolean recorderInDataSlot = false;
+            for (com.google.gson.JsonElement e : slotsAfterPut.getAsJsonArray("slots")) {
+                JsonObject s = e.getAsJsonObject();
+                if (!s.get("playerSlot").getAsBoolean() && s.get("index").getAsInt() == 1
+                        && s.get("hasStack").getAsBoolean()
+                        && "stellurgy:flightrecorder".equalsIgnoreCase(s.get("item").getAsString())) {
+                    recorderInDataSlot = true;
+                }
+            }
+            scenario().requireArranged("the clicks placed the flight recorder into terminal data slot 1: "
+                    + slotsAfterPut.toString(), recorderInDataSlot);
+            String appliedReply = clientEvents().since(copyMark, "terminal_copy_applied");
+            Events.assertInstrumentRan(appliedReply, "terminal_copy_applied", failsRecTerm);
+
+            Reply info = read("stellurgytest satellite-terminal info " + dim + " " + tx + " " + ty + " " + tz)
+                    .requireOk("reading terminal info");
+            long serverRescuedDiff = 0L;
+            for (Reply row : info.elements("rows")) {
+                if ("DIFFERENTIAL".equals(row.text("kind")) && row.bool("fromProbe") && row.bool("rescued")) {
+                    serverRescuedDiff++;
+                }
+            }
+            List<String> appliedRecords = Events.recordsWhereAll(appliedReply, "dim", String.valueOf(dim),
+                    "x", String.valueOf(tx), "y", String.valueOf(ty), "z", String.valueOf(tz));
+            String lastCopy = appliedRecords.get(appliedRecords.size() - 1);
+            long clientRescuedDiff = (long) Events.number(lastCopy, "rescuedDiffRows");
+            long clientProbeDiff = (long) Events.number(lastCopy, "probeDiffRows");
+            long clientDiffRows = (long) Events.number(lastCopy, "diffRows");
+
+            assertEquals(failsRecTerm, (long) nItem, serverRescuedDiff);
+            assertEquals(failsRecTerm, (long) nItem, clientRescuedDiff);
+            assertEquals(failsRecTerm, (long) nItem, clientProbeDiff);
+            assertEquals(failsRecTerm, (long) nItem, clientDiffRows);
+        } finally {
+            try {
+                bot().input().setKey(org.lwjgl.input.Keyboard.KEY_R, false);
+            } catch (Exception ignored) {
+            }
+            try {
+                bot().closeScreen();
+            } catch (Exception ignored) {
+            }
+            restoreW3Config();
+            cleanupW3Stage(ids);
+        }
+    }
+
+    /**
+     * MECH-SAT-32: satellite differential rows brought in by a real contact reach the client's terminal
+     * readout copy with the same counts, overrange counts, rescued counts and content digest (which folds
+     * residual, range, regressors and flags).
+     *
+     * <p>What this does not see: pixel colours and layout of the page (render appearance left to human
+     * acceptance) and a flight recorder's rows on the wire (covered by the recorder row test).</p>
+     */
+    @Pins("MECH-SAT-32")
+    @RedWitness(member = "TerminalReadout#writeRows",
+            note = "In TerminalReadout.writeRows, omit writing the residual double tag on rows.",
+            fails = "server and client terminal diff copies match", on = "2026-12-25",
+            verdict = "row residual survives wire codec")
+    @RedWitness(member = "TileSatelliteTerminal#tryContact",
+            note = "In TileSatelliteTerminal.tryContact, pass a null DifferentialReadings to TerminalReadout.take instead of sat.differentialReadings().",
+            fails = "server and client terminal diff copies match", on = "2026-12-25",
+            verdict = "contact brings satellite differential entries")
+    @Wait(shape = Wait.Shape.EXPERIMENT, at = "GameTicks.advanceObserved(serverClient(), GameTicks.server(), contactWindowTicks);",
+            why = "real server ticks let the terminal's 16-tick poll run tryContact and bring accrued satellite differential entries into readout.rows before the push under test")
+    @Test
+    public void aDifferentialCopyReachesTheClientsTerminalWithItsResidualAndRangeValues() throws Exception {
+        String failsWire = "server and client terminal diff copies match";
+        long satId = -1L;
+        long bodyDim = 0L;
+        try {
+            setTrackedConfig("satelliteDifferentialBaseRangeS2", "1.0e-30");
+            setTrackedConfig("satelliteDifferentialRangePerModuleS2", "0.0");
+            setTrackedConfig("satelliteRadiationWear", "false");
+            setTrackedConfig("satelliteRadiationWearScale", "0.0");
+            setTrackedConfig("terminalReadoutTailRows", "32");
+
+            dev.stannismod.stellurgy.test.FixtureSite place = site();
+            place.requireClear(c -> arrange(c).raw(), 0, 4, "wire terminal and rocket fixture");
+            String terminalPos = place.dim + " " + (place.x + 1) + " " + (place.y + 1) + " " + (place.z + 1);
+            arrange("stellurgytest fill " + place.dim + " " + place.x + " " + place.y + " " + place.z
+                    + " " + (place.x + 3) + " " + place.y + " " + (place.z + 3) + " minecraft:stone").requireOk("terminal floor");
+            Reply placedTerm = arrange("stellurgytest place " + terminalPos + " stellurgy:satelliteControlCenter")
+                    .requireOk("placing terminal");
+            scenario().requireArranged("terminal placed: " + placedTerm.raw(), placedTerm.bool("placed"));
+            arrange("stellurgytest energy inject " + terminalPos + " 5000").requireOk("powering terminal");
+            standOnFloorTheClientHolds(place.x + 1.5d, place.y + 1.0d, place.z + 3.5d, 180f, 0f,
+                    "stand within reach of terminal");
+
+            Reply launch = arrange("stellurgytest satellite rocket-with " + place.dim + " " + (place.x + 4)
+                    + " " + (place.y + 1) + " " + (place.z + 4) + " 10000 0 7 0 battery").requireOk("dosimeter rocket");
+            satId = launch.longInteger("satId");
+            act("stellurgytest satellite deploy " + launch.integer("rocketId")).requireOk("deploy dosimeter");
+            dev.stannismod.stellurgy.test.Disposal.rocket(c -> arrange(c).raw(), launch.integer("rocketId"));
+            Reply orbit = read("stellurgytest satellite place " + satId).requireOk("satellite place");
+            scenario().requireArranged("dosimeter on orbit: " + orbit.raw(), orbit.bool("hasOrbit"));
+            bodyDim = orbit.integer("dim");
+            long epoch = orbit.longInteger("epoch");
+            long step = read("stellurgytest satellite life " + satId).longInteger("segmentTicks");
+            scenario().requireArranged("segment ticks positive", step > 0L);
+            long charge = arrange("stellurgytest satellite force-charge " + bodyDim + " " + satId + " 10000")
+                    .requireOk("charge satellite").longInteger("stored");
+            scenario().requireArranged("stored energy covers four segments including eclipse: " + charge,
+                    charge >= 4L * step);
+            arrange("stellurgytest space set-clock " + (epoch + 2L * step)).requireOk("advance space clock two segments");
+            arrange("stellurgytest satellite-terminal load-chip " + terminalPos + " " + satId).requireOk("load chip");
+
+            int contactWindowTicks = 200;
+            GameTicks.advanceObserved(serverClient(), GameTicks.server(), contactWindowTicks);
+
+            Reply beforePush = read("stellurgytest satellite-terminal info " + terminalPos).requireOk("terminal info");
+            long termDiffBefore = 0L, termOverBefore = 0L;
+            for (Reply row : beforePush.elements("rows")) {
+                if ("DIFFERENTIAL".equals(row.text("kind"))) {
+                    termDiffBefore++;
+                    if (row.bool("overrange")) {
+                        termOverBefore++;
+                    }
+                }
+            }
+            assertTrue(failsWire, termDiffBefore >= 1L && termOverBefore >= 1L);
+
+            String bot = PlayerState.botName(c -> read(c).raw());
+            arrange("give " + bot + " stellurgy:dataunit 1 0");
+
+            Events serverLog = serverEvents();
+            Events clientLog = clientEvents();
+            long openMark = clientLog.mark();
+            bot().interactBlock(place.x + 1, place.y + 1, place.z + 1);
+            clientLog.awaitRecordWithField(openMark, "client_gui_opened", "gui", "GuiModular", failsWire, 200);
+
+            JsonObject slots = bot().reportSlots();
+            int fromSlot = -1;
+            int toSlot = -1;
+            for (com.google.gson.JsonElement e : slots.getAsJsonArray("slots")) {
+                JsonObject s = e.getAsJsonObject();
+                if (s.get("playerSlot").getAsBoolean() && s.get("hasStack").getAsBoolean()
+                        && "stellurgy:dataunit".equalsIgnoreCase(s.get("item").getAsString()) && fromSlot < 0) {
+                    fromSlot = s.get("slot").getAsInt();
+                } else if (!s.get("playerSlot").getAsBoolean() && s.get("index").getAsInt() == 1
+                        && !s.get("hasStack").getAsBoolean()) {
+                    toSlot = s.get("slot").getAsInt();
+                }
+            }
+            scenario().requireArranged("data unit in inventory and empty data slot 1 present: " + slots,
+                    fromSlot >= 0 && toSlot >= 0 && fromSlot != toSlot);
+
+            String dx = String.valueOf(place.x + 1), dy = String.valueOf(place.y + 1), dz = String.valueOf(place.z + 1);
+            String dDim = String.valueOf(place.dim);
+            long sentMark = serverLog.mark();
+            long copyMark = clientLog.mark();
+            bot().input().clickSlotAt(fromSlot, 0);
+            bot().input().clickSlotAt(toSlot, 0);
+
+            String sentReply = serverLog.awaitMatching(sentMark, "terminal_update_sent",
+                    r -> !Events.recordsWhereAll(r, "dim", dDim, "x", dx, "y", dy, "z", dz).isEmpty(),
+                    "terminal update sent for this terminal", failsWire, 200);
+            Events.assertInstrumentRan(sentReply, "terminal_update_sent", failsWire);
+            String appliedReply = clientLog.awaitMatching(copyMark, "terminal_copy_applied",
+                    r -> !Events.recordsWhereAll(r, "dim", dDim, "x", dx, "y", dy, "z", dz).isEmpty(),
+                    "terminal copy applied for this terminal", failsWire, 200);
+            Events.assertInstrumentRan(appliedReply, "terminal_copy_applied", failsWire);
+
+            List<String> sentRecords = Events.recordsWhereAll(sentReply, "dim", dDim, "x", dx, "y", dy, "z", dz);
+            List<String> copyRecords = Events.recordsWhereAll(appliedReply, "dim", dDim, "x", dx, "y", dy, "z", dz);
+            String lastSent = sentRecords.get(sentRecords.size() - 1);
+            String lastCopy = copyRecords.get(copyRecords.size() - 1);
+
+            long sentDiff = (long) Events.number(lastSent, "diffRows");
+            long sentOver = (long) Events.number(lastSent, "overrangeRows");
+            assertTrue(failsWire, sentDiff > 0L);
+            assertTrue(failsWire, sentOver > 0L);
+            assertEquals(failsWire, Events.number(lastSent, "diffRows"), Events.number(lastCopy, "diffRows"), 0d);
+            assertEquals(failsWire, Events.number(lastSent, "overrangeRows"), Events.number(lastCopy, "overrangeRows"), 0d);
+            assertEquals(failsWire, Events.number(lastSent, "diffDigest"), Events.number(lastCopy, "diffDigest"), 0d);
+            assertEquals(failsWire, Events.number(lastSent, "rescuedDiffRows"), Events.number(lastCopy, "rescuedDiffRows"), 0d);
+        } finally {
+            try {
+                bot().closeScreen();
+            } catch (Exception ignored) {
+            }
+            restoreW3Config();
+            if (satId >= 0L) {
+                try {
+                    arrange("stellurgytest satellite set-dead " + bodyDim + " " + satId);
+                } catch (Exception ignored) {
+                }
+            }
+        }
+    }
+
+    /**
+     * SEG-6: on the open readout page, the trimmed string handed to FontRenderer.drawString for an
+     * overrange differential log row carries both the OVER_RANGE marker and the s^-2 unit after trim.
+     *
+     * <p>What this does not see: glyph pixels, colour and horizontal scroll position (render appearance
+     * left to human acceptance).</p>
+     */
+    @Pins("SEG-6")
+    @RedWitness(member = "ModuleSatelliteReadout#valueOf",
+            note = "In ModuleSatelliteReadout.valueOf, return row.valueText() on an overrange differential row instead of the OVER_RANGE label with s^-2 unit.",
+            fails = "readout log draws overrange channel with s^-2 unit", on = "2026-12-25",
+            verdict = "overrange marker drawn on row")
+    @RedWitness(member = "ModuleSatelliteReadout#valueOf",
+            note = "In ModuleSatelliteReadout.valueOf, drop the s^-2 unit suffix on an overrange differential row so only the OVER_RANGE label is returned.",
+            fails = "readout log draws overrange channel with s^-2 unit", on = "2026-12-25",
+            verdict = "s^-2 unit drawn on overrange row")
+    @Wait(shape = Wait.Shape.EXPERIMENT, at = "advanceServerAndClient(holdTicksForRecorder);",
+            why = "R held for 8 ticks past the configured 1-tick (0.05 s) rescue hold threshold so production rescue delivers one snapshot after the final segment")
+    @Wait(shape = Wait.Shape.EXPERIMENT, at = "advanceServerAndClient(recorderSlotSettleTicks);",
+            why = "server ticks after the two slot clicks let the server place the recorder into data slot 1, run holdRecord and send its copy to the client")
+    @Wait(shape = Wait.Shape.EXPERIMENT, at = "advanceServerAndClient(renderWindowTicks);",
+            why = "render frames over the window draw the open readout page's log rows through the observation hook; records are read once after the window")
+    @Test
+    public void theReadoutPageDrawsTheOverrangeChannelWithItsUnits() throws Exception {
+        String failsDrawn = "readout log draws overrange channel with s^-2 unit";
+        long[] ids = null;
+        try {
+            setTrackedConfig("satelliteRescueRadiusBlocks", "32.0");
+            setTrackedConfig("satelliteRescueHoldSeconds", "0.05");
+            setTrackedConfig("satelliteDifferentialBaseRangeS2", "1.0e6");
+            setTrackedConfig("satelliteDifferentialRangePerModuleS2", "0.0");
+            setTrackedConfig("satelliteRadiationWear", "false");
+            setTrackedConfig("satelliteRadiationWearScale", "0.0");
+
+            ids = w3StageDosimeterBesidePlayer();
+            long satId = ids[0];
+            Reply life0 = read("stellurgytest satellite life " + satId).requireOk("reading satellite life");
+            long step = life0.longInteger("segmentTicks");
+            scenario().requireArranged("satellite untripped before the final segment and segment length > 20 ticks: "
+                    + life0.raw(), !life0.bool("differentialTripped") && step > 20L);
+            long epoch = read("stellurgytest satellite place " + satId).requireOk("reading epoch").longInteger("epoch");
+
+            setTrackedConfig("satelliteDifferentialBaseRangeS2", "1.0e-30");
+            long sLatched = -1L;
+            for (int attempt = 0; attempt < 64; attempt++) {
+                Reply lifeNow = read("stellurgytest satellite life " + satId).requireOk("life before segment");
+                long sNow = lifeNow.longInteger("segments");
+                scenario().requireArranged("not yet tripped before attempt segment: " + lifeNow.raw(),
+                        !lifeNow.bool("differentialTripped"));
+                arrange("stellurgytest space set-clock " + (epoch + (sNow + 1L) * step))
+                        .requireOk("move space clock to next exact segment boundary");
+                act("stellurgytest satellite accrue " + satId + " " + ((sNow + 1L) * step))
+                        .requireOk("accrue one segment to its boundary");
+                Reply lifeSeg = read("stellurgytest satellite life " + satId).requireOk("life after segment");
+                if (lifeSeg.bool("differentialTripped") && lifeSeg.longInteger("differentialOverrange") >= 1L) {
+                    sLatched = sNow;
+                    break;
+                }
+            }
+            scenario().requireArranged("a sunlit segment latched overrange within 64 segments", sLatched >= 0L);
+
+            bot().input().setKey(org.lwjgl.input.Keyboard.KEY_R, true);
+            int holdTicksForRecorder = 8;
+            advanceServerAndClient(holdTicksForRecorder);
+            bot().input().setKey(org.lwjgl.input.Keyboard.KEY_R, false);
+            Reply lifeAtSnapshot = read("stellurgytest satellite life " + satId).requireOk("life after snapshot");
+            scenario().requireArranged("snapshot happened before any further segment completed: " + lifeAtSnapshot.raw(),
+                    lifeAtSnapshot.longInteger("segments") == sLatched + 1L);
+
+            JsonObject tag = firstRecorderTagIn(bot().reportPlayerItems());
+            scenario().requireArranged("real R-hold rescue produced a recorder with a differential stream: "
+                    + tag, tag != null && tag.has("record")
+                    && tag.getAsJsonObject("record").has("differential"));
+            com.google.gson.JsonArray diffEntries = tag.getAsJsonObject("record")
+                    .getAsJsonObject("differential").getAsJsonArray("entries");
+            scenario().requireArranged("the last retained differential entry of the rescued record is overrange: "
+                    + tag, diffEntries.size() > 0
+                    && diffEntries.get(diffEntries.size() - 1).getAsJsonObject().get("overrange") != null
+                    && diffEntries.get(diffEntries.size() - 1).getAsJsonObject().get("overrange").getAsInt() != 0);
+
+            dev.stannismod.stellurgy.test.FixtureSite place = site();
+            place.requireClear(c -> arrange(c).raw(), 3, 4, "terminal fixture for drawn overrange row");
+            int dim = place.dim;
+            final int tx = place.x + 1, ty = place.y + 1, tz = place.z + 1;
+            Reply tFloor = arrange("stellurgytest fill " + dim + " " + place.x + " " + place.y + " " + place.z
+                    + " " + (place.x + 3) + " " + place.y + " " + (place.z + 3) + " minecraft:stone")
+                    .requireOk("terminal floor");
+            scenario().requireArranged("terminal floor placed in full: " + tFloor.raw(), tFloor.integer("placed") == 16);
+            Reply termPlace = arrange("stellurgytest place " + dim + " " + tx + " " + ty + " " + tz
+                    + " stellurgy:satellitecontrolcenter").requireOk("placing terminal");
+            scenario().requireArranged("terminal block placed: " + termPlace.raw(), termPlace.bool("placed"));
+            arrange("stellurgytest energy inject " + dim + " " + tx + " " + ty + " " + tz + " 10000")
+                    .requireOk("powering terminal");
+
+            String bot = PlayerState.botName(c -> read(c).raw());
+            long dimMark = clientEvents().mark();
+            arrange("stellurgytest space enter " + bot + " " + dim + " " + (tx + 0.5d) + " " + ty + " " + (tz + 2.5d))
+                    .requireOk("bring player back to plot world beside terminal");
+            awaitClientDim(dimMark, dim, "client back in plot world beside terminal");
+            awaitClientPlacedNear(dimMark, tx + 0.5d, tz + 2.5d, "client placed beside terminal");
+
+            long openMark = clientEvents().mark();
+            bot().interactBlock(tx, ty, tz);
+            clientEvents().awaitRecordWithField(openMark, "client_gui_opened", "gui", "GuiModular",
+                    "terminal screen open", 200);
+
+            JsonObject slots = bot().reportSlots();
+            int fromSlot = -1;
+            int toSlot = -1;
+            for (com.google.gson.JsonElement e : slots.getAsJsonArray("slots")) {
+                JsonObject s = e.getAsJsonObject();
+                if (s.get("playerSlot").getAsBoolean() && s.get("hasStack").getAsBoolean()
+                        && "stellurgy:flightrecorder".equalsIgnoreCase(s.get("item").getAsString())) {
+                    fromSlot = s.get("slot").getAsInt();
+                } else if (!s.get("playerSlot").getAsBoolean() && s.get("index").getAsInt() == 1
+                        && !s.get("hasStack").getAsBoolean()) {
+                    toSlot = s.get("slot").getAsInt();
+                }
+            }
+            scenario().requireArranged("recorder in player inventory and empty terminal data slot 1 exist: "
+                    + slots.toString(), fromSlot >= 0 && toSlot >= 0 && fromSlot != toSlot);
+
+            long copyMark = clientEvents().mark();
+            bot().input().clickSlotAt(fromSlot, 0);
+            bot().input().clickSlotAt(toSlot, 0);
+            int recorderSlotSettleTicks = 25;
+            advanceServerAndClient(recorderSlotSettleTicks);
+
+            Reply info = read("stellurgytest satellite-terminal info " + dim + " " + tx + " " + ty + " " + tz)
+                    .requireOk("reading terminal info");
+            Reply[] infoRows = info.elements("rows");
+            Reply lastRow = infoRows.length == 0 ? null : infoRows[infoRows.length - 1];
+            scenario().requireArranged("the last row on server terminal readout is the overrange differential row: "
+                            + (lastRow == null ? "none" : lastRow.raw()),
+                    lastRow != null && "DIFFERENTIAL".equals(lastRow.text("kind"))
+                            && lastRow.bool("overrange") && lastRow.bool("rescued"));
+
+            String dDim = String.valueOf(dim);
+            String dx = String.valueOf(tx), dy = String.valueOf(ty), dz = String.valueOf(tz);
+            String appliedReply = clientEvents().since(copyMark, "terminal_copy_applied");
+            Events.assertInstrumentRan(appliedReply, "terminal_copy_applied", failsDrawn);
+            List<String> copyRecords = Events.recordsWhereAll(appliedReply, "dim", dDim, "x", dx, "y", dy, "z", dz);
+            scenario().requireArranged("client terminal copy received at least one probe differential row: "
+                    + copyRecords.size(), !copyRecords.isEmpty()
+                    && Events.number(copyRecords.get(copyRecords.size() - 1), "probeDiffRows") >= 1L);
+
+            long pageMark = clientEvents().mark();
+            bot().clickButtonById(2);
+            clientEvents().awaitRecordWithField(pageMark, "client_gui_opened", "gui", "GuiModularFullScreen",
+                    "readout page opens", 200);
+
+            Events clientLog = clientEvents();
+            long drawMark = clientLog.mark();
+            int renderWindowTicks = 30;
+            advanceServerAndClient(renderWindowTicks);
+
+            String drawn = clientLog.since(drawMark, "satellite_readout_row_drawn");
+            Events.assertInstrumentRan(drawn, "satellite_readout_row_drawn", failsDrawn);
+            boolean found = false;
+            for (String rec : Events.records(drawn)) {
+                String text = Events.text(rec, "text");
+                if (text != null && text.contains("OVER_RANGE") && text.contains("s^-2")) {
+                    found = true;
+                    break;
+                }
+            }
+            assertTrue(failsDrawn + " - drawn tail: " + Events.tail(drawn, 3), found);
+        } finally {
+            try {
+                bot().input().setKey(org.lwjgl.input.Keyboard.KEY_R, false);
+            } catch (Exception ignored) {
+            }
+            try {
+                bot().closeScreen();
+            } catch (Exception ignored) {
+            }
+            restoreW3Config();
+            cleanupW3Stage(ids);
+        }
+    }
+
+    private final java.util.Map<String, String> w3SavedConfig = new java.util.HashMap<>();
+
+    private void setTrackedConfig(String key, String value) throws Exception {
+        if (!w3SavedConfig.containsKey(key)) {
+            w3SavedConfig.put(key, read("stellurgytest config get " + key).requireOk("reading " + key).text("value"));
+        }
+        arrange("stellurgytest config set " + key + " " + value).requireOk("setting " + key);
+    }
+
+    private void restoreW3Config() {
+        String[] keys = {"satelliteDifferentialBaseRangeS2", "satelliteDifferentialRangePerModuleS2",
+                "satelliteRadiationWear", "satelliteRadiationWearScale",
+                "satelliteRescueRadiusBlocks", "satelliteRescueHoldSeconds", "terminalReadoutTailRows"};
+        for (String key : keys) {
+            String prev = w3SavedConfig.get(key);
+            if (prev != null) {
+                try {
+                    arrange("stellurgytest config set " + key + " " + prev);
+                } catch (Exception ignored) {
+                }
+            }
+        }
+        w3SavedConfig.clear();
+    }
+
+    @org.junit.After
+    public void restoreW3ConfigAfter() {
+        restoreW3Config();
+    }
+
+    private long countRecordersInMain() throws Exception {
+        return countRecordersIn(bot().reportPlayerItems());
+    }
+
+    private static long countRecordersIn(JsonObject items) {
+        long n = 0L;
+        for (com.google.gson.JsonElement e : items.getAsJsonArray("main")) {
+            JsonObject s = e.getAsJsonObject();
+            if (s.get("count").getAsInt() > 0
+                    && "stellurgy:flightrecorder".equalsIgnoreCase(s.get("id").getAsString())) {
+                n++;
+            }
+        }
+        return n;
+    }
+
+    private static JsonObject firstRecorderTagIn(JsonObject items) {
+        for (com.google.gson.JsonElement e : items.getAsJsonArray("main")) {
+            JsonObject s = e.getAsJsonObject();
+            if (s.get("count").getAsInt() > 0
+                    && "stellurgy:flightrecorder".equalsIgnoreCase(s.get("id").getAsString())
+                    && s.get("tag") != null && s.get("tag").isJsonObject()) {
+                return s.getAsJsonObject("tag");
+            }
+        }
+        return null;
+    }
+
+    /**
+     * Arranges a live dosimeter standing in a forceloaded galactic cell and the player in creative mode
+     * on a stone floor at the point's Y plane one block above its feet, beside it and inside rescue radius.
+     * Returns {satId, slotDim, px, py, pz, sx, sy, sz, bodyDim}.
+     */
+    private long[] w3StageDosimeterBesidePlayer() throws Exception {
+        dev.stannismod.stellurgy.test.FixtureSite site = site();
+        site.requireClear(c -> arrange(c).raw(), 1, 3, "dosimeter rocket fixture");
+        Reply rocket = arrange("stellurgytest satellite rocket-with " + site.dim + " " + site.x + " "
+                + site.y + " " + site.z + " line 0 7 1 battery").requireOk("arranging dosimeter rocket");
+        long satId = rocket.longInteger("satId");
+        int rocketId = rocket.integer("rocketId");
+        act("stellurgytest satellite deploy " + rocketId).requireOk("deploying satellite");
+        dev.stannismod.stellurgy.test.Disposal.rocket(c -> arrange(c).raw(), rocketId);
+
+        Reply placed = read("stellurgytest satellite place " + satId);
+        scenario().requireArranged("satellite must stand on an orbit with a point: " + placed.raw(),
+                placed.bool("present") && placed.bool("hasOrbit")
+                        && !"null".equals(placed.object("point")));
+        Reply point = Reply.of(placed.object("point"));
+        scenario().requireArranged("cell is a galactic cell: " + point.text("cell"),
+                point.text("cell").indexOf('.') < 0);
+        long sx = point.longInteger("sx"), sy = point.longInteger("sy"), sz = point.longInteger("sz");
+        int px = point.integer("x"), py = point.integer("y"), pz = point.integer("z");
+        int bodyDim = placed.integer("dim");
+
+        long serverMark = serverEvents().mark();
+        long clientMark = clientEvents().mark();
+        Reply occupied = arrange("stellurgytest space occupy " + sx + " " + sy + " " + sz)
+                .requireOk("holding cell live");
+        int slotDim = occupied.integer("slotDim");
+        arrange("stellurgytest chunk forceload " + slotDim + " " + (px >> 4) + " " + (pz >> 4))
+                .requireOk("forcing satellite chunk");
+        Reply floor = arrange("stellurgytest fill " + slotDim + " " + (px - 1) + " " + py + " " + (pz + 1)
+                + " " + (px + 1) + " " + py + " " + (pz + 3) + " minecraft:stone").requireOk("standing floor");
+        scenario().requireArranged("floor volume placed: " + floor.raw(), floor.integer("placed") == 9);
+
+        String bot = PlayerState.botName(c -> read(c).raw());
+        arrange("clear " + bot);
+        bot().closeScreen();
+        arrange("stellurgytest space enter " + bot + " " + slotDim + " " + px + " " + (py + 1) + " " + (pz + 2))
+                .requireOk("entering satellite cell beside satellite");
+        awaitClientDim(clientMark, slotDim, "client must arrive in satellite cell");
+        awaitClientPlacedNear(clientMark, px, pz + 2, "client must place beside satellite");
+        serverEvents().awaitRecordWithFields(serverMark, "entity_joined_world",
+                "satellite entity must stand in loaded slot world", 200,
+                "cls", "EntitySatellite", "dim", String.valueOf(slotDim));
+        clientEvents().awaitRecordWithFields(clientMark, "entity_joined_world",
+                "client must receive satellite entity", 200,
+                "cls", "EntitySatellite", "dim", String.valueOf(slotDim));
+        standOnFloorTheClientHolds(px, py + 1.0d, pz + 2.5d, 180f, 0f, "stand beside satellite on floor");
+
+        Reply status = read("stellurgytest player suit-diag").requireOk("reading player mode");
+        Reply worldCheck = read("stellurgytest player world-check " + px + " " + py + " " + pz).requireOk("player world");
+        scenario().requireArranged("player alive, non-spectator, in satellite slot world: "
+                        + status.raw() + " / " + worldCheck.raw(),
+                !status.bool("spectator") && worldCheck.integer("dim") == slotDim && worldCheck.bool("sameInstance"));
+        Reply standing = read("stellurgytest satellite place " + satId).requireOk("reading satellite standing");
+        scenario().requireArranged("satellite entity stands at its point: " + standing.raw(),
+                standing.bool("present") && standing.has("entities") && standing.integer("entities") >= 1);
+        return new long[]{satId, slotDim, px, py, pz, sx, sy, sz, bodyDim};
+    }
+
+    private void cleanupW3Stage(long[] ids) {
+        if (ids == null || ids.length < 9) {
+            return;
+        }
+        long satId = ids[0], slotDim = ids[1], px = ids[2], pz = ids[4], bodyDim = ids[8];
+        try {
+            arrange("stellurgytest space release " + ids[5] + " " + ids[6] + " " + ids[7]);
+        } catch (Exception ignored) {
+        }
+        try {
+            arrange("stellurgytest chunk release " + slotDim + " " + (px >> 4) + " " + (pz >> 4));
+        } catch (Exception ignored) {
+        }
+        try {
+            Reply pl = read("stellurgytest satellite place " + satId);
+            if (pl.bool("present")) {
+                arrange("stellurgytest satellite set-dead " + pl.integer("dim") + " " + satId);
+            }
+        } catch (Exception ignored) {
+        }
     }
 }

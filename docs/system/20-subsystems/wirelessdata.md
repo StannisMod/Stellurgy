@@ -37,7 +37,7 @@ two Forge event handlers that drive registration & ticking (event-handlers), or 
 | `TileWirelessTransceiver` | tile: buffer, mode/enabled/priority state, GUI, wired hop, network (de)registration, one-carrier record slot |
 | `HandlerDataNetwork` | the server's manager (one per server, a field of `ServerState`): id allocation, redirect resolution, per-network scheduling & backoff |
 | `DataNetwork` | one channel: source/sink membership, priority-band selection, fair budget allocation, commit |
-| `ServerState.wirelessNetworks(world)` | there is no static registry; it builds and holds the server's `HandlerDataNetwork` over the overworld's saved data (`ServerState.java:80,113-117`) |
+| `ServerState.wirelessNetworks(world)` | there is no static registry; it builds and holds the server's `HandlerDataNetwork` over the overworld's saved data (`ServerState.java:94,135-141`) |
 | `WirelessNetworkSavedData` | `WorldSavedData` on overworld: persists `nextNetworkId` + redirect map only |
 | `DataNetwork.EndpointRef` | membership entry: tile + side + priority (identity by `BlockPos`) |
 | `DataNetwork.EndpointOffer` | per-tick snapshot: handler + side + priority + dry-run offered amount |
@@ -133,7 +133,7 @@ transceiver record slot".
   `WirelessTransceiverContractTest#aSwitchedOffTransceiverStaysOnItsNetworkAndMovesNothing`.
 - **INV-WDT-11 [V][SYS]** `HandlerDataNetwork` exists only server-side: it is a field of `ServerState`
   (the client has none) and every tile path that reaches it returns early on `world.isRemote`
-  (`TileWirelessTransceiver.java:242,256`). `ServerState.java:80,113-117`. It cannot be shared
+  (`TileWirelessTransceiver.java:242,256`). `ServerState.java:94,135-141`. It cannot be shared
   across two integrated-server sessions: the manager belongs to the server's `ServerState`, built
   lazily on first ask and dropped with it — there is no `clear()` any more because there is no
   static to clear. `TileWirelessTransceiver.java:155-157` FOR: design decision, maintainer ruling 2026-10-01: «все static поля в моде обязаны быть effective final, не важно, final они там в коде или нет» (every static field in the mod must be effectively final, whether or not it is declared final).
@@ -153,7 +153,7 @@ transceiver record slot".
 - The tile's `nets()` cannot meet an unregistered handler: `ServerState.wirelessNetworks(world)`
   builds it on first ask from whichever world asks (the overworld's saved data either way), so there is no
   "non-overworld load order / cleared registry ⇒ no-op `join/leave`" window
-  (`ServerState.java:113-117`). A tile still returns `null` / skips for an unlinked id or on the client
+  (`ServerState.java:135-141`). A tile still returns `null` / skips for an unlinked id or on the client
   (`TileWirelessTransceiver.java:242,256`).
 - `removeIfEmpty` is the only network reaper; a network whose members all unload without
   `onChunkUnload`/`invalidate` firing would linger in the `networks` map until re-resolved.
@@ -175,7 +175,7 @@ transceiver record slot".
   `PACKET_ENABLED=1`, `PACKET_PRIORITY=2` via `writeDataToNetwork`/`readDataFromNetwork`/
   `useNetworkData`. Block/state sync via vanilla `SPacketUpdateTileEntity`
   (`getUpdatePacket`). No subsystem-owned custom packet.
-- **Registry (C3):** block/tile registered as `wirelessTransceiver` (`Stellurgy.java:760,1014`).
+- **Registry (C3):** block/tile registered as `wirelessTransceiver` (`Stellurgy.java:760,1015`).
 - **Capabilities/interfaces:** implements libVulpes `ILinkableTile`, `INetworkMachine`,
   `IModularInventory`, `IToggleButton`, `IGuiCallback`, and Stellurgy `IDataHandler`. It is
   also a one-slot `IInventory` for the record carrier — GUI slot at `(10,64)` through
@@ -183,7 +183,7 @@ transceiver record slot".
   `CapabilityItemHandler` through an `InvWrapper` (`:89,740-743`).
 - **Harness:** the server tests link with `/stellurgytest vulpes link` (a player's two linker clicks), load a buffer
   with `pipe wireless-load` and read it in `pipe wireless-info`'s `data`; `/stellurgytest` probes `wireless-role-on-network`, pair/info verbs
-  (`SatelliteVerbs.java:1709`) back the contract tests. The record slot is arranged with
+  (`SatelliteVerbs.java:1723`) back the contract tests. The record slot is arranged with
   `pipe wireless-move-held-carrier` (moves the held carrier stack into slot 0) and read
   through `pipe wireless-info`'s carrier fields.
 

@@ -91,7 +91,7 @@ config default) → every registered dimension; ON → only `knownPlanets`. Dim 
 the home body's cell or inside its zone (moons) are skipped; a body the registry cannot name is skipped.
 Everything is stamped `InfoTier.TELESCOPE` and with the SPACE clock, with `dimId` as identity. [V]
 `CrystalSeeding.java:42-103` (flag `:73-76`, skips `:81-96`, clock `:58`, zone test `:109-113`),
-`StellurgyConfiguration.java:1114`. [T] only at milestone level, not pinned per clause: the moon-skip
+`StellurgyConfiguration.java:1140`. [T] only at milestone level, not pinned per clause: the moon-skip
 and home-record are red-witnessed in `M1PlanetToPlanetMilestoneE2ETest.java:296-302` (a witness recorded
 in a javadoc, not an assertion this author located and read).
 

@@ -69,6 +69,7 @@ per-dim weather/time (`world/weather/*`, `dimension/`), FF camera
 | `MixinEntityMinecartDeckWrite` | `@Inject(HEAD)` `setPosition` on `EntityMinecart` — the base method's write admission on the one deck body whose override does not call super; [C6](../30-contracts/C6-mixin-asm-at.md) owns the exact site |
 | `MixinEntityShipLocalMove` | `@Inject(HEAD)` `move`, cancellable, `priority = 0` — runs before the physics mod's own callback; a body a deck holds is replayed against the deck's blocks in the deck frame, otherwise inert unless armed through `ShipLocalMoveControl` (`MixinEntityShipLocalMove.java:31-44`) |
 | `MixinChunkUnloadKeepsRiddenSeats` | `@Redirect` `World.unloadEntities(Collection)` in `Chunk.onUnload` (`require = 1`) → `EntityDummy.unloadChunkEntities`: keeps a ridden seat mount and its riders in the world and out of the unloading chunk's saved entity list (`MECH-MIX-11`) |
+| `MixinEntityPlayerJetpackKeys` | Mixin onto `EntityPlayer` implementing `JetpackKeys` with `@Unique` per-player space and R-hold key flags (`MixinEntityPlayerJetpackKeys.java:15-39`); the R flag's key-sync edges and rescue consumer belong to `libvulpes` key sync and `MECH-SAT-36` |
 
 ## Mechanics
 

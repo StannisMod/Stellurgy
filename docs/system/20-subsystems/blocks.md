@@ -231,8 +231,8 @@ sealing math (atmosphere-oxygen), station/dimension bookkeeping (space-stations,
   from bit 8 (`BlockComparatorController.java:29-37` `[V]`). Default state is `NORTH` with `STATE=false` (`BlockComparatorController.java:24-25`). The
   three companion blocks (`comparatorarm`, `comparatorisolation`, `comparatorrange`) are plain
   `Material.IRON` `Block`s with hardness 3f and no `onBlockActivated` behaviour
-  (`Stellurgy.java:1161-1163` `[V]`); their part role is read by the controller's neighbour count
-  (`multiblock-machines` MECH-MBM-31).
+  (`Stellurgy.java:1162-1164` `[V]`); their part role is read by the controller's neighbour count
+  (`multiblock-machines` MECH-MBM-31). `comparatorrange`'s block item also registers as an orbital satellite `RANGE` part (`Stellurgy.java:916`) and is admitted in satellite chassis slots 1..6 (satellite `MECH-SAT-35`, items `MECH-ITM-08`).
 
 ## State & persistence (contractual, C1)
 Blocks store no NBT of their own; the on-disk contract is the **metadata↔blockstate encoding**:

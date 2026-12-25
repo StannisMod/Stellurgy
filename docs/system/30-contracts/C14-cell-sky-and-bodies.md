@@ -60,7 +60,7 @@ Layer-1 terms (**cell**, **slot dimension**) keep their C13 meanings and are not
   `SkyLabelsStartupGroupTest#overworldOverrideLeavesEveryOtherSkyWithItsProvider`, counting assignments
   during the completed listener invocation. FOR: CON-C14-02.
 - **CON-C14-05 (the flag means what it says)** `[T][BEH]` `overworldSkyOverride` controls Stellurgy's
-  custom skybox only in the overworld (`StellurgyConfiguration.java:1029`,
+  custom skybox only in the overworld (`StellurgyConfiguration.java:1051`,
   `PlanetEventHandler#worldLoadEvent:433`). With the flag off the overworld keeps its vanilla sky.
   Other worlds retain the sky chosen by their providers, with either value of this flag. Pinned by
   `SkyLabelsStartupGroupTest#overworldOverrideLeavesEveryOtherSkyWithItsProvider`, with fresh clients

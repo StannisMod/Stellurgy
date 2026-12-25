@@ -8,7 +8,8 @@ import dev.stannismod.stellurgy.tile.satellite.TileSatelliteTerminal;
  * what its last contact brought ({@code received}, {@code lostAboard}, {@code partsFailed}, {@code readings},
  * {@code missed}, {@code powerPerTick}, {@code aboard}, {@code capacity}), the points in its own buffer
  * ({@code terminalData}), the rows it holds ({@code rows}, of which {@code probeRows} are a flight recorder's)
- * and a digest of their content ({@code rowsDigest}).
+ * and a digest of their content ({@code rowsDigest}). Differential rows add five fields: {@code diffRows},
+ * {@code overrangeRows}, {@code rescuedDiffRows}, {@code probeDiffRows} and {@code diffDigest}.
  *
  * <p>One payload for both sides — the server's {@code terminal_try} and the client's
  * {@code terminal_copy_applied} — so a test compares the two field by field: each side's payload is read off
@@ -36,7 +37,10 @@ public final class TerminalState {
                 + ",\"dualReadings\":" + readout.rows().stream().filter(row ->
                         row.protonGyPerS().isPresent() && row.electronGyPerS().isPresent()).count()
                 + ",\"cells\":" + readout.crossedRegions().size()
-                + ",\"measured\":" + readout.totalOf(false, TerminalReadout.Mode.MEASUREMENT).n;
+                + ",\"measured\":" + readout.totalOf(false, TerminalReadout.Mode.MEASUREMENT).n
+                + ",\"diffRows\":" + diffRowCount(readout, 0) + ",\"overrangeRows\":" + diffRowCount(readout, 1)
+                + ",\"rescuedDiffRows\":" + diffRowCount(readout, 2) + ",\"probeDiffRows\":" + diffRowCount(readout, 3)
+                + ",\"diffDigest\":" + diffDigest(readout);
     }
 
     /** How many of the rows are the first probe's, from a flight recorder in the data slot. */
@@ -94,6 +98,46 @@ public final class TerminalState {
             digest = 31L * digest + (row.mode == null ? -1 : row.mode.ordinal());
             digest = 31L * digest + row.count;
             digest = 31L * digest + row.slot;
+        }
+        return (int) (digest ^ (digest >>> 32));
+    }
+
+    /** Counts differential rows by selector: 0 all diff, 1 overrange, 2 rescued, 3 fromProbe. */
+    private static int diffRowCount(TerminalReadout readout, int selector) {
+        int n = 0;
+        for (TerminalReadout.Row row : readout.rows()) {
+            if (row.kind != TerminalReadout.Kind.DIFFERENTIAL) {
+                continue;
+            }
+            if (selector == 1 && !row.overrange()) {
+                continue;
+            }
+            if (selector == 2 && !row.rescued()) {
+                continue;
+            }
+            if (selector == 3 && !row.fromProbe) {
+                continue;
+            }
+            n++;
+        }
+        return n;
+    }
+
+    /** Order-sensitive digest of differential rows including residual, range, xG and xE bits and flags. */
+    private static int diffDigest(TerminalReadout readout) {
+        long digest = 1L;
+        for (TerminalReadout.Row row : readout.rows()) {
+            if (row.kind != TerminalReadout.Kind.DIFFERENTIAL) {
+                continue;
+            }
+            digest = 31L * digest + row.tick;
+            digest = 31L * digest + Double.doubleToLongBits(row.residualS2().orElse(Double.NaN));
+            digest = 31L * digest + Double.doubleToLongBits(row.rangeLimitS2().orElse(Double.NaN));
+            digest = 31L * digest + Double.doubleToLongBits(row.xGS4PerM2().orElse(Double.NaN));
+            digest = 31L * digest + Double.doubleToLongBits(row.xET2PerM2().orElse(Double.NaN));
+            digest = 31L * digest + (row.overrange() ? 1 : 0);
+            digest = 31L * digest + (row.rescued() ? 1 : 0);
+            digest = 31L * digest + (row.fromProbe ? 1 : 0);
         }
         return (int) (digest ^ (digest >>> 32));
     }

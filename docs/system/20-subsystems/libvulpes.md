@@ -310,7 +310,8 @@ entity than the sender or another world [V] `network/PacketItemModifcation.java:
 the sender, so the one check is that its body decodes (a short one is refused), then relays `(int key, boolean)` to `InputSyncHandler`
 [V] `network/PacketChangeKeyState.java:36-70`: key 0 toggles the chest jetpack (or every jetpack inside a modular chestplate), key 1
 changes the mode of jetpacks inside a modular chestplate (and toggles a bare jetpack exactly as key 0 does), key 57 sets the player's SPACE flag (stored by a mixin on `EntityPlayer`, cleared on dimension
-change) [V] `util/InputSyncHandler.java:18-80`, `MixinEntityPlayerJetpackKeys.java:14`.
+change), and key 19 sets the player's R-hold rescue flag (`isRDown`/`case 19` in `InputSyncHandler`, cleared on the same dimension-change event; read by satellite proximity rescue, satellite `MECH-SAT-36`) [V] (
+`InputSyncHandler.java:17-19`, `InputSyncHandler.java:74-76`, `InputSyncHandler.java:85-88`, `MixinEntityPlayerJetpackKeys.java:28-39`).
 
 ### MECH-LVP-13 — the modular GUI
 
@@ -318,7 +319,7 @@ change) [V] `util/InputSyncHandler.java:18-80`, `MixinEntityPlayerJetpackKeys.ja
 target is addressed as `y > -1` → tile at `(x,y,z)`; else `x == -1` → the **held main-hand item** (must implement
 `IModularInventory`); else → entity id in `x`. Both sides build `getModules(id, player)` from the target and wrap it in a
 `ContainerModular` (server) / `GuiModular` (client); the player-inventory/hotbar flags per id are the same on both sides
-[V] `inventory/GuiHandler.java:13-80`. Registration is the host's (`H:Stellurgy.java:1539`, one handler chain).
+[V] `inventory/GuiHandler.java:13-80`. Registration is the host's (`H:Stellurgy.java:1540`, one handler chain).
 One `MODULARNOINV` open never reaches this handler: the host's Stellurgy `GuiHandler` intercepts the id when
 the tile at the asked position is a `TileNavigationComputer`, serving the console's `ContainerNavigationComputer`
 and its own star-map screen [V]
@@ -652,10 +653,10 @@ sender/world/reach checks are unchanged. Ordinary packets still ask their machin
 to write its payload. The satellite archive uses this seam for save/delete context;
 its full history is fetched explicitly, not bundled into every live contact update.
 
-- **Host (`Stellurgy`)**: drives the lifecycle (`H:Stellurgy.java:574`, `H:Stellurgy.java:1451`, `H:Stellurgy.java:1561`), builds the
-  one GUI-handler chain (`H:Stellurgy.java:1469`), registers recipe files (`H:Stellurgy.java:779-789`), registers prototypes with the
-  projector (`H:Stellurgy.java:1586-1591`), sets `TilePlugBase.energy_multiplier` and `TileFluidHatch.capacityMultiplier`
-  (`H:Stellurgy.java:1707-1708`), owns the second `MaterialRegistry` (`H:Stellurgy.java:311`), and owns packet order
+- **Host (`Stellurgy`)**: drives the lifecycle (`H:Stellurgy.java:574`, `H:Stellurgy.java:1452`, `H:Stellurgy.java:1562`), builds the
+  one GUI-handler chain (`H:Stellurgy.java:1470`), registers recipe files (`H:Stellurgy.java:779-789`), registers prototypes with the
+  projector (`H:Stellurgy.java:1587-1592`), sets `TilePlugBase.energy_multiplier` and `TileFluidHatch.capacityMultiplier`
+  (`H:Stellurgy.java:1708-1709`), owns the second `MaterialRegistry` (`H:Stellurgy.java:311`), and owns packet order
   (`PacketRegistry`). Only `ClientProxy` (`client/ClientProxy.java:33`) reaches back into the host object; the only other host package
   libVulpes imports is `api` (`Constants`).
 - **Capabilities ([C5](../30-contracts/C5-capabilities-events.md))**: Forge Energy, item handler (hatches), fluid handler (fluid

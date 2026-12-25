@@ -267,6 +267,28 @@ public class StellurgyConfiguration {
     @ConfigProperty
     public int terminalReadoutTailRows = DEFAULT_TERMINAL_READOUT_TAIL_ROWS;
 
+    /** Default of {@link #satelliteDifferentialBaseRangeS2}: base orbital differential range limit, s^-2. */
+    public static final double DEFAULT_SATELLITE_DIFFERENTIAL_BASE_RANGE_S2 = 1.0e-2d;
+    /** Default of {@link #satelliteDifferentialRangePerModuleS2}: extra differential range per RANGE module, s^-2. */
+    public static final double DEFAULT_SATELLITE_DIFFERENTIAL_RANGE_PER_MODULE_S2 = 1.0e-2d;
+    /** Default of {@link #satelliteRescueRadiusBlocks}: rescue reach from the satellite entity, blocks. */
+    public static final double DEFAULT_SATELLITE_RESCUE_RADIUS_BLOCKS = 16.0d;
+    /** Default of {@link #satelliteRescueHoldSeconds}: continuous R-hold duration, real seconds. */
+    public static final double DEFAULT_SATELLITE_RESCUE_HOLD_SECONDS = 5.0d;
+
+    /** Base differential dynamic range limit of a dosimeter satellite, s^-2. Non-positive disables the differential channel. */
+    @ConfigProperty
+    public double satelliteDifferentialBaseRangeS2 = DEFAULT_SATELLITE_DIFFERENTIAL_BASE_RANGE_S2;
+    /** Additional differential dynamic range limit per installed RANGE module, s^-2 per module. */
+    @ConfigProperty
+    public double satelliteDifferentialRangePerModuleS2 = DEFAULT_SATELLITE_DIFFERENTIAL_RANGE_PER_MODULE_S2;
+    /** Radius in blocks around a satellite's standing entity within which holding R can rescue its retained record. Non-positive disables proximity rescue. */
+    @ConfigProperty
+    public double satelliteRescueRadiusBlocks = DEFAULT_SATELLITE_RESCUE_RADIUS_BLOCKS;
+    /** Continuous real-time seconds of holding R required for one rescue copy per visit. */
+    @ConfigProperty
+    public double satelliteRescueHoldSeconds = DEFAULT_SATELLITE_RESCUE_HOLD_SECONDS;
+
     /** Default of {@link #comparatorLeakFractionBase}: 1% base classical-tide leakage before reference-arm isolation. */
     public static final double DEFAULT_COMPARATOR_LEAK_FRACTION = 0.01d;
     /** Default of {@link #comparatorBaseRangeS2}: 1e-11 s⁻² base residual range, ten times an archetype saddle reading. */
@@ -1106,6 +1128,10 @@ public class StellurgyConfiguration {
         stellurgyConfig.satelliteRadiationWearScale = config.get(SATELLITE, "satelliteRadiationWearScale", 1d, "How much faster than the physical rate the dose acts on a satellite's parts and data. 1 is the measured rate: on a low orbit nothing dies and only data is lost, in the part of the orbit where the inner belt dips lowest; in the belts unscreened electronics stop within hours of play. Has no effect while satelliteRadiationWear is off.", 0d, 1e6d).getDouble();
         stellurgyConfig.firstProbeDelayTicks = config.get(SATELLITE, "firstProbeDelayTicks", 24000, "How long after the first player first logs into a world the first probe may fall, in ticks; it falls on the first night after that, around a player standing on a planet. The probe itself cannot be switched off: it is the start of the game's story.", 0, Integer.MAX_VALUE).getInt();
         stellurgyConfig.terminalReadoutTailRows = config.get(SATELLITE, "terminalReadoutTailRows", DEFAULT_TERMINAL_READOUT_TAIL_ROWS, "How many raw rows the satellite terminal's readout keeps beside its aggregates. A bound on storage, not a physical quantity: the per-region aggregates never slide, so this bounds only the recent detail - the log shown beside the map and the rows a tooltip lists. The default is the count the old table held, demoted from the table to the detail window when the table became a picture. 0 holds the aggregates only: the map and its expectations lose nothing, while the log keeps just the last contact's summary and the coverage count, and the series page's exposure estimate - which reads adjacent raw rows - goes quiet until rows are kept again.", 0, Integer.MAX_VALUE).getInt();
+        stellurgyConfig.satelliteDifferentialBaseRangeS2 = config.get(SATELLITE, "satelliteDifferentialBaseRangeS2", DEFAULT_SATELLITE_DIFFERENTIAL_BASE_RANGE_S2, "Base differential dynamic range limit (s^-2) of a satellite dosimeter differential channel. With no RANGE modules installed this is the residual range above which an interval reads OVER_RANGE. Non-positive disables the differential channel (range limit 0: no differential entries recorded); dose readings and segment accrual are unaffected.").getDouble();
+        stellurgyConfig.satelliteDifferentialRangePerModuleS2 = config.get(SATELLITE, "satelliteDifferentialRangePerModuleS2", DEFAULT_SATELLITE_DIFFERENTIAL_RANGE_PER_MODULE_S2, "Additional differential dynamic range limit (s^-2) per installed RANGE module in satellite chassis slots 1-6. Negative values disable the channel together with a guard; 0 leaves only the base range (not a channel switch).").getDouble();
+        stellurgyConfig.satelliteRescueRadiusBlocks = config.get(SATELLITE, "satelliteRescueRadiusBlocks", DEFAULT_SATELLITE_RESCUE_RADIUS_BLOCKS, "How close in blocks a player must be to a satellite standing entity for holding R to rescue its retained record. 0 or negative disables proximity rescue entirely (no hold progresses and no copy is delivered); other satellite mechanics are unaffected.").getDouble();
+        stellurgyConfig.satelliteRescueHoldSeconds = config.get(SATELLITE, "satelliteRescueHoldSeconds", DEFAULT_SATELLITE_RESCUE_HOLD_SECONDS, "Real-time seconds of continuous R hold (at 20 game ticks per second, minimum 1 tick) required before one non-consuming rescue copy is delivered to the holding player.").getDouble();
         stellurgyConfig.defaultItemTimeBlackHole =config.get(ENERGY, "defaultBurnTime", 500, "Burn time in ticks for items not listed in blackHoleTimings.").getInt();
         stellurgyConfig.blackHolePowerMultiplier = config.get(ENERGY, "blackHoleGeneratorMultiplier", 1, "Multiplier for black hole generator power output.").getInt();
         blackHoleGeneratorTiming = config.get(ENERGY, "blackHoleTimings", new String[]{"minecraft:stone;1", "minecraft:dirt;1", "minecraft:netherrack;1", "minecraft:cobblestone;1"}, "List of blocks and burn times for the black hole generator. Format: modid:block:meta;ticks where meta is optional").getStringList();

@@ -71,6 +71,7 @@ public final class OrbitalPartsInventory implements IInventory {
         properties.setId(satellite.getId());
         item.setSatellite(chassis, properties);
         satellite.setProperties(chassis);
+        if (changed && satellite.differentialReadings() != null) satellite.differentialReadings().clearProtectiveLatch();
         if (changed) {
             satellite.noteEquipmentChange(dev.stannismod.stellurgy.space.SpaceSubsystem.spaceClock());
         }

@@ -48,7 +48,7 @@ Both are process state, not world NBT. `SealableBlockHandler` holds four ban/all
 the handler (per check, MECH-SEAL-03). The threaded-fill executor is not a static of
 `AtmosphereBlob` either: it is `ServerState.atmosphereFillPool` — created with the server
 (`AtmosphereBlob.newFillPool`, `AtmosphereBlob.java:34`) and `shutdownNow()` when the server is
-released (`ServerState.java:121`), so a fill queued at stop never runs against the next world.
+released (`ServerState.java:145`), so a fill queued at stop never runs against the next world.
 `AtmosphereBlob` extends `AreaBlob`'s graph (owned by atmosphere-oxygen).
 
 ## Invariants
@@ -75,7 +75,7 @@ released (`ServerState.java:121`), so a fill queued at stop never runs against t
   would NPE in `addBlock`. The executor is `ServerState.atmosphereFillPool`, built unconditionally with each server (its
   threads start on first use) and shut down by `ServerState.release()`; `addBlock` reads the bit
   per call and either submits to it or runs the fill inline (`AtmosphereBlob.java:92-98`,
-  `ServerState.java:56,121`). A full queue (32) still drops the calculation with a warning
+  `ServerState.java:70,145`). A full queue (32) still drops the calculation with a warning
   (`:95-96`); the one pool is still shared by every dimension's blobs of that server.
 - `isFullBlock`'s 100× integer heuristic mis-classifies blocks whose bounds are full but
   not axis-aligned to hundredths (documented limitation in the source comment).

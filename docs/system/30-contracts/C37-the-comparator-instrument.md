@@ -6,7 +6,7 @@ owner-subsystem: multiblock-machines — controller tile `TileComparatorControll
 see-also: [C33 (DIFF-1, DIFF-4, DIFF-6, DIFF-7: the response law, its calibration, the apparatus systematic and the controls), C16 (CLOCK-1, CLOCK-5: the one space clock a window integrates against), C24 (BODY-20..22: the tail's event schedule the trigger watches the local field OF), held-measurements (record format, condition semantics and series retention on a carrier)]
 ---
 
-# C37 — The comparator instrument, clauses CMP-1..CMP-29
+# C37 — The comparator instrument, clauses CMP-1..CMP-30
 
 Owning subsystem page: [comparator](../20-subsystems/multiblock-machines/comparator.md)
 (`multiblock-machines`).
@@ -309,6 +309,23 @@ snapshot; this document is the authority** (methodology §7b).
   become one stated number on the record — the composition through `read` is what a reduction
   reads, so it is pinned through `read` and not only through the floor functions.
 
+- **CMP-30 [SYS][T] `Outcome` regressor getters expose measured `X_g` and `X_e` on `RECORDED` and `OVER_RANGE`, and NaN on a pure refusal**
+  `ComparatorModel.Outcome.xGS4PerM2()` and `xET2PerM2()` (`ComparatorModel.java:417-419`,
+  `ComparatorModel.java:422-424`) on a `RECORDED` outcome with a non-null `record()` are finite (not
+  `NaN`) and equal bit-for-bit to the `CONDITION_X_G` and `CONDITION_X_E` values present in the record's
+  conditions (`ComparatorModel.java:282-285`). On `OVER_RANGE` through `read` (`record() == null`,
+  `signalState() == NO_READING`) both getters are not `NaN` and are bit-identical to the `RECORDED`
+  getters measured over the same window, position and axis (the overload branch passes the reading's
+  measured regressors to `Outcome.refusedWithReading`, `ComparatorModel.java:276-279`,
+  `ComparatorModel.java:379-383`). On a refusal with no reading (`NO_ENVIRONMENT`) both getters are
+  `NaN` (`ComparatorModel.java:374-377`). Complements CMP-18, which withholds the measurement record on
+  overload.
+  FOR: maintainer direction of 2026-11-26 «Вторая экспедиция - разделение в записях данных, полученных
+  из первой экспедиции.» (gloss: the second expedition separates the contributions in the data obtained
+  in the first expedition), on keeping measured regressors available on overload for contribution
+  separation
+  Pinned by `ComparatorModelTest#outcomeExposesRegressorsOnRecordedAndOverRangeButNotRefusal`.
+
 ## Where the boundary runs
 
 - **Never a site-predicate gate.** `SaddlePredicate.qualifies` and `MagnetotailPredicate.qualifies`
@@ -337,6 +354,7 @@ snapshot; this document is the authority** (methodology §7b).
 | CMP-26 | `[PLANNED]` | Station console screen — owed with the station path |
 | CMP-27 | `[BEH][T]` | `ComparatorGroupTest` methods named in the clause plus `E2ComparatorExpeditionE2ETest` (client-input e2e) |
 | CMP-28..CMP-29 | `[SYS][T]` | `ComparatorModelTest` methods named in each clause (unit, pure law) |
+| CMP-30 | `[SYS][T]` | `ComparatorModelTest#outcomeExposesRegressorsOnRecordedAndOverRangeButNotRefusal` (unit, pure law) |
 
 ## Open questions
 

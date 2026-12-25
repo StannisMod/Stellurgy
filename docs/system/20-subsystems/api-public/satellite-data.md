@@ -1,14 +1,14 @@
 # api-public / satellite-data — `SatelliteBase`, `SatelliteProperties`, `DataStorage`
 
-Files: `api/satellite/SatelliteBase.java` (243), `api/satellite/SatelliteProperties.java` (168),
+`api/satellite/SatelliteBase.java` (360), `api/satellite/SatelliteProperties.java` (195),
 `api/DataStorage.java` (194), `api/satellite/IDataHandler.java` (32), `api/ISatelliteIdItem.java` (10).
 
 ## Key types
 
 | type | role |
 |------|------|
-| `SatelliteBase` | abstract orbiting satellite: properties, `UniversalBattery`, tick, NBT, GUI-sync stubs |
-| `SatelliteProperties` | value object `implements IWeighted`: powerGen/Storage, maxData, type, id, weight |
+| `SatelliteBase` | abstract orbiting satellite: properties, `UniversalBattery`, tick, NBT, GUI-sync stubs; `differentialReadings()` returns the retained differential stream or null by default (`SatelliteBase.java:179-181`) |
+| `SatelliteProperties` | value object `implements IWeighted`: powerGen/Storage, maxData, type, id, weight, role flags `shield`/`range` (`setShield` `SatelliteProperties.java:57-60`, `setRange` `SatelliteProperties.java:66-69`) |
 | `DataStorage` | typed int buffer with `DataType` enum + lock/adopt/wildcard rules |
 | `IDataHandler` | tile contract: `extractData`/`addData(max, type, dir, commit)` |
 | `ISatelliteIdItem` | item contract: `setSatellite(stack, props)` |
@@ -24,11 +24,13 @@ them and, if `powerStorage == 0` (legacy/blank), heals to a default 720 and rebu
 (TODO stubs, `:164-177`).
 
 ### MECH-API-19 — property flag bits
-`SatelliteProperties.getPropertyFlag()` composes a bitmask from four `Property` enum flags
-(`MAIN|DATA|POWER_GEN|BATTERY`, `1<<ordinal`) based on which fields are non-zero/non-null
-(`SatelliteProperties:31-44,:154-166`). `SatelliteBase.acceptsItemInConstruction` uses it to decide
-which components a chassis accepts (`SatelliteBase:40-43`). `setId` is write-once: it only assigns
-when the current id is `-1` and returns whether it did (`SatelliteProperties:59-66`).
+`SatelliteProperties.getPropertyFlag()` composes a bitmask from six `Property` enum flags
+(`MAIN`, `DATA`, `POWER_GEN`, `BATTERY`, `SHIELD`, `RANGE`, each `1<<ordinal`, `SatelliteProperties.java:180-185`, `getFlag` `SatelliteProperties.java:187-189`) based on non-null `satType`,
+non-zero `powerGeneration`/`powerStorage`/`maxData` and the `shield`/`range` booleans set by `setShield`/`setRange`
+(`SatelliteProperties.java:33-51`, `SatelliteProperties.java:66-69`); `shield` and `range` are role flags
+not written by `SatelliteProperties.writeToNBT` (`SatelliteProperties.java:161-168`). `SatelliteBase.acceptsItemInConstruction`
+uses it to decide which components a chassis accepts (`SatelliteBase.java:42-46`). `setId` is write-once: it only assigns
+when the current id is `-1` and returns whether it did (`SatelliteProperties.java:84-91`).
 
 ### MECH-API-20 — data buffer lock / adopt / wildcard
 `DataStorage` holds `data`, `maxData`, a `DataType`, and a `locked` flag. When unlocked and empty it
@@ -45,7 +47,7 @@ two-phase contract is the `IDataHandler` protocol (`extractData`/`addData` both 
 ## Invariants
 
 - **INV-API-18 [T][SYS]** `SatelliteProperties.id` is write-once (`setId` guarded on `== -1`)
-  (`SatelliteProperties:59-66`); a satellite keeps its first assigned id for life. FOR: public API: satellite identity is for life.
+  (`SatelliteProperties.java:84-91`); a satellite keeps its first assigned id for life. FOR: public API: satellite identity is for life.
   Pinned by `SatellitePropertiesTest#aSatellitesIdIsAssignedOnceForLife`.
 - **INV-API-19 [T][SYS]** `DataType` ordinals 0..6 (`UNDEFINED..MASS`) are a save contract: NBT stores
   `dataType.ordinal()` and read indexes `values()[...]`, guarded by a catch that falls back to

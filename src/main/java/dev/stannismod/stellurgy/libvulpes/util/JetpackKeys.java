@@ -10,4 +10,10 @@ public interface JetpackKeys {
     boolean stellurgy$isSpaceDown();
 
     void stellurgy$setSpaceDown(boolean down);
+
+    /** Whether this player currently holds the rescue key R. */
+    boolean stellurgy$isRDown();
+
+    /** Records whether this player holds the rescue key R. */
+    void stellurgy$setRDown(boolean down);
 }

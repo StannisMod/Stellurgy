@@ -36,7 +36,7 @@ reads back as never measured), `transits[]`, `cellVisits[{cell,visit}]`, `spaceC
 `TransitRecord`, and `replaceAll` **refuses** (returns the ship ids, touches nothing) a snapshot that would store a
 flying ship nowhere (`ShipLedgerData.java:127-169`) [T] `ShipLedgerDataTest.java:102,134`. Save point: dim-0
 `WorldEvent.Save` stages the clock always, the fleet only while the subsystem is up, and writes `saveAllData()` in a
-`finally`; neither step propagates (`SpaceSubsystemEvents.java:131-238`) [V][T]
+`finally`; neither step propagates (`SpaceSubsystemEvents.java:132-239`) [V][T]
 `SpaceRestartPersistenceTest.java:224,303`.
 
 An abandoned entry or cell carry remains SETTLED, retaining the destination occupant claim, but
@@ -257,9 +257,9 @@ identity types, their construction and the DH seam itself are owned by
 - **INV-SPC-05** [V] The ledger holds a coordinate, never a slot dimension; the dimension is derived
   (`ShipLedger.java:11-16`; `SpaceManager.java:284-290`; `ShipLedgerDataTest.java:80`).
 - **INV-SPC-07** [V] The space clock advances exactly once per server tick, is monotonic across saves and is not
-  rolled back by a declined fleet write (`SpaceSubsystemEvents.java:76,166-176`; `ShipLedgerDataTest.java:199`).
+  rolled back by a declined fleet write (`SpaceSubsystemEvents.java:76,167-177`; `ShipLedgerDataTest.java:199`).
 - **INV-SPC-08** [V] The fleet write is all-or-nothing and a save-point failure never reaches the server
-  (`ShipLedgerData.java:127-169`; `SpaceSubsystemEvents.java:208-220`; `ShipLedgerDataTest.java:134`;
+  (`ShipLedgerData.java:127-169`; `SpaceSubsystemEvents.java:209-221`; `ShipLedgerDataTest.java:134`;
   `SpaceRestartPersistenceTest.java:303`).
 - **INV-SPC-09** [V] A transit whose crew is not aboard stays open; it never reports an arrival around a stranded
   player (`ShipTransitManager.java:690-703`; `ShipTransitManagerTest.java:1057`).

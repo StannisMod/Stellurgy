@@ -197,7 +197,7 @@ would silently redefine what every magnitude-stated threshold means.
 |---|---|---|---|---|---|
 | breathingRequiresO2 | boolean | breathingRequiresO2 | living things need oxygen: respiration, a suit's tank, suffocation and oxygen toxicity (MECH-ATM-35) | `false` = none of those happen to anybody; zones and machines still run; vacuum, pressure, heat unaffected. No flag removes the atmosphere system | |
 | enableToxicity | boolean | enableToxicity | poison dose and poison harm (MECH-ATM-32/35) | `false` = no dose, no poison harm, no poison warning; the air still holds and reports its poisons | |
-| bypassEntity | LinkedList\<Class\> | entityAtmBypass | entity classes the atmosphere skips: no poison-dose tick and no hazard tick for a class on the list (`atmosphere/AtmosphereHandler.java:323-335`, the exemption read through `api/atmosphere/Atmosphere.java:82-83`), and a non-breathable dimension's spawn denial lets them spawn (`event/PlanetEventHandler.java:169-171`) `[V]`. Populated in `loadPostInit` from the `entityAtmBypass` string list (an entity registry name or a class name; an unresolvable entry is logged and skipped, `api/StellurgyConfiguration.java:1374-1394`), with the armour stand always on the list and MatterOverdrive's androids added when that mod is present | empty list = only the armour stand is exempt; every other living thing suffers the air it stands in | |
+| bypassEntity | LinkedList\<Class\> | entityAtmBypass | entity classes the atmosphere skips: no poison-dose tick and no hazard tick for a class on the list (`atmosphere/AtmosphereHandler.java:323-335`, the exemption read through `api/atmosphere/Atmosphere.java:82-83`), and a non-breathable dimension's spawn denial lets them spawn (`event/PlanetEventHandler.java:169-171`) `[V]`. Populated in `loadPostInit` from the `entityAtmBypass` string list (an entity registry name or a class name; an unresolvable entry is logged and skipped, `api/StellurgyConfiguration.java:1400-1420`), with the armour stand always on the list and MatterOverdrive's androids added when that mod is present | empty list = only the armour stand is exempt; every other living thing suffers the air it stands in | |
 | overrideGCAir | boolean | OverrideGCAir | replace Galacticraft air (Stellurgy, AtmosphereHandler) | `false` = defer to GC | |
 | oxygenVentConsumptionMult | double | oxygenVentConsumptionMultiplier | vent O2 use scale | identity `1.0`; tunable | |
 | oxygenVentPowerMultiplier | double | OxygenVentPowerMultiplier | vent power use scale | identity `1.0`; tunable | |
@@ -291,7 +291,7 @@ exist). Clauses are C37's `CMP-*`; C37 does not restate these tunables.
 | comparatorMaxBaselineBlocks | int | comparatorMaxBaselineBlocks | largest beam distance `d` behind the controller scanned for the measurement arm (`attemptCompleteStructure`, `CMP-1`), clamped `max(2, value)` in code | `tunable` (disk `2`–`64`): geometric bound on formation, never removes or swaps blocks; minimum `d = 2` still forms | |
 | comparatorArmMassKg | double | comparatorArmMassKg | stated mass of each proof-mass arm at `±baseline/2` in `DifferentialResponse` self-tide budget (`CMP-19`): fills `matterSystematic` condition only, never `value` | `tunable` (disk `0.0`–`1e6`): documented neutral `0.0` = no proof-mass model (evaluates `DifferentialResponse` without apparatus masses; `matterSystematic` condition still written from law output) | |
 
-## Satellites (`SATELLITE`; owned by satellite MECH-SAT-25..30)
+## Satellites (`SATELLITE`; owned by satellite MECH-SAT-25..36)
 
 | Flag | Type | Disk key | Gates | Disable path | FLAG |
 |---|---|---|---|---|---|
@@ -299,6 +299,10 @@ exist). Clauses are C37's `CMP-*`; C37 does not restate these tunables.
 | satelliteRadiationWearScale | double | satelliteRadiationWearScale | multiplier on the dose a satellite's parts and memory take | identity `1.0` (the measured rate); tunable `0`–`1e6` | |
 | firstProbeDelayTicks | int | firstProbeDelayTicks | how long after the save's first login the first probe may fall, on the first night after it (first-probe MECH-PRB-03) | tunable `0`–`Integer.MAX_VALUE`; NOT a disable path — the probe is not switchable (maintainer 2026-10-26) | |
 | terminalReadoutTailRows | int | terminalReadoutTailRows | how many raw rows the satellite terminal's readout keeps beside its per-region aggregates (satellite INV-SAT-40, C35 SEG-4) | a bound on storage, not a physical quantity: the aggregates never slide, so this gates only the recent detail - the log beside the picture and a tooltip's rows. Default 256 (the old table's count, demoted to the detail window); `0` = aggregates only - the map and its expectations lose nothing, the series page's exposure estimate goes quiet until rows are kept again | |
+| satelliteDifferentialBaseRangeS2 | double | satelliteDifferentialBaseRangeS2 | base dynamic range limit (s^-2) of a dosimeter satellite's differential channel, default `1.0e-2`, `@ConfigProperty` `needsSync=false` (`MECH-SAT-35`) | `<= 0` disables the differential channel (`rangeLimitS2 = 0`: no differential entries recorded or latched; dose readings and segment accrual unaffected, `SatelliteLife.java:209`, `SatelliteAccrual.java:342`); `tunable` field/loader `StellurgyConfiguration.java:281`, `StellurgyConfiguration.java:1131` | |
+| satelliteDifferentialRangePerModuleS2 | double | satelliteDifferentialRangePerModuleS2 | extra differential range (s^-2 per module) per installed `RANGE` module in slots 1..6, default `1.0e-2`, `@ConfigProperty` `needsSync=false` (`MECH-SAT-35`) | `< 0` disables via the non-negative guard (`SatelliteLife.java:209`); `0` is NOT a disable path (base-only range). Field/loader `StellurgyConfiguration.java:284`, `StellurgyConfiguration.java:1132`; admin `config get`/`set` whitelist `WorldAdminVerbs.java:157-160` | |
+| satelliteRescueRadiusBlocks | double | satelliteRescueRadiusBlocks | reach in blocks from a standing orbiting satellite entity within which holding R progresses rescue, default `16.0`, `@ConfigProperty` `needsSync=false` (`MECH-SAT-36`) | `<= 0` disables proximity rescue entirely (no hold progresses, no copy delivered, hold state dropped; `ServerState.java:247`); `tunable` field/loader `StellurgyConfiguration.java:287`, `StellurgyConfiguration.java:1133` | |
+| satelliteRescueHoldSeconds | double | satelliteRescueHoldSeconds | continuous real-time seconds of R hold required for one rescue copy per visit, default `5.0`, `@ConfigProperty` `needsSync=false` (`MECH-SAT-36`) | duration knob, not a switch: converted to server ticks `max(1, round(s * 20))` (`ServerState.java:241`); disable via `satelliteRescueRadiusBlocks <= 0`; field/loader `StellurgyConfiguration.java:290`, `StellurgyConfiguration.java:1134` | |
 
 ## Missions (`MISSION`; owned by mission MECH-MSN-*)
 
@@ -358,7 +362,7 @@ exist). Clauses are C37's `CMP-*`; C37 does not restate these tunables.
 ## Collisions & risks
 
 1. **Dead config fields.** `terraformPlanetSpeed` and `overworldsealevelterraforming` are declared
-   `@ConfigProperty` but their disk loaders are commented out (`StellurgyConfiguration.java:885`,
+   `@ConfigProperty` but their disk loaders are commented out (`StellurgyConfiguration.java:907`,
    `:945`) and no consumer reads them anywhere in `src/main` (full-tree grep: only the declaration
    remains). They are permanently pinned at their zero/false defaults. Player-visible symptom: two
    config knobs that silently do nothing.
@@ -487,17 +491,17 @@ MECH-SHD-25 and the energy-containment unit's C32.
 
 | key | section | default | what OFF/zero does |
 |---|---|---|---|
-| `shipsCollide` | `ROCKET`, synced (`@ConfigProperty(needsSync = true)`, field `api/StellurgyConfiguration.java:610`) | `true` | Two craft no longer collide with each other and no `ShipCollisionEvent` is posted — they pass through each other; collision with terrain is unaffected (read once per physics step, `VS/mod/common/util/multithreaded/VSWorldPhysicsLoop.java` `collideAndSolve`; valkyrienskies INV-VSK-29, -30) `[V]`. Being synced, it is part of the join-time config packet's layout. |
+| `shipsCollide` | `ROCKET`, synced (`@ConfigProperty(needsSync = true)`, field `api/StellurgyConfiguration.java:632`) | `true` | Two craft no longer collide with each other and no `ShipCollisionEvent` is posted — they pass through each other; collision with terrain is unaffected (read once per physics step, `VS/mod/common/util/multithreaded/VSWorldPhysicsLoop.java` `collideAndSolve`; valkyrienskies INV-VSK-29, -30) `[V]`. Being synced, it is part of the join-time config packet's layout. |
 
 **There is no `enableSpaceSubsystem` flag** (`PERFORMANCE`). Space registers on every server
 (`SpaceSubsystem.shouldRegister` answers only "not already built", `space/SpaceSubsystem.java:202`)
 `[V]`; a leftover key in a config file is not read. There is no way to boot a server with no space
-worlds: `spaceCellPoolSize` has a floor of 1 (`api/StellurgyConfiguration.java:1028`), and hyperspace
+worlds: `spaceCellPoolSize` has a floor of 1 (`api/StellurgyConfiguration.java:1050`), and hyperspace
 registers beside the pool `[V]`. See C16 CLOCK-5.1.
 
 The cell store's garbage collection and the entry anchor are server-only `PERFORMANCE` keys, read
 imperatively in `loadPreInit` where the disk key equals the field name
-(`api/StellurgyConfiguration.java:1110-1113`); none is `@ConfigProperty`, so none is network-synced.
+(`api/StellurgyConfiguration.java:1136-1139`); none is `@ConfigProperty`, so none is network-synced.
 
 | key | section | default | meaning |
 |---|---|---|---|

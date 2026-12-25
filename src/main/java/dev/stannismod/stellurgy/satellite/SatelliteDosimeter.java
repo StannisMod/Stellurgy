@@ -24,15 +24,21 @@ public class SatelliteDosimeter extends SatelliteBase {
     public static final double DRAW_PER_TICK = 1d;
 
     private final DoseReadings readings = new DoseReadings();
+    private final DifferentialReadings differential = new DifferentialReadings();
 
     @Override
     public SatelliteAccrual.Payload payload() {
-        return new SatelliteAccrual.Payload(false, true, 0d, DRAW_PER_TICK);
+        return new SatelliteAccrual.Payload(false, true, 0d, DRAW_PER_TICK, true);
     }
 
     @Override
     public DoseReadings doseReadings() {
         return readings;
+    }
+
+    @Override
+    public DifferentialReadings differentialReadings() {
+        return differential;
     }
 
     @Override
@@ -76,11 +82,15 @@ public class SatelliteDosimeter extends SatelliteBase {
         NBTTagCompound readingsNBT = new NBTTagCompound();
         readings.writeToNBT(readingsNBT);
         nbt.setTag("readings", readingsNBT);
+        NBTTagCompound diffNBT = new NBTTagCompound();
+        differential.writeToNBT(diffNBT);
+        nbt.setTag("differential", diffNBT);
     }
 
     @Override
     public void readFromNBT(NBTTagCompound nbt) {
         super.readFromNBT(nbt);
         readings.readFromNBT(nbt.getCompoundTag("readings"));
+        differential.readFromNBT(nbt.getCompoundTag("differential"));
     }
 }

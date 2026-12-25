@@ -123,7 +123,9 @@ public class ModuleSatelliteReadout extends ModuleBase {
             font.drawString(tr("msg.satctrlcenter.norows"), guiOffsetX + MARGIN, guiOffsetY + CONTENT_TOP, color);
             return;
         }
-        drawLegend(font, layout);
+        if (layout.blockCols > 0 && layout.blockRows > 0) {
+            drawLegend(font, layout);
+        }
         drawLog(font, layout);
     }
 
@@ -207,8 +209,10 @@ public class ModuleSatelliteReadout extends ModuleBase {
         int width = viewport.getScaledWidth();
         int height = viewport.getScaledHeight();
         Set<HeldModel.Region> crossed = tile.readout().crossedRegions();
+        int logWidth = Math.max(LOG_WIDTH_MIN, Math.min(LOG_WIDTH_MAX, width / LOG_WIDTH_FRACTION));
         if (crossed.isEmpty()) {
-            return new Layout(width, height, 0, CONTENT_TOP, 0, 0, 0, 0, 0, 0, 0, 0, 0, true);
+            boolean hasRows = !tile.readout().rows().isEmpty();
+            return new Layout(width, height, MARGIN, CONTENT_TOP, 0, 0, 0, 0, 0, 0, 0, MARGIN, logWidth, !hasRows);
         }
         int minNorth = Integer.MAX_VALUE;
         int maxNorth = Integer.MIN_VALUE;
@@ -222,7 +226,6 @@ public class ModuleSatelliteReadout extends ModuleBase {
         }
         int blockCols = (maxEast - minEast + 1 + focus - 1) / focus;
         int blockRows = (maxNorth - minNorth + 1 + focus - 1) / focus;
-        int logWidth = Math.max(LOG_WIDTH_MIN, Math.min(LOG_WIDTH_MAX, width / LOG_WIDTH_FRACTION));
         int availWidth = width - 2 * MARGIN - GAP - logWidth;
         int availHeight = height - CONTENT_TOP - MARGIN;
         int cell = Math.max(1, Math.min(MAX_CELL, Math.min(availWidth / Math.max(1, blockCols),
@@ -408,12 +411,17 @@ public class ModuleSatelliteReadout extends ModuleBase {
             y += font.FONT_HEIGHT;
         }
         y += 2;
+        y = drawDiffFraming(font, layout, x, y);
         List<TerminalReadout.Row> rows = readout.rows();
         int visible = Math.max(0, (layout.height - MARGIN - y) / font.FONT_HEIGHT - 1);
         int shown = 0;
         for (int i = rows.size() - 1; i >= 0 && shown < visible; i--) {
             TerminalReadout.Row row = rows.get(i);
-            String line = row.tick + (row.fromProbe ? " " + tr("msg.satctrlcenter.row.probe") : "") + "  " + valueOf(row);
+            String diffTag = row.fromProbe ? tr("msg.satctrlcenter.row.probe") : "";
+            if (row.kind == TerminalReadout.Kind.DIFFERENTIAL && row.rescued()) {
+                diffTag = (diffTag + " " + tr("msg.satctrlcenter.row.rescued")).trim();
+            }
+            String line = row.kind == TerminalReadout.Kind.DIFFERENTIAL ? valueOf(row) + "  " + row.tick + (diffTag.isEmpty() ? "" : " " + diffTag) : row.tick + (diffTag.isEmpty() ? "" : " " + diffTag) + "  " + valueOf(row);
             font.drawString(font.trimStringToWidth(line, layout.logWidth), x, y, color);
             y += font.FONT_HEIGHT;
             shown++;
@@ -421,6 +429,49 @@ public class ModuleSatelliteReadout extends ModuleBase {
         if (rows.size() > shown) {
             font.drawString("+" + (rows.size() - shown) + " " + tr("msg.satctrlcenter.log.older"), x, y, color);
         }
+    }
+
+    /** Framing lines above the log when differential rows are held; computed from layout each frame, storing nothing. */
+    private int drawDiffFraming(FontRenderer font, Layout layout, int x, int y) {
+        List<TerminalReadout.Row> all = tile.readout().rows();
+        TerminalReadout.Row latestDiff = null;
+        boolean anyOverrange = false;
+        for (TerminalReadout.Row r : all) {
+            if (r.kind == TerminalReadout.Kind.DIFFERENTIAL) {
+                latestDiff = r;
+                if (r.overrange()) {
+                    anyOverrange = true;
+                }
+            }
+        }
+        if (latestDiff == null) {
+            return y;
+        }
+        List<String> texts = new ArrayList<>();
+        if (anyOverrange) {
+            texts.add(tr("msg.satctrlcenter.diff.invalid"));
+        }
+        texts.add(tr("msg.satctrlcenter.row.diff") + " " + latestDiff.valueText());
+        texts.add(String.format(Locale.ROOT, "%.2e %s", latestDiff.rangeLimitS2().orElse(Double.NaN),
+                dev.stannismod.stellurgy.environment.ComparatorModel.UNIT_GRADIENT_S2)
+                + " " + tr("msg.satctrlcenter.diff.range"));
+        texts.add(tr("msg.satctrlcenter.diff.framing"));
+        texts.add(tr("msg.satctrlcenter.diff.hypothesis"));
+        if (anyOverrange) {
+            texts.add(tr("msg.satctrlcenter.diff.service"));
+        }
+        int availLines = (layout.height - MARGIN - y) / font.FONT_HEIGHT;
+        int maxLines = Math.max(0, Math.min(texts.size(), availLines - 6));
+        int drawn = 0;
+        for (String text : texts) {
+            if (drawn >= maxLines) {
+                break;
+            }
+            font.drawString(font.trimStringToWidth(text, layout.logWidth), x, y, color);
+            y += font.FONT_HEIGHT;
+            drawn++;
+        }
+        return y + 2;
     }
 
     /** What a row shows of itself, in the log and a tooltip alike. */
@@ -434,6 +485,14 @@ public class ModuleSatelliteReadout extends ModuleBase {
                 return row.gyPerS().isPresent()
                         ? String.format(Locale.ROOT, "%.2e Gy/s", row.gyPerS().getAsDouble())
                         : tr("msg.satctrlcenter.row.absent");
+            case DIFFERENTIAL:
+                if (!row.residualS2().isPresent()) {
+                    return tr("msg.satctrlcenter.row.absent");
+                }
+                if (row.overrange()) {
+                    return tr("msg.satctrlcenter.row.overrange") + " " + dev.stannismod.stellurgy.environment.ComparatorModel.UNIT_GRADIENT_S2;
+                }
+                return tr("msg.satctrlcenter.row.diff") + " " + row.valueText();
             default:
                 return tr("msg.satctrlcenter.row.lost") + " " + row.count;
         }

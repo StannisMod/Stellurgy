@@ -8,6 +8,7 @@ import dev.stannismod.stellurgy.satellite.DoseReadings;
 import dev.stannismod.stellurgy.satellite.Downlink;
 import dev.stannismod.stellurgy.satellite.FailureJournal;
 import dev.stannismod.stellurgy.satellite.HeldModel;
+import dev.stannismod.stellurgy.satellite.DifferentialReadings;
 import net.minecraft.nbt.NBTTagCompound;
 import net.minecraft.nbt.NBTTagList;
 
@@ -65,7 +66,8 @@ public final class TerminalReadout {
         DATA_LOST,
         PART_FAILED,
         DATA_OVERFLOWED,
-        DOSE_RATE
+        DOSE_RATE,
+        DIFFERENTIAL
     }
 
     /** One downloaded row. Immutable. */
@@ -88,9 +90,24 @@ public final class TerminalReadout {
         private final double electronGyPerS;
         private final double northRad;
         private final double eastRad;
+        private final double residualS2;
+        private final double rangeLimitS2;
+        private final double uncertaintyS2;
+        private final double xGS4PerM2;
+        private final double xET2PerM2;
+        private final boolean overrange;
+        private final boolean rescued;
 
         Row(long tick, double phaseRad, Kind kind, @Nullable Mode mode, int count, int slot, double gyPerS,
             double northRad, double eastRad, boolean fromProbe, double protonGyPerS, double electronGyPerS) {
+            this(tick, phaseRad, kind, mode, count, slot, gyPerS, northRad, eastRad, fromProbe, protonGyPerS, electronGyPerS,
+                    Double.NaN, Double.NaN, Double.NaN, Double.NaN, Double.NaN, false, false);
+        }
+
+        Row(long tick, double phaseRad, Kind kind, @Nullable Mode mode, int count, int slot, double gyPerS,
+            double northRad, double eastRad, boolean fromProbe, double protonGyPerS, double electronGyPerS,
+            double residualS2, double rangeLimitS2, double uncertaintyS2, double xGS4PerM2, double xET2PerM2,
+            boolean overrange, boolean rescued) {
             this.tick = tick;
             this.phaseRad = phaseRad;
             this.kind = kind;
@@ -104,6 +121,13 @@ public final class TerminalReadout {
             this.northRad = northRad;
             this.eastRad = eastRad;
             this.fromProbe = fromProbe;
+            this.residualS2 = residualS2;
+            this.rangeLimitS2 = rangeLimitS2;
+            this.uncertaintyS2 = uncertaintyS2;
+            this.xGS4PerM2 = xGS4PerM2;
+            this.xET2PerM2 = xET2PerM2;
+            this.overrange = overrange;
+            this.rescued = rescued;
         }
 
         /** A reading's dose rate, Gy/s; empty for a failure, and for a reading that found none here. */
@@ -119,6 +143,47 @@ public final class TerminalReadout {
         /** Electron contribution actually measured; a total-only probe record cannot supply it. */
         public OptionalDouble electronGyPerS() {
             return Double.isNaN(electronGyPerS) ? OptionalDouble.empty() : OptionalDouble.of(electronGyPerS);
+        }
+
+        /** Differential residual gradient yPhi, s^-2; empty when this row is not a differential row or carries none. */
+        public OptionalDouble residualS2() {
+            return Double.isNaN(residualS2) ? OptionalDouble.empty() : OptionalDouble.of(residualS2);
+        }
+
+        /** Installed differential range limit, s^-2; empty when absent. */
+        public OptionalDouble rangeLimitS2() {
+            return Double.isNaN(rangeLimitS2) ? OptionalDouble.empty() : OptionalDouble.of(rangeLimitS2);
+        }
+
+        /** Stated differential uncertainty over the window, s^-2; empty when absent. */
+        public OptionalDouble uncertaintyS2() {
+            return Double.isNaN(uncertaintyS2) ? OptionalDouble.empty() : OptionalDouble.of(uncertaintyS2);
+        }
+
+        /** Measured axial gravity-tidal regressor, s^-4 m^-2; empty when absent. */
+        public OptionalDouble xGS4PerM2() {
+            return Double.isNaN(xGS4PerM2) ? OptionalDouble.empty() : OptionalDouble.of(xGS4PerM2);
+        }
+
+        /** Measured axial Maxwell regressor, T^2 m^-2; empty when absent. */
+        public OptionalDouble xET2PerM2() {
+            return Double.isNaN(xET2PerM2) ? OptionalDouble.empty() : OptionalDouble.of(xET2PerM2);
+        }
+
+        /** Whether this differential row saturated the installed range limit. */
+        public boolean overrange() {
+            return overrange;
+        }
+
+        /** Whether this row came from a proximity-rescued flight-recorder copy. */
+        public boolean rescued() {
+            return rescued;
+        }
+
+        /** The differential residual formatted with its unit, s^-2, locale-independent. */
+        public String valueText() {
+            double residual = residualS2().getAsDouble();
+            return String.format(java.util.Locale.ROOT, "%.2e %s", residual, dev.stannismod.stellurgy.environment.ComparatorModel.UNIT_GRADIENT_S2);
         }
 
         /** The region under the satellite at {@link #tick}. */
@@ -187,6 +252,7 @@ public final class TerminalReadout {
     private long satelliteId = -1L;
     private long journalNext;
     private long readingsNext;
+    private long differentialNext;
     private Contact last = new Contact(0, 0, 0, 0, 0L, 0, 0, 0);
 
     /**
@@ -195,14 +261,18 @@ public final class TerminalReadout {
      * under the satellite. {@code tailCapacity} is how many raw rows this contact may hold — a bound on
      * storage, not a physical quantity; zero holds the aggregates only. Another satellite than the last one
      * read starts afresh: its rows AND its aggregates replace the old ones, since a table mixing two orbits
-     * correlates nothing.
+     * correlates nothing. Differential entries from the satellite's differential stream (when non-null)
+     * join the satellite's rows and the reading count of this contact; {@code missed} sums journal, dose and
+     * differential dropped-before-fetch deltas.
      */
     public Contact take(long satelliteId, FailureJournal journal, @Nullable DoseReadings readings, int received,
-                        int powerPerTick, int aboard, int capacity, GroundTrack track, int tailCapacity) {
+                        int powerPerTick, int aboard, int capacity, GroundTrack track, int tailCapacity,
+                        @Nullable DifferentialReadings differential) {
         if (satelliteId != this.satelliteId) {
             this.satelliteId = satelliteId;
             journalNext = 0L;
             readingsNext = 0L;
+            differentialNext = 0L;
             rows.clear();
             satelliteAggregates.clear();
             java.util.Arrays.fill(satelliteTotals, HeldModel.Tally.EMPTY);
@@ -229,6 +299,14 @@ public final class TerminalReadout {
                 read++;
             }
             readingsNext = readings.recorded();
+        }
+        if (differential != null) {
+            missed += Math.max(0L, differential.dropped() - differentialNext);
+            for (DifferentialReadings.Entry d : differential.since(differentialNext)) {
+                fresh.add(placedDifferential(track, d, false, false));
+                read++;
+            }
+            differentialNext = differential.recorded();
         }
         // A contact's failures and readings interleave in time; the tail is read by time.
         fresh.sort(Comparator.comparingLong(row -> row.tick));
@@ -265,6 +343,12 @@ public final class TerminalReadout {
         for (DoseReadings.Reading r : record.get().readings().readings()) {
             held.add(placedReading(track, r, true));
         }
+
+        if (record.get().differential() != null) {
+            for (DifferentialReadings.Entry d : record.get().differential().entries()) {
+                held.add(placedDifferential(track, d, true, record.get().rescued()));
+            }
+        }
         held.sort(Comparator.comparingLong(row -> row.tick));
         // Held whole: the record is already bounded, by its own journal's and readings' capacities.
         for (Row row : held) {
@@ -292,6 +376,13 @@ public final class TerminalReadout {
         return new Row(reading.tick, reading.phaseRad, Kind.DOSE_RATE, Mode.MEASUREMENT, 0, -1,
                 reading.gyPerS().orElse(Double.NaN), under.northRad, under.eastRad, fromProbe,
                 reading.protonGyPerS().orElse(Double.NaN), reading.electronGyPerS().orElse(Double.NaN));
+    }
+
+    private static Row placedDifferential(GroundTrack track, DifferentialReadings.Entry d, boolean fromProbe, boolean rescued) {
+        Downlink.GroundPoint under = track.at(d.tick);
+        return new Row(d.tick, d.phaseRad, Kind.DIFFERENTIAL, Mode.MEASUREMENT, 0, -1, Double.NaN, under.northRad, under.eastRad,
+                fromProbe, Double.NaN, Double.NaN, d.residualS2, d.rangeLimitS2, d.uncertaintyS2, d.xGS4PerM2, d.xET2PerM2,
+                d.overrange, rescued);
     }
 
     /**
@@ -419,6 +510,7 @@ public final class TerminalReadout {
         nbt.setLong("satellite", satelliteId);
         nbt.setLong("journalNext", journalNext);
         nbt.setLong("readingsNext", readingsNext);
+        nbt.setLong("differentialNext", differentialNext);
         nbt.setLong("dropped", droppedRows);
         nbt.setTag("rows", writeRows(rows));
         nbt.setTag("probeRows", writeRows(probeRows));
@@ -457,6 +549,15 @@ public final class TerminalReadout {
             }
             tag.setDouble("north", r.northRad);
             tag.setDouble("east", r.eastRad);
+            if (r.kind == Kind.DIFFERENTIAL) {
+                tag.setDouble("residual", r.residualS2);
+                tag.setDouble("rangeLimit", r.rangeLimitS2);
+                tag.setDouble("uncertainty", r.uncertaintyS2);
+                tag.setDouble("xG", r.xGS4PerM2);
+                tag.setDouble("xE", r.xET2PerM2);
+                tag.setBoolean("overrange", r.overrange);
+                tag.setBoolean("rescued", r.rescued);
+            }
             list.appendTag(tag);
         }
         return list;
@@ -466,13 +567,23 @@ public final class TerminalReadout {
         into.clear();
         for (int i = 0; i < list.tagCount(); i++) {
             NBTTagCompound tag = list.getCompoundTagAt(i);
-            into.addLast(new Row(tag.getLong("tick"), tag.getDouble("phase"), Kind.values()[tag.getByte("kind")],
-                    tag.hasKey("mode") ? Mode.values()[tag.getByte("mode")] : null,
-                    tag.getInteger("count"), tag.getByte("slot"), tag.hasKey("rate") ? tag.getDouble("rate") : Double.NaN,
-                    tag.getDouble("north"), tag.getDouble("east"), fromProbe,
-                    tag.hasKey("protonRate") ? tag.getDouble("protonRate") : Double.NaN,
-                    tag.hasKey("electronRate") ? tag.getDouble("electronRate") : Double.NaN));
+            into.addLast(rowFromTag(tag, fromProbe));
         }
+    }
+
+    private static Row rowFromTag(NBTTagCompound tag, boolean fromProbe) {
+        return new Row(tag.getLong("tick"), tag.getDouble("phase"), Kind.values()[tag.getByte("kind")],
+                tag.hasKey("mode") ? Mode.values()[tag.getByte("mode")] : null,
+                tag.getInteger("count"), tag.getByte("slot"), tag.hasKey("rate") ? tag.getDouble("rate") : Double.NaN,
+                tag.getDouble("north"), tag.getDouble("east"), fromProbe,
+                tag.hasKey("protonRate") ? tag.getDouble("protonRate") : Double.NaN,
+                tag.hasKey("electronRate") ? tag.getDouble("electronRate") : Double.NaN,
+                tag.hasKey("residual") ? tag.getDouble("residual") : Double.NaN,
+                tag.hasKey("rangeLimit") ? tag.getDouble("rangeLimit") : Double.NaN,
+                tag.hasKey("uncertainty") ? tag.getDouble("uncertainty") : Double.NaN,
+                tag.hasKey("xG") ? tag.getDouble("xG") : Double.NaN,
+                tag.hasKey("xE") ? tag.getDouble("xE") : Double.NaN,
+                tag.getBoolean("overrange"), tag.getBoolean("rescued"));
     }
 
     /** One aggregate entry: the region, the mode, and the fold itself. A region absent from the list holds
@@ -513,6 +624,7 @@ public final class TerminalReadout {
         satelliteId = nbt.hasKey("satellite") ? nbt.getLong("satellite") : -1L;
         journalNext = nbt.getLong("journalNext");
         readingsNext = nbt.getLong("readingsNext");
+        differentialNext = nbt.getLong("differentialNext");
         droppedRows = nbt.getLong("dropped");
         readRows(nbt.getTagList("rows", 10), rows, false);
         readRows(nbt.getTagList("probeRows", 10), probeRows, true);

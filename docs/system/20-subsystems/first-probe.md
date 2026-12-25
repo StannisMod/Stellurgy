@@ -48,7 +48,7 @@ world's drawings holder (client-render, `ClientWorldDrawings`).
 - **MECH-PRB-01 The record is the probe's life under the dose law.** `ProbeRecord.lived` steps the satellite
   accrual over the probe's orbit one segment at a time, with the probe's parts — a dosimeter as its primary
   function and a solar panel — and stops at the segment the dosimeter stops in, or at the end tick
-  (`ProbeRecord.java:79`). The probe is released `AGE_TICKS` before the clock's zero and its record runs to
+  (`ProbeRecord.java:72-97`). The probe is released `AGE_TICKS` before the clock's zero and its record runs to
   the zero (`FirstProbe.java:29`), so a probe that dies in the belt carries a record that breaks off at its
   death. Its orbit is circular, its radius drawn between 1.3 and 1.7 body radii and its inclination below 40°
   from the world's seed (`FirstProbe.java:99`) — inside the inner belt's shells. The record keeps the orbit
@@ -95,8 +95,8 @@ world's drawings holder (client-render, `ClientWorldDrawings`).
   transmitter.
 - **MECH-PRB-07 The record on a terminal, and a pack's additions.** A flight recorder in a satellite
   terminal's data slot puts the record — and what a pack added — beside the satellite's rows
-  (`TileSatelliteTerminal.java:336`, `TerminalReadout.java:192`; satellite owns the table) — put there by
-  the player in the terminal's screen, whose data slot asks the terminal (`TileSatelliteTerminal.java:388`). A pack's file,
+  (`TerminalReadout.java:325-358`, `TileSatelliteTerminal.java:502-508`; satellite owns the table) — put there by
+  the player in the terminal's screen, whose data slot admits it (`TileSatelliteTerminal.java:139-144`). A pack's file,
   `firstProbe.json` in the mod's config folder, is read at the entry and stored beside the core record under
   its own key (`ProbeFallDriver.java:240`); a missing or unreadable file adds nothing, the second logged.
 
@@ -104,7 +104,7 @@ world's drawings holder (client-render, `ClientWorldDrawings`).
 
 | key | owner | holds |
 |---|---|---|
-| `orbit`, `sidereal`, `turnAtZero`, `journal`, `readings`, `diedAt` | `ProbeRecord#writeToNBT` | the record; `diedAt` absent while the probe outlived it, `orbit` absent for a body the universe does not name |
+| `orbit`, `sidereal`, `turnAtZero`, `journal`, `readings`, `diedAt`, optional `differential`, `rescued` (true only) | `ProbeRecord#writeToNBT` | the record; `diedAt` absent while the probe outlived it, `orbit` absent for a body the universe does not name, `differential` and `rescued` written only when non-null / true (C1) |
 | `pack` (`notes`, `readings`) | `ProbePack#writeToNBT`, beside a record | what a pack added |
 | `firstLogin`, `phase`, `fall`, `laid` | `ProbeFall` (global storage, `stellurgyFirstProbe`) | the save's one fall |
 | `dim`, `entry`, `landing`, `heading`, `radius`, `gravity`, `atmosphere`, `line`, `player`, `record` | `ProbeFall.Fall` | the fall's inputs |
@@ -203,6 +203,26 @@ world's drawings holder (client-render, `ClientWorldDrawings`).
   REGIONS: `no pack`, `pack`. Pinned by `ProbeJointsTest#aPackOnlyAddsToTheRecord`. FOR: maintainer
   2026-10-26, the same ruling, on the recommendation that a pack file may attach rows or text and that with
   no pack the core record is whole.
+
+- **INV-PRB-16 [T][SYS] A rescued record carries its differential stream and flag without changing lived records**
+  `writeToNBT` of a snapshot record writes `differential` and `rescued` and `readFromNBT` restores a
+  non-null `differential()` whose entry count, `dropped()`, `recorded()` and `tripped()` equal the
+  source stream's, with each retained entry matching `tick`, `phaseRad` bits, `residualS2` bits,
+  `uncertaintyS2` bits, `rangeLimitS2` bits, `xGS4PerM2` bits, `xET2PerM2` bits, `overrange`, `control`
+  and `record` (`equals`), while the record's `rescued()` is true and `diedAt()` is empty
+  (`ProbeRecord.java:166-191`, `ProbeRecord.java:193-207`, `DifferentialReadings.java:120-143`,
+  `DifferentialReadings.java:150-162`). A `lived` record writes neither `rescued` nor `differential` and
+  reads back `rescued() == false` and `differential() == null` (`ProbeRecord.java:72-97`).
+  `ProbeRecord.snapshot` returns a record with `rescued()` true, `diedAt()` empty and `orbit()`/`turn()`
+  present whose `differential()`, `readings()` and `journal()` are fresh instances distinct from the
+  source's, freeze `differential.recorded()` at its snapshot value (unchanged after the source's
+  differential and dose counts grow by further accrual) and carry the source differential's latch state
+  (`ProbeRecord.java:141-164`). Snapshotting null streams yields non-null `readings()` and `journal()`
+  with `differential() == null` and `rescued()` true.
+  FOR: maintainer ratification of 2026-12-12 «Одобряю пудинги, делаем» (gloss: approve the puddings,
+  let's do it) for proximity retrieval copying the flight recorder's retained record
+  Pinned by `ProbeLawsTest#aRescuedProbeRecordKeepsItsDifferentialAndFlagThroughTheRecordFormat` and
+  `ProbeLawsTest#aSnapshotRecordIsDetachedFromItsSourceAndFlaggedRescued`.
 
 ## Failure modes & edge cases
 

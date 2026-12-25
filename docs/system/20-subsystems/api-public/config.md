@@ -70,7 +70,7 @@ Copy constructor iterates `@ConfigProperty` fields sorted by name and shallow-co
 - **INV-API-04 [T][BEH]** A connected client's `stationSize` uses the server's build radius instead of
   its local value (`PacketConfigSync.java:42-45`, `ClientProxy.java:592-600`). The disk option defaults
   to 1024 blocks and warns that changing it after stations exist damages those stations
-  (`StellurgyConfiguration.java:948`) `[V]`.
+  (`StellurgyConfiguration.java:932`) `[V]`.
   Pinned by `ModPacketDeliveryClientGroupTest#aServerStationRadiusReplacesTheLocalRadiusOnConnection`.
 - **INV-API-05 [T][SYS]** `readConfigFromNetwork` returns early (`return this`) on the first field whose
   hashCode does not match (`:1038-1039`), and the terminator loop
@@ -96,8 +96,8 @@ Copy constructor iterates `@ConfigProperty` fields sorted by name and shallow-co
 `wearTankLeakChanceMax†`, `wearTankLeakFuelLoss†`,
 `wearSeatBlockStageFraction†`, `partsWearSystem`, `increaseWearIntensityProb`, `blackListRocketBlocks`.
 
-**Comparator Instrument** (`COMPARATOR`, `StellurgyConfiguration.java:56`, fields `StellurgyConfiguration.java:296-336`,
-disk reads in `loadPreInit` `StellurgyConfiguration.java:1244-1251`):
+**Comparator Instrument** (`COMPARATOR`, `StellurgyConfiguration.java:56`, fields `StellurgyConfiguration.java:318-358`,
+disk reads in `loadPreInit` `StellurgyConfiguration.java:1004-1277`):
 `comparatorLeakFractionBase`, `comparatorBaseRangeS2`, `comparatorRangePerModuleS2`,
 `comparatorDefaultDwellTicks`, `comparatorPowerPerTickRF`, `comparatorBatteryCapacityRF`,
 `comparatorMaxBaselineBlocks`, `comparatorArmMassKg` — all eight carry `@ConfigProperty` with
@@ -160,7 +160,7 @@ defaults. Both are dead config fields.
 ## Failure modes & edge cases
 
 - A remote server's nondefault `spaceDimId` is adopted but not registered with client Forge:
-  `Stellurgy.java:1702` registers the local startup id, while `ServerView.adoptServerConfig:89-95`
+  `Stellurgy.java:1703` registers the local startup id, while `ServerView.adoptServerConfig:89-95`
   only stores the received configuration. A respawn into the remote id then fails with a missing
   provider type. `ModPacketDeliveryClientGroupTest#aNondefaultStationIdIsAdoptedButRemainsAbsentFromClientForge`
   characterizes the adopted id and missing registration; it deliberately does not call that healthy.

@@ -5,6 +5,9 @@ import dev.stannismod.stellurgy.environment.LocalEnvironment;
 import dev.stannismod.stellurgy.environment.PlanetEnvironment;
 import dev.stannismod.stellurgy.environment.TrappedDose;
 import dev.stannismod.stellurgy.util.AstronomicalBodyHelper;
+import dev.stannismod.stellurgy.environment.ComparatorModel;
+import dev.stannismod.stellurgy.environment.ControlConfiguration;
+import dev.stannismod.stellurgy.hyperdrive.DriveEvidenceRequirement;
 import org.joml.Vector3d;
 import org.joml.Vector3dc;
 
@@ -32,6 +35,10 @@ public final class SatelliteAccrual {
      * period, so 64 put six or more segments inside it. A bound on work, not a physical quantity.
      */
     public static final int SEGMENTS_PER_PERIOD = 64;
+    /** Arm separation of the orbital differential instrument, metres; enters only the uncertainty floor, never the residual. */
+    public static final double DIFFERENTIAL_BASELINE_M = 10.0d;
+    /** Classical axial tidal leakage fraction of the orbital instrument, dimensionless fraction entering the systematic floor. */
+    public static final double ORBITAL_DIFFERENTIAL_LEAK_FRACTION = 0.01d;
     /** What every satellite spends on keeping itself alive, per tick, before any instrument: its upkeep. */
     public static final double UPKEEP_PER_TICK = 1d;
     /**
@@ -150,12 +157,23 @@ public final class SatelliteAccrual {
         final double collectionTicks;
         /** Power the instrument draws per tick while it works. */
         final double drawPerTick;
+        /** Whether this payload measures the differential gradiometer channel. */
+        final boolean readsDifferential;
 
         public Payload(boolean collectsData, boolean readsDose, double collectionTicks, double drawPerTick) {
             this.collectsData = collectsData;
             this.readsDose = readsDose;
             this.collectionTicks = collectionTicks;
             this.drawPerTick = drawPerTick;
+            this.readsDifferential = false;
+        }
+
+        public Payload(boolean collectsData, boolean readsDose, double collectionTicks, double drawPerTick, boolean readsDifferential) {
+            this.collectsData = collectsData;
+            this.readsDose = readsDose;
+            this.collectionTicks = collectionTicks;
+            this.drawPerTick = drawPerTick;
+            this.readsDifferential = readsDifferential;
         }
 
         public double collectionTicks() {
@@ -177,6 +195,9 @@ public final class SatelliteAccrual {
         final FailureJournal journal;
         /** {@code null} for a satellite that carries no dosimeter. */
         final DoseReadings readings;
+        /** {@code null} for a satellite carrying no differential channel. */
+        final DifferentialReadings differential;
+        final double rangeLimitS2;
 
         public State(long segmentsDone, double energy, double energyCap, long data, double collectionCarry,
                      FailureJournal journal, DoseReadings readings) {
@@ -187,6 +208,21 @@ public final class SatelliteAccrual {
             this.collectionCarry = collectionCarry;
             this.journal = journal;
             this.readings = readings;
+            this.differential = null;
+            this.rangeLimitS2 = 0d;
+        }
+
+        public State(long segmentsDone, double energy, double energyCap, long data, double collectionCarry,
+                     FailureJournal journal, DoseReadings readings, DifferentialReadings differential, double rangeLimitS2) {
+            this.segmentsDone = segmentsDone;
+            this.energy = energy;
+            this.energyCap = energyCap;
+            this.data = data;
+            this.collectionCarry = collectionCarry;
+            this.journal = journal;
+            this.readings = readings;
+            this.differential = differential;
+            this.rangeLimitS2 = rangeLimitS2;
         }
 
         public long segmentsDone() {
@@ -212,6 +248,16 @@ public final class SatelliteAccrual {
         /** {@code null} for a satellite that carries no dosimeter. */
         public DoseReadings readings() {
             return readings;
+        }
+
+        /** @return retained differential readings, or null when this state has no differential channel. */
+        public DifferentialReadings differential() {
+            return differential;
+        }
+
+        /** Installed differential range limit in s^-2; non-positive disables the differential block. */
+        public double rangeLimitS2() {
+            return rangeLimitS2;
         }
     }
 
@@ -291,6 +337,19 @@ public final class SatelliteAccrual {
             if (works && payload.readsDose && here.isPresent()) {
                 Optional<TrappedDose> rate = here.get().trappedDose();
                 state.readings.record(mid, phase, rate);
+            }
+
+            if (works && payload.readsDifferential && state.differential != null && state.rangeLimitS2 > 0d && !state.differential.tripped() && here.isPresent()) {
+                ComparatorModel.Outcome diffOutcome = ComparatorModel.read(
+                        (p, t) -> body.environment.get().sample(p, t), position, position, mid,
+                        DIFFERENTIAL_BASELINE_M, 0d, step, AstronomicalBodyHelper.SECONDS_PER_TICK,
+                        ControlConfiguration.NOMINAL, state.rangeLimitS2, ORBITAL_DIFFERENTIAL_LEAK_FRACTION, 0d,
+                        DriveEvidenceRequirement.READING_INSTRUMENT_CLASS);
+                if (diffOutcome.status() == ComparatorModel.Status.RECORDED) {
+                    state.differential.record(mid, phase, false, diffOutcome.residualS2(), diffOutcome.uncertaintyS2(), state.rangeLimitS2, diffOutcome.xGS4PerM2(), diffOutcome.xET2PerM2(), diffOutcome.record(), ControlConfiguration.NOMINAL.name());
+                } else if (diffOutcome.status() == ComparatorModel.Status.OVER_RANGE) {
+                    state.differential.record(mid, phase, true, diffOutcome.residualS2(), diffOutcome.uncertaintyS2(), state.rangeLimitS2, diffOutcome.xGS4PerM2(), diffOutcome.xET2PerM2(), null, ControlConfiguration.NOMINAL.name());
+                }
             }
 
             // Wear, and the parts it stops.

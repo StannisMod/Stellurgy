@@ -191,7 +191,7 @@ holds (a measurement is the vocabulary of `DataType`).
   Companion positions are the chart's block deltas carried into the sample's frame the way `starDirection`
   carries them — x stays x, the cell's Y is the spin axis, its Z is −y — at 250 m a chart block, read at
   the asked tick. Pinned by `PlanetEnvironmentLawsTest#theEnvironmentAboutABodyNamesItsMoonsAndItsDominantStar`.
-  `SatelliteLife.java:286-365`. FOR: C24's BODY-15 — a site predicate's sample is only as wide as
+  `SatelliteLife.java:302-381`. FOR: C24's BODY-15 — a site predicate's sample is only as wide as
   the chain that names a body's companions.
 - **MECH-ENV-13 [T][SYS] The saddle-site predicate.** A CONJUNCTION over one sample, in the order
   the legs fail: the tidal gradient at least the one-hour gradiometer floor (MECH-ENV-19) — the
@@ -394,7 +394,7 @@ None. Every value is derived on demand from its inputs; nothing reaches NBT, the
   refusal nor a missing-gravity refusal produces a `MeasurementRecord` (`ComparatorModel.java:239-242,251-256,276-280`). It holds
   no state, reads no config and never touches a carrier — the caller (`TileComparatorController` under
   `multiblock-machines`, C37) supplies baseline, isolation, window length, range limit, leak fraction
-  and arm mass. Clauses `CMP-13`…`CMP-23` in [C37](../30-contracts/C37-the-comparator-instrument.md).
+   and arm mass. `Outcome` exposes the measured `xG`/`xE` via `xGS4PerM2()`/`xET2PerM2()` and on `OVER_RANGE` keeps them finite (measured before refusal) beside the residual while `record()` is null, with `NaN` on a refusal that took no reading (`ComparatorModel.java:276-279`, `ComparatorModel.java:379-383`, `ComparatorModel.java:417-419`, `ComparatorModel.java:374-377`; C37 `CMP-30`). Clauses `CMP-13`…`CMP-23` in [C37](../30-contracts/C37-the-comparator-instrument.md).
 
 ## Failure modes & edge cases
 
@@ -429,7 +429,7 @@ INV-ENV-01..08, MECH-ENV-06..12 → `PlanetEnvironmentLawsTest`.
 MECH-ENV-13..14, INV-ENV-09 → the predicate pins of `PlanetEnvironmentLawsTest`.
 MECH-ENV-15..19, INV-ENV-10..11, C33's DIFF-1..10 → `DifferentialResponseLawTest`.
 MECH-ENV-20 → `PointMassGravityTest`.
-MECH-ENV-21 and C37 `CMP-13`…`CMP-23`, `CMP-28`…`CMP-29` → `ComparatorModelTest` (method list in C37).
+MECH-ENV-21 and C37 `CMP-13`…`CMP-23`, `CMP-28`…`CMP-30` → `ComparatorModelTest` (method list in C37).
 
 ## Open questions
 

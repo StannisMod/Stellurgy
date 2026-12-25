@@ -317,7 +317,11 @@ packets (network-wire), `BiomeHandler`/`TerraformingHelper`/`WeightEngine`/
   under the probe on its own orbit, its aggregates folded under its own key; a probe reading's
   expectation is drawn from the probe's readings only; taken out, the recorder takes its rows with it
   (first-probe MECH-PRB-07; `TerminalReadout.java`, `holdRecord`). The readout contract is **C35**
-  (SEG-1..SEG-5). Readings, never a conclusion. The client draws both pages from the
+  (SEG-1..SEG-6). Satellite differential entries join its rows as `DIFFERENTIAL` rows brought once per
+  entry by `take` under their own cursor (`differentialNext`), never folded into dose expectations, and
+  formatted with the `s^-2` unit and the `OVER_RANGE` marker on overload (`TerminalReadout.java:303-309`,
+  `TerminalReadout.java:381-386`, `ModuleSatelliteReadout.java:488-495`).
+  Readings, never a conclusion. The client draws both pages from the
   terminal's own copy, which the server sends whenever the outcome changes or a contact brings anything;
   after each update the copy holds the outcome, the last contact, the rows and the aggregates the
   server's terminal held when it sent it (`TileSatelliteTerminal.java`, `getUpdatePacket` /
@@ -350,10 +354,14 @@ node-start release saves exactly the keys it always did (C34-3); absent means no
 each part that has taken dose carries `radiationDose` (Gy) on its own item. Every satellite writes `life`
 {`segments`, `energyCarry`, `collectionCarry`, `journal` {`entries` [{`tick`, `phase`, `kind`, `count`,
 `slot`}], `dropped`}}; a dosimeter adds `readings` {`readings` [{`tick`, `phase`, `rate`?,
-`protonRate`?, `electronRate`?}], `dropped`}, a
-missing `rate` being "absent here". `equipmentSince` dates deployment or a real part change;
+`protonRate`?, `electronRate`?}], `dropped`} and a `differential` stream compound {`entries`
+[{`tick`, `phase`, `overrange`, `residual`, `uncertainty`, `rangeLimit`, `xG`, `xE`, `control`, optional `record`}],
+`dropped`, `tripped`} (`SatelliteDosimeter.java:80-88`, `DifferentialReadings.java:120-143`), a
+missing `rate` being absent dose (`C1`). `equipmentSince` dates deployment or a real part change;
 absence remains unknown. The parts' doses and the bounded dated journal/readings are retained.
-The terminal writes `outcome` and `readout` beside its `data` (keys in `C1-nbt-persistence`): its last try,
+The terminal writes `outcome` and `readout` beside its `data` (keys in `C1-nbt-persistence`): its last try
+(with `differentialNext` and `DIFFERENTIAL` rows carrying `residual`, `rangeLimit`, `uncertainty`, `xG`, `xE`,
+`overrange`, `rescued` — `C1`, C35 `SEG-6`),
 how far into its satellite's journal and readings it has read, by entry number, its rows (each reading
 row carrying its `mode` byte), both sources' aggregates — `aggregates` and `probeAggregates`, lists of
 {`region`, `mode`, `n`, `sum`, `squares`}, the per-region folds the picture is drawn from (C35 SEG-3) -
@@ -592,6 +600,27 @@ parameters (unit vectors as `Rotations`); its satellite id rides the spawn data.
   Pinned by `SatelliteClientGroupTest#bPreparationReadsNativeRecipesAndDatedPersonalStock`, comparing
   actual registered producer objects with the received client frame, including ingredient navigation,
   explicit refresh, own stock versus a nearby chest, hardware admission and the actual Build result.
+- **INV-SAT-51 [T][SYS] The differential channel latches only itself on overload and resumes on latch clear without losing held entries**
+  Within range, each differential-reading segment appends one entry with `overrange == false`, a
+  non-null raw-reading record (`kind` `RAW_READING`, `observedTick` equal to the entry's `tick`,
+  `origin` `gradiometer`) whose `value` bits equal the entry's residual bits, finite residual,
+  uncertainty and regressors, the installed range limit and `NOMINAL` control, leaves `tripped()` false
+  and advances segment count and dose readings equally; `since(first)` returns the retained entries from
+  that all-time position without mutating `recorded()` (`DifferentialReadings.java:114-118`,
+  `SatelliteAccrual.java:342-353`). An interval above the installed range limit appends one entry with
+  `overrange == true`, `record == null`, finite residual with `|residual| > rangeLimitS2`, finite
+  `xG`/`xE` and the installed limit, and sets `tripped` (`DifferentialReadings.java:75-83`). Once
+  tripped, further segments still advance segment count and dose recordings and leave the primary
+  functioning with no `PART_FAILED` journal entry when wear is off, while the differential retained
+  count and `recorded()` stay frozen. `clearProtectiveLatch()` sets `tripped` false; afterwards, under a
+  limit that admits the residual again, recording resumes with new non-overrange entries carrying
+  non-null records appended after the retained entries, whose prior tuples and `dropped()` are
+  unchanged.
+  FOR: maintainer ratification of 2026-12-12 «Одобряю пудинги, делаем» (gloss: approve the puddings,
+  let's do it) of the first-expedition package carrying the differential channel and overrange on the
+  baseline stated 2026-11-26 for physical servicing of range overload
+  Pinned by `SatelliteLawsTest#differentialAccrualLatchesOnlyItsOwnStreamAndLeavesDoseAlone` and
+  `SatelliteLawsTest#aLatchedDifferentialStreamResumesAfterResetWithoutLosingEntries`.
 - **INV-SAT-49 [T][BEH] The first assigned identity is an assembly too.** Native satellite identity
   0 is assigned, not an unassembled sentinel. An actual assembled item's tooltip identifies it and
   does not display the unassembled warning merely because its assigned id is zero. Negative ids
@@ -741,6 +770,73 @@ parameters (unit vectors as `Rotations`); its satellite id rides the spawn data.
   нельзя выпустить там, где стоит корабль?» — the equator-pinned standing point is an upstream
   deficiency, the fix is upstream.
 
+- **MECH-SAT-35 [V][BEH] Orbital differential range from RANGE modules, protective overload latch and physical servicing**
+  The already-registered `comparatorrange` block item carries `Property.RANGE` through `setRange(true)`
+  in `SatelliteRegistry` and is admitted into chassis module slots 1..6 and refused in core slot 0
+  (`Stellurgy.java:916`, `SatelliteProperties.java:66-69`, `ItemSatellite.java:59-78`).
+  On bring-up to the space clock `SatelliteLife` counts `RANGE` parts in slots 1..6 and computes
+  `rangeLimitS2` by `ComparatorModel.rangeLimitS2(rangeModules, base, perModule)` only when base is
+  positive and per-module is non-negative; otherwise `rangeLimitS2` is 0, which skips the differential
+  block in `SatelliteAccrual` while dose recording and segments continue. Per-module `0` is therefore a
+  base-only range law, not a channel switch (`SatelliteLife.java:209-220`,
+  `SatelliteAccrual.java:342-353`). Each working segment with a non-null stream and `tripped() == false`
+  evaluates `ComparatorModel.read` along the radial position axis (`axis` normalized by `read` itself,
+  `ComparatorModel.java:244`) with baseline `DIFFERENTIAL_BASELINE_M` (10 m), `0` isolation and arm
+  mass, `ORBITAL_DIFFERENTIAL_LEAK_FRACTION` (0.01), `NOMINAL` control and `gradiometer` origin;
+  `RECORDED` stores the residual, uncertainty, limit, regressors and measurement record, `OVER_RANGE`
+  stores the residual and regressors with `record` null and latches `tripped`
+  (`SatelliteAccrual.java:39`, `SatelliteAccrual.java:41`, `SatelliteAccrual.java:343-347`,
+  `SatelliteAccrual.java:348-352`).
+  The stream keeps at most `CAPACITY` (1024) retained entries and counts evictions in `dropped`;
+  `tripped` clears only via `clearProtectiveLatch()` and is never cleared by reading or by leaving
+  range. `SatelliteDosimeter` persists the stream as `differential` beside `readings` (NBT keys in C1).
+  Servicing policy: a server write to `OrbitalPartsInventory.store` that actually changes any slot
+  clears only the protective latch and keeps retained entries, `dropped` and `recorded()`; writing an
+  unchanged stack does not clear it (`DifferentialReadings.java:28`, `DifferentialReadings.java:75-83`,
+  `DifferentialReadings.java:94-96`, `SatelliteDosimeter.java:80-88`, `SatelliteDosimeter.java:91-95`,
+  `OrbitalPartsInventory.java:58-79`). Satellite `life` also reports `differentialRecorded`,
+  `differentialDropped`, `differentialOverrange` (retained overrange count) and `differentialTripped`
+  without bringing the satellite up to date (`SatelliteVerbs.java:1698-1701`). Four `SATELLITE` knobs
+  (`C4`) govern base range, per-module range, rescue radius and rescue hold seconds. [V]
+  Pinned by `SatelliteOnItsOrbitGroupTest#installedRangeModulesRaiseTheOrbitDifferentialRangeLimit` and
+  `SatelliteOnItsOrbitGroupTest#overrangeLatchStopsOnlyDifferentialEvenWithWearDisabled` and
+  `SatelliteClientGroupTest#physicalServicingInSatelliteContainerClearsOverrangeLatchAndResumesDifferential`.
+- **MECH-SAT-36 [V][BEH] Proximity R-hold rescue copies a satellite's retained record into a physical flight recorder**
+  Holding R with no open GUI on the client (`Keyboard.KEY_R` = 19, `currentScreen == null`) sets the
+  local `JetpackKeys` R flag on edges, calls `InputSyncHandler.updateKeyPress` and sends
+  `PacketChangeKeyState` (`KeyBindings.java:784-788`). The server relay's `case 19` sets the player's
+  `@Unique` `stellurgy$rDown` field on `EntityPlayer` and a dimension change clears it
+  (`InputSyncHandler.java:17-19`, `InputSyncHandler.java:74-76`, `InputSyncHandler.java:85-88`,
+  `MixinEntityPlayerJetpackKeys.java:28-39`).
+  Every server tick's Phase.END — before the `spaceSubsystem()` stack lookup and independent of whether
+  the space stack is up, on real server ticks rather than `spaceClock` — calls
+  `ServerState.tickSatelliteRescue` (`SpaceSubsystemEvents.java:106-155`). Required hold is
+  `max(1, round(satelliteRescueHoldSeconds * 20))` real server ticks (`ServerState.java:241`). A player
+  qualifies on a tick when R is down server-side and `openContainer == inventoryContainer` (no GUI open,
+  so an open screen never progresses rescue). Reach is squared Euclidean distance `<= radiusBlocks²`
+  within the player's bounding box grown by `radiusBlocks` to a live `EntitySatellite` in `player.world`
+  whose satellite has an orbit; the nearest qualifying entity wins, with no hull-tier or docking lock
+  (`ServerState.java:243-263`).
+  Per-player state (`heldTicks`, `targetSatelliteId`, `delivered`) lives in the server-lifetime instance
+  map `satelliteRescueHolds` on `ServerState` (written on the server thread only, removed on logout and
+  cleared on `release()`). Releasing R or opening a GUI zeroes `heldTicks` without setting `delivered`;
+  reaching the hold delivers once and sets `delivered` true so further holding in the same visit
+  delivers no second copy. `delivered` and `heldTicks` reset on leaving reach (entry removed), target
+  satellite change, logout or server release. `satelliteRescueRadiusBlocks <= 0` disables rescue
+  entirely (entry removed, no hold progresses) (`ServerState.java:107`, `ServerState.java:239-297`,
+  `ServerState.java:337-341`, `ServerState.java:344-354`).
+  Delivery builds a non-consuming deep copy with `ProbeRecord.snapshot` (`journal`, dose `readings` and
+  `differential` copied into fresh instances through NBT, source counts and latch untouched, `rescued`
+  true, `diedAt` empty; null differential stays null), packs it into an `ItemFlightRecorder` stack under
+  `record`, and tries main-inventory insertion verified by an inventory item-count delta; on a full
+  inventory it spawns a fresh `EntityItem` at the player's position and logs a warning
+  (`ProbeRecord.java:141-164`, `ItemFlightRecorder.java:29-35`, `ServerState.java:299-324`). The source
+  satellite's retained stream and operation are not consumed or stopped by rescue. On the readout screen
+  itself R still toggles the local residual view via `keyTyped` and cannot progress rescue while that
+  GUI is open (`ModuleSatelliteReadout.java:93-102`). [V]
+  Pinned by `SatelliteClientGroupTest#holdingRTurnsASatellitesRetainedRecordIntoOneNonConsumingRescueCopy` and
+  `SatelliteClientGroupTest#releasedBeforeTheHoldTimeDeliversNoRescueCopy`.
+
 ## Failure modes & edge cases
 
 - `SatelliteWeatherController.tickEntity` looks up `world` then dereferences it inside the
@@ -791,6 +887,10 @@ parameters (unit vectors as `Rotations`); its satellite id rides the spawn data.
 ## Config surface
 
 Config: see `C4-config-surface` (`enableTerraforming` false ⇒ the terminal still detects chip + redstone and syncs the GUI but runs **no** terraform loop, `TileTerraformingTerminal.java:175`).
+Differential channel and rescue knobs (category `SATELLITE`, `needsSync=false`, defaults and disable paths in C4):
+`satelliteDifferentialBaseRangeS2` and `satelliteDifferentialRangePerModuleS2` gate the differential channel (`MECH-SAT-35`);
+`satelliteRescueRadiusBlocks` (`<= 0` full disable) and `satelliteRescueHoldSeconds` govern proximity rescue (`MECH-SAT-36`) (
+`StellurgyConfiguration.java:281`, `StellurgyConfiguration.java:1131-1134`).
 
 ## Test coverage
 

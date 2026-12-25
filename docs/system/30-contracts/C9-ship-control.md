@@ -276,7 +276,7 @@ pilot's own jump key pressed anywhere on the JUMP leg takes the craft back (SHIP
   `World.updateEntityWithOptionalForce`'s `canUpdate` gate through Forge's `EntityEvent.CanUpdate`
   (`event.setCanUpdate(true)`), so `isAreaLoaded(±32, 0, ±32)` failing never withholds its tick
   (`space/SpaceEventHandler.java:623-627` `[V]`; subscribed on `MinecraftForge.EVENT_BUS` at
-  `Stellurgy.java:1751-1753` `[V]`). Because both vanilla player loops skip a riding player
+  `Stellurgy.java:1752-1754` `[V]`). Because both vanilla player loops skip a riding player
   (`WorldServer.tickPlayers`, `World.updateEntities`), vanilla's passenger loop at the end of a mount's
   `updateEntityWithOptionalForce` is the only server path that reaches `EntityPlayer.updateRidden`, which
   is the only server dismount of a sneaking rider. With this admission the mount's `onUpdate` (seat-gone

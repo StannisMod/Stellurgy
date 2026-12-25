@@ -13,6 +13,10 @@ public class InputSyncHandler {
 	public static boolean isSpaceDown(EntityPlayer player) {
 		return ((JetpackKeys) player).stellurgy$isSpaceDown();
 	}
+	/** Whether this player holds the rescue key R, synced via PacketChangeKeyState(19, state). */
+	public static boolean isRDown(EntityPlayer player) {
+		return ((JetpackKeys) player).stellurgy$isRDown();
+	}
 	
 	//Called on server (and client in AR KeyBindings class)
 	public static void updateKeyPress(EntityPlayer player, int key, boolean state) {
@@ -67,6 +71,9 @@ public class InputSyncHandler {
 		case 57: //SPACE
 			((JetpackKeys) player).stellurgy$setSpaceDown(state);
 			break;
+		case 19: //KEY_R
+			((JetpackKeys) player).stellurgy$setRDown(state);
+			break;
 			
 			default:
 				
@@ -77,5 +84,6 @@ public class InputSyncHandler {
 	@SubscribeEvent
 	public void onDimChanged(PlayerChangedDimensionEvent evt) {
 		((JetpackKeys) evt.player).stellurgy$setSpaceDown(false);
+		((JetpackKeys) evt.player).stellurgy$setRDown(false);
 	}
 }

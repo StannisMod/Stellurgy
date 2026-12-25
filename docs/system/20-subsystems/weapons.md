@@ -119,7 +119,7 @@ told what to shoot at, and works out where to aim from what it was told); how en
 
 One class, `BlockGunPart`, holds a lambda per registry entry; a part IS its contribution and has no
 other behaviour, which is why adding one is a registration line rather than a class. Declared at
-`Stellurgy.java:767-790`, registered at `:994-1000`. [V]
+`Stellurgy.java:767-790`, registered at `:995-1001`. [V]
 
 | registry name | contributes |
 |---|---|

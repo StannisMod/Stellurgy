@@ -51,7 +51,7 @@ they only *drive* other subsystems' seams.
 
 - **MECH-CMD-01 registration & dispatch.** `serverStarting` registers one `StellurgyCommandRoot`;
   Forge's `CommandTreeBase` walks the subcommand map by first arg, recursing into group
-  nodes, else `CommandTreeHelp`. Required permission level 2. `Stellurgy.java:1210`, `StellurgyCommandRoot.java:26-66`. [V]
+  nodes, else `CommandTreeHelp`. Required permission level 2. `Stellurgy.java:1211`, `StellurgyCommandRoot.java:26-66`. [V]
 - **MECH-CMD-02 planet generate.** Parses `<starId|parentDim> [moon] <name>` and derives the body
   through the active generator's `IBodyDerivation` (there is no `generateRandom*` delegation). A PLANET takes the star's zone draw
   (`orbitalDistanceOf`) for both its orbit and its climate. A MOON is made the way the generator makes
@@ -125,7 +125,7 @@ they only *drive* other subsystems' seams.
 No NBT owned. Command-driven persistence is delegated:
 - `addSealant`/`addTorch` mutate `StellurgyConfiguration` in-memory sets AND rewrite config keys
   `sealableBlockWhiteList` / torch whitelist, then `save()` — via `addSealedBlock`
-  (`StellurgyConfiguration.java:1140-1150`) / `addTorchblock`. [V] (contract C4)
+  (`StellurgyConfiguration.java:1004-1176`) / `addTorchblock`. [V] (contract C4)
 - planet/star edits broadcast to clients and rely on the target manager to persist on world
   save (see dimension-planets / space-stations).
 

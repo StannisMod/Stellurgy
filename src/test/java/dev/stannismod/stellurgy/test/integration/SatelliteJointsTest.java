@@ -360,7 +360,7 @@ public class SatelliteJointsTest {
                 orbit.epochTick() + CLOSING_ORBITS * orbit.periodTicks());
         TerminalReadout readout = new TerminalReadout();
         readout.take(1L, state.journal(), state.readings(), 0, 0, 0, 0, TerminalReadout.GroundTrack.under(orbit, turn),
-                StellurgyConfiguration.DEFAULT_TERMINAL_READOUT_TAIL_ROWS);
+                StellurgyConfiguration.DEFAULT_TERMINAL_READOUT_TAIL_ROWS, null);
         return readout;
     }
 
@@ -381,5 +381,297 @@ public class SatelliteJointsTest {
             high = Math.max(high, s[0] / s[1]);
         }
         return sums.size() > 1 && low > 0d && high >= 2d * low;
+    }
+
+
+    /**
+     * SEG-6: each new satellite differential entry crosses into TerminalReadout once with its exact values and
+     * differential placement fields, never folds into dose totals or expectations, never re-crosses on an
+     * unchanged contact, advances by cursor when new entries arrive, and re-crosses from zero after satellite switch.
+     *
+     * <p>What this does not see: real network contact timing on a server tile (covered by the client wire-copy
+     * mechanics method) and rendered strings (pinned by valueText unit test and optional draw observer).</p>
+     */
+    @Pins("SEG-6")
+    @RedWitness(member = "TerminalReadout#take",
+                verdict = "new diff entries cross once",
+                note = "In TerminalReadout.take, iterate an empty list instead of differential.since(differentialNext) so satellite differential entries never cross into rows.",
+                fails = "each new diff entry crosses into readout once",
+                on = "2026-12-25")
+    @RedWitness(member = "TerminalReadout#take",
+                verdict = "cursor stops re-bringing",
+                note = "In TerminalReadout.take, leave differentialNext at 0L instead of advancing it to differential.recorded().",
+                fails = "cursor stops re-bringing held diff rows",
+                on = "2026-12-25")
+    @Test
+    public void eachNewDifferentialEntryCrossesIntoTheReadoutOnce() {
+        dev.stannismod.stellurgy.test.MinecraftBootstrap.ensure();
+        String failsOnce = "each new diff entry crosses into readout once";
+        String failsCursor = "cursor stops re-bringing held diff rows";
+        double radiusM = 6.771e6d;
+        long siderealTicks = 24000L;
+        BodyRotation turn = BodyRotation.of(siderealTicks, 0d);
+        SatelliteOrbit orbit = SatelliteOrbit.releasedAt(radiusM, Math.toRadians(51.6d),
+                SatelliteOrbit.EARTH_MU_M3_S2, turn, 0L);
+        dev.stannismod.stellurgy.environment.GravityFamily gravity =
+                dev.stannismod.stellurgy.environment.GravityFamily.of(SatelliteOrbit.EARTH_MU_M3_S2,
+                        java.util.Collections.<dev.stannismod.stellurgy.environment.GravityCompanion>emptyList());
+        PlanetEnvironment field = PlanetEnvironment.of(
+                MagnetosphereDerivation.derive(1d, 1d, siderealTicks, false, true, 1d, 17L),
+                Optional.of(gravity), Optional.empty(), siderealTicks, 0d);
+        SatelliteAccrual.Body body = new SatelliteAccrual.Body(orbit, Optional.of(field),
+                tick -> Optional.of(new Vector3d(1d, 0d, 0d)), 6.371e6d);
+        long step = SatelliteAccrual.segmentTicks(orbit);
+        long kInit = SatelliteAccrual.SEGMENTS_PER_PERIOD / 16L;
+        double battery = 1.0e12d;
+        double limitWide = 1.0e6d;
+        long satId = 4101L;
+        int tailCapacity = (int) (kInit * 8L) + 16;
+
+        dev.stannismod.stellurgy.satellite.DifferentialReadings diff =
+                new dev.stannismod.stellurgy.satellite.DifferentialReadings();
+        SatelliteAccrual.State state = new SatelliteAccrual.State(0L, battery, battery, 0L, 0d,
+                new FailureJournal(), new DoseReadings(), diff, limitWide);
+        java.util.List<SatelliteAccrual.Part> parts = java.util.Collections.singletonList(
+                new SatelliteAccrual.Part(0, SatelliteAccrual.PartKind.ELECTRONICS, true, 0d, 0, 0d));
+        SatelliteAccrual.Payload payload = new SatelliteAccrual.Payload(false, true, 0d,
+                SatelliteDosimeter.DRAW_PER_TICK, true);
+        SatelliteAccrual.Rules rules = new SatelliteAccrual.Rules(false, 1d);
+        TerminalReadout.GroundTrack track =
+                tick -> new dev.stannismod.stellurgy.satellite.Downlink.GroundPoint(0d, 0d);
+
+        long sBefore = state.segmentsDone();
+        SatelliteAccrual.advance(body, parts, payload, state, rules, satId,
+                orbit.epochTick() + (sBefore + kInit) * step);
+
+        TerminalReadout readout = new TerminalReadout();
+        readout.take(satId, new FailureJournal(), null, 0, 0, 0, 0, track, tailCapacity, diff);
+
+        java.util.List<String> aTuples = new ArrayList<>();
+        for (dev.stannismod.stellurgy.satellite.DifferentialReadings.Entry e : diff.entries()) {
+            aTuples.add(e.tick + "|" + Long.toHexString(Double.doubleToLongBits(e.phaseRad))
+                    + "|" + Long.toHexString(Double.doubleToLongBits(e.residualS2))
+                    + "|" + Long.toHexString(Double.doubleToLongBits(e.rangeLimitS2)) + "|" + e.overrange);
+        }
+        java.util.List<String> bTuples = new ArrayList<>();
+        boolean shapeOk = true;
+        for (TerminalReadout.Row row : readout.rows()) {
+            if (row.kind != TerminalReadout.Kind.DIFFERENTIAL || row.fromProbe) {
+                continue;
+            }
+            bTuples.add(row.tick + "|" + Long.toHexString(Double.doubleToLongBits(row.phaseRad))
+                    + "|" + Long.toHexString(Double.doubleToLongBits(row.residualS2().orElse(Double.NaN)))
+                    + "|" + Long.toHexString(Double.doubleToLongBits(row.rangeLimitS2().orElse(Double.NaN)))
+                    + "|" + row.overrange());
+            if (row.mode != TerminalReadout.Mode.MEASUREMENT || row.count != 0 || row.slot != -1
+                    || row.rescued() || !row.residualS2().isPresent() || !row.rangeLimitS2().isPresent()) {
+                shapeOk = false;
+            }
+        }
+
+        assertEquals(failsOnce, kInit, diff.recorded());
+        assertEquals(failsOnce, aTuples, bTuples);
+        assertTrue(failsOnce, shapeOk);
+        assertEquals(failsOnce, 0L, (long) readout.totalOf(false, TerminalReadout.Mode.MEASUREMENT).n);
+        for (TerminalReadout.Row row : readout.rows()) {
+            assertTrue(failsOnce, !readout.expectationOf(row).isPresent());
+        }
+
+        readout.take(satId, new FailureJournal(), null, 0, 0, 0, 0, track, tailCapacity, diff);
+        long diffRowsAfterSecond = 0L;
+        for (TerminalReadout.Row row : readout.rows()) {
+            if (row.kind == TerminalReadout.Kind.DIFFERENTIAL) {
+                diffRowsAfterSecond++;
+            }
+        }
+        assertEquals(failsCursor, kInit, diffRowsAfterSecond);
+
+        long sThird = state.segmentsDone();
+        SatelliteAccrual.advance(body, parts, payload, state, rules, satId,
+                orbit.epochTick() + (sThird + 1L) * step);
+        readout.take(satId, new FailureJournal(), null, 0, 0, 0, 0, track, tailCapacity, diff);
+        long diffRowsAfterThird = 0L;
+        for (TerminalReadout.Row row : readout.rows()) {
+            if (row.kind == TerminalReadout.Kind.DIFFERENTIAL) {
+                diffRowsAfterThird++;
+            }
+        }
+        assertEquals(failsCursor, kInit + 1L, diffRowsAfterThird);
+
+        readout.take(satId + 1L, new FailureJournal(), null, 0, 0, 0, 0, track, tailCapacity,
+                new dev.stannismod.stellurgy.satellite.DifferentialReadings());
+        long diffRowsAfterSwitch = 0L;
+        for (TerminalReadout.Row row : readout.rows()) {
+            if (row.kind == TerminalReadout.Kind.DIFFERENTIAL) {
+                diffRowsAfterSwitch++;
+            }
+        }
+        assertEquals(failsCursor, 0L, diffRowsAfterSwitch);
+
+        readout.take(satId, new FailureJournal(), null, 0, 0, 0, 0, track, tailCapacity, diff);
+        long diffRowsAfterSwitchBack = 0L;
+        for (TerminalReadout.Row row : readout.rows()) {
+            if (row.kind == TerminalReadout.Kind.DIFFERENTIAL) {
+                diffRowsAfterSwitchBack++;
+            }
+        }
+        assertEquals(failsCursor, kInit + 1L, diffRowsAfterSwitchBack);
+    }
+
+    /**
+     * SEG-6: a rescued recorder's differential entries hold whole in probeRows as fromProbe and rescued rows with
+     * residual, range limit and overrange values intact and no dose expectation, survive NBT codec field-for-field,
+     * and are dropped from the active series-window save; separately a satellite terminal's differentialNext cursor
+     * survives NBT so a post-load contact with unchanged differential history brings zero duplicate rows.
+     *
+     * <p>What this does not see: placing a physical flight recorder item into a slot (pinned by the client recorder
+     * mechanics method through ItemFlightRecorder.recordOf and TileSatelliteTerminal.slot 1).</p>
+     */
+    @Pins("SEG-6")
+    @RedWitness(member = "TerminalReadout#holdRecord",
+                verdict = "recorder diff rows held beside satellite rows",
+                note = "In TerminalReadout.holdRecord, iterate an empty list instead of the held record's differential entries so recorder differential rows are not placed.",
+                fails = "recorder diff rows hold beside satellite rows",
+                on = "2026-12-25")
+    @RedWitness(member = "TerminalReadout#writeToNBT",
+                verdict = "differential cursor survives codec",
+                note = "In TerminalReadout.writeToNBT, omit writing the differentialNext tag.",
+                fails = "differential cursor survives save and load",
+                on = "2026-12-25")
+    @Test
+    public void aRescuedRecorderDiffRowsHoldBesideSatelliteRowsAndSurviveCodec() {
+        dev.stannismod.stellurgy.test.MinecraftBootstrap.ensure();
+        String failsRecorder = "recorder diff rows hold beside satellite rows";
+        String failsCodec = "differential cursor survives save and load";
+        long siderealTicks = 24000L;
+        BodyRotation turn = BodyRotation.of(siderealTicks, 0d);
+        SatelliteOrbit orbit = SatelliteOrbit.releasedAt(6.771e6d, Math.toRadians(51.6d),
+                SatelliteOrbit.EARTH_MU_M3_S2, turn, 0L);
+        dev.stannismod.stellurgy.environment.GravityFamily gravity =
+                dev.stannismod.stellurgy.environment.GravityFamily.of(SatelliteOrbit.EARTH_MU_M3_S2,
+                        java.util.Collections.<dev.stannismod.stellurgy.environment.GravityCompanion>emptyList());
+        PlanetEnvironment field = PlanetEnvironment.of(
+                MagnetosphereDerivation.derive(1d, 1d, siderealTicks, false, true, 1d, 23L),
+                Optional.of(gravity), Optional.empty(), siderealTicks, 0d);
+        SatelliteAccrual.Body body = new SatelliteAccrual.Body(orbit, Optional.of(field),
+                tick -> Optional.of(new Vector3d(1d, 0d, 0d)), 6.371e6d);
+        long step = SatelliteAccrual.segmentTicks(orbit);
+        long kRec = SatelliteAccrual.SEGMENTS_PER_PERIOD / 16L;
+        double battery = 1.0e12d;
+        int tailCapacity = (int) (kRec * 8L) + 16;
+        TerminalReadout.GroundTrack track =
+                tick -> new dev.stannismod.stellurgy.satellite.Downlink.GroundPoint(0d, 0d);
+
+        dev.stannismod.stellurgy.satellite.DifferentialReadings diff =
+                new dev.stannismod.stellurgy.satellite.DifferentialReadings();
+        SatelliteAccrual.State s1 = new SatelliteAccrual.State(0L, battery, battery, 0L, 0d,
+                new FailureJournal(), new DoseReadings(), diff, 1.0e6d);
+        java.util.List<SatelliteAccrual.Part> parts = java.util.Collections.singletonList(
+                new SatelliteAccrual.Part(0, SatelliteAccrual.PartKind.ELECTRONICS, true, 0d, 0, 0d));
+        SatelliteAccrual.Payload payload = new SatelliteAccrual.Payload(false, true, 0d,
+                SatelliteDosimeter.DRAW_PER_TICK, true);
+        SatelliteAccrual.Rules rules = new SatelliteAccrual.Rules(false, 1d);
+        SatelliteAccrual.advance(body, parts, payload, s1, rules, 5101L, orbit.epochTick() + kRec * step);
+
+        long segAfterWide = s1.segmentsDone();
+        SatelliteAccrual.State s2 = new SatelliteAccrual.State(segAfterWide, s1.energy(), battery,
+                s1.data(), s1.collectionCarry(), s1.journal(), s1.readings(), diff, 1.0e-30d);
+        SatelliteAccrual.advance(body, parts, payload, s2, rules, 5101L,
+                orbit.epochTick() + (segAfterWide + 1L) * step);
+
+        long kTotal = diff.recorded();
+        java.util.List<String> expectedDiffTuples = new ArrayList<>();
+        for (dev.stannismod.stellurgy.satellite.DifferentialReadings.Entry e : diff.entries()) {
+            expectedDiffTuples.add(String.format(java.util.Locale.ROOT, "%020d|", e.tick)
+                    + Long.toHexString(Double.doubleToLongBits(e.phaseRad)) + "|"
+                    + Long.toHexString(Double.doubleToLongBits(e.residualS2)) + "|"
+                    + Long.toHexString(Double.doubleToLongBits(e.rangeLimitS2)) + "|"
+                    + e.overrange + "|true|true");
+        }
+        java.util.Collections.sort(expectedDiffTuples);
+
+        dev.stannismod.stellurgy.probe.ProbeRecord record = dev.stannismod.stellurgy.probe.ProbeRecord.snapshot(
+                orbit, turn, s1.journal(), s1.readings(), diff);
+        TerminalReadout readout = new TerminalReadout();
+        readout.holdRecord(java.util.Optional.of(record), dev.stannismod.stellurgy.probe.ProbePack.NONE);
+
+        assertTrue(failsRecorder, record.rescued());
+        assertEquals(failsRecorder, kRec + 1L, kTotal);
+        java.util.List<String> liveDiffTuples = new ArrayList<>();
+        long overrangeDiffRows = 0L;
+        for (TerminalReadout.Row row : readout.rows()) {
+            if (row.kind != TerminalReadout.Kind.DIFFERENTIAL) {
+                continue;
+            }
+            liveDiffTuples.add(String.format(java.util.Locale.ROOT, "%020d|", row.tick)
+                    + Long.toHexString(Double.doubleToLongBits(row.phaseRad)) + "|"
+                    + Long.toHexString(Double.doubleToLongBits(row.residualS2().orElse(Double.NaN))) + "|"
+                    + Long.toHexString(Double.doubleToLongBits(row.rangeLimitS2().orElse(Double.NaN))) + "|"
+                    + row.overrange() + "|" + row.fromProbe + "|" + row.rescued());
+            if (row.overrange()) {
+                overrangeDiffRows++;
+            }
+        }
+        java.util.Collections.sort(liveDiffTuples);
+
+        assertEquals(failsRecorder, expectedDiffTuples, liveDiffTuples);
+        assertEquals(failsRecorder, 1L, overrangeDiffRows);
+        assertEquals(failsRecorder, 0L, (long) readout.totalOf(false, TerminalReadout.Mode.MEASUREMENT).n);
+        for (TerminalReadout.Row row : readout.rows()) {
+            assertTrue(failsRecorder, row.kind != TerminalReadout.Kind.DIFFERENTIAL
+                    || !readout.expectationOf(row).isPresent());
+        }
+
+        net.minecraft.nbt.NBTTagCompound saved = new net.minecraft.nbt.NBTTagCompound();
+        readout.writeToNBT(saved);
+        TerminalReadout restored = new TerminalReadout();
+        restored.readFromNBT(saved);
+        java.util.List<String> restoredDiffTuples = new ArrayList<>();
+        for (TerminalReadout.Row row : restored.rows()) {
+            if (row.kind == TerminalReadout.Kind.DIFFERENTIAL) {
+                restoredDiffTuples.add(String.format(java.util.Locale.ROOT, "%020d|", row.tick)
+                        + Long.toHexString(Double.doubleToLongBits(row.phaseRad)) + "|"
+                        + Long.toHexString(Double.doubleToLongBits(row.residualS2().orElse(Double.NaN))) + "|"
+                        + Long.toHexString(Double.doubleToLongBits(row.rangeLimitS2().orElse(Double.NaN))) + "|"
+                        + row.overrange() + "|" + row.fromProbe + "|" + row.rescued());
+            }
+        }
+        java.util.Collections.sort(restoredDiffTuples);
+        assertEquals(failsRecorder, expectedDiffTuples, restoredDiffTuples);
+        net.minecraft.nbt.NBTTagCompound active = new net.minecraft.nbt.NBTTagCompound();
+        readout.writeActiveToNBT(active);
+        assertTrue(failsRecorder, !active.hasKey("probeRows"));
+
+        long satId = 5201L;
+        TerminalReadout readout2 = new TerminalReadout();
+        readout2.take(satId, new FailureJournal(), null, 0, 0, 0, 0, track, tailCapacity, diff);
+        long k0Rows = 0L;
+        for (TerminalReadout.Row row : readout2.rows()) {
+            if (row.kind == TerminalReadout.Kind.DIFFERENTIAL) {
+                k0Rows++;
+            }
+        }
+        assertEquals(failsCodec, kTotal, k0Rows);
+        net.minecraft.nbt.NBTTagCompound sTag = new net.minecraft.nbt.NBTTagCompound();
+        readout2.writeToNBT(sTag);
+        assertTrue(failsCodec, sTag.hasKey("differentialNext"));
+
+        TerminalReadout restored2 = new TerminalReadout();
+        restored2.readFromNBT(sTag);
+        long afterLoadRows = 0L;
+        for (TerminalReadout.Row row : restored2.rows()) {
+            if (row.kind == TerminalReadout.Kind.DIFFERENTIAL) {
+                afterLoadRows++;
+            }
+        }
+        assertEquals(failsCodec, k0Rows, afterLoadRows);
+        restored2.take(satId, new FailureJournal(), null, 0, 0, 0, 0, track, tailCapacity, diff);
+        long afterReloadContact = 0L;
+        for (TerminalReadout.Row row : restored2.rows()) {
+            if (row.kind == TerminalReadout.Kind.DIFFERENTIAL) {
+                afterReloadContact++;
+            }
+        }
+        assertEquals(failsCodec, k0Rows, afterReloadContact);
     }
 }

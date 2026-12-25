@@ -242,4 +242,58 @@ public class ContainerSlotAdmissionGroupTest extends AbstractSharedServerTest {
         return screen.elementWhereAll("slots", "inventory", inventory, "index", String.valueOf(index))
                 .integer("slot");
     }
+
+
+    /**
+     * INV-ITM-13: a comparator range module is admitted in chassis module slots 1-6 and refused in core slot 0,
+     * while core and module slots still admit their existing roles and refuse non-module stacks.
+     *
+     * <p>What this does NOT see: click packet framing, window-id and transaction-id checks and client-side
+     * prediction, because admission is exercised through Container#slotClick via the harness's slot-click verb
+     * on the headless player's open builder (class contract {@code How a click is made here}).</p>
+     */
+    @Pins("INV-ITM-13")
+    @RedWitness(member = "ItemSatellite.SatelliteModuleInventory#isItemValidForSlot",
+                note = "In ItemSatellite.SatelliteModuleInventory.isItemValidForSlot, drop RANGE property admission on module slots by replacing SatelliteProperties.Property.RANGE.isOfType(f) with (Boolean.FALSE).",
+                fails = "range module fits slots 1-6 and not slot 0",
+                on = "2026-12-25")
+    @Test
+    public void aRangeModuleFitsChassisModuleSlotsAndNotTheCoreSlot() throws Exception {
+        String failsRangeSlot = "range module fits slots 1-6 and not slot 0";
+        FixtureSite site = clearedSite(1, 2, "the range module admission builder");
+        act("stellurgytest player ensure-fake " + site.dim + " " + site.x + " " + (site.y + 1) + " " + site.z)
+                .requireOk("the headless player beside the builder");
+        arrange("stellurgytest place " + site.dim + " " + site.x + " " + site.y + " " + site.z
+                + " stellurgy:satellitebuilder").requireOk("the satellite builder");
+        try {
+            arrange("stellurgytest client screen " + MODULAR_SCREEN + " " + site.dim + " " + site.x + " "
+                    + site.y + " " + site.z).requireOk("the builder's screen open for the player");
+            int chassisSlot = slotOf(screen(), "TileSatelliteBuilder", 11);
+            arrange("stellurgytest client cursor stellurgy:satellite 1").requireOk("a chassis on the cursor");
+            act("stellurgytest client click " + chassisSlot + " 0 PICKUP").requireOk("the chassis clicked in");
+            Reply withChassis = screen();
+            requireArranged("a chassis must stand in the builder before its slots are offered parts: "
+                    + withChassis.raw(), "stellurgy:satellite".equals(
+                    withChassis.element("slots", "slot", String.valueOf(chassisSlot)).text("stackItem")));
+
+            java.util.Map<String, Outcome> expected = new java.util.LinkedHashMap<>();
+            java.util.Map<String, Outcome> actual = new java.util.LinkedHashMap<>();
+            offer(expected, actual, 0, "stellurgy:comparatorrange", 0, Outcome.REFUSED);
+            offer(expected, actual, 1, "stellurgy:comparatorrange", 0, Outcome.ADMITTED);
+            offer(expected, actual, 2, "stellurgy:comparatorrange", 0, Outcome.ADMITTED);
+            offer(expected, actual, 3, "stellurgy:comparatorrange", 0, Outcome.ADMITTED);
+            offer(expected, actual, 4, "stellurgy:comparatorrange", 0, Outcome.ADMITTED);
+            offer(expected, actual, 5, "stellurgy:comparatorrange", 0, Outcome.ADMITTED);
+            offer(expected, actual, 6, "stellurgy:comparatorrange", 0, Outcome.ADMITTED);
+            offer(expected, actual, 0, "stellurgy:satelliteprimaryfunction", 0, Outcome.ADMITTED);
+            offer(expected, actual, 1, "minecraft:stone", 0, Outcome.REFUSED);
+            offer(expected, actual, 1, "stellurgy:satellitepowersource", 0, Outcome.ADMITTED);
+
+            assertEquals(failsRangeSlot, expected, actual);
+        } finally {
+            arrange("stellurgytest client cursor minecraft:air 0");
+            arrange("stellurgytest client close-screen");
+            arrange("stellurgytest place " + site.dim + " " + site.x + " " + site.y + " " + site.z + " minecraft:air");
+        }
+    }
 }

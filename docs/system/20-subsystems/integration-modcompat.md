@@ -45,20 +45,20 @@ mutates/reads them across the seam.
   `addAndroidsToBypassList` adds `EntityDrone`, `EntityRangedRogueAndroidMob`,
   `EntityMeleeRougeAndroidMob` to `stellurgyConfig.bypassEntity`. Comment states Stellurgy could not
   register MO entities by name, so this is a hard-coded class-list fallback.
-  `api/StellurgyConfiguration.java:854-856`, `integration/MatterOvedriveIntegration.java:18-24`.
+  `api/StellurgyConfiguration.java:876-878`, `integration/MatterOvedriveIntegration.java:18-24`.
 - **MECH-MODC-03 — GC suffocation cancel** [V]. On `GCCoreOxygenSuffocationEvent.Pre`,
   marks the player's `GCPlayerStats` oxygen-setup as valid and unconditionally cancels the
   event — GC never suffocates the player while Stellurgy governs the atmosphere. Registered only
   when `galacticraftcore` is loaded AND config `overrideGCAir` is true.
-  `integration/GalacticCraftHandler.java:16-26`, `Stellurgy.java:1150-1155`.
+  `integration/GalacticCraftHandler.java:16-26`, `Stellurgy.java:1151-1156`.
 - **MECH-MODC-04 — GC overlay suppression (client)** [V]. `@SideOnly(CLIENT)` render-tick
   handler that each frame forces `GCPlayerStatsClient` oxygen-setup-valid, hiding GC's
   "invalid oxygen setup" HUD warning. Extra-registered on the FML client bus only.
-  `integration/GalacticCraftHandler.java:28-37`, `Stellurgy.java:1153-1154`.
+  `integration/GalacticCraftHandler.java:28-37`, `Stellurgy.java:1154-1155`.
 - **MECH-MODC-05 — Sponge presence flag** [V]. preInit sets
   `CompatibilityMgr.isSpongeInstalled = Loader.isModLoaded("sponge")`. The only live
   consumer is commented out (`WorldProviderPlanet.java:272`) — write with no active read.
-  `Stellurgy.java:1156`.
+  `Stellurgy.java:1157`.
 
 ## State & persistence
 
@@ -72,15 +72,15 @@ seam-*.tsv greps for these files returned empty).
 
 - **INV-MODC-01** [V][SYS] Every foreign-mod entry point is reached only behind a
   `Loader.isModLoaded` guard at the caller, so absent mods never trigger classloading of
-  MO/GC types. `AtmosphereHazards.java:235-237`, `StellurgyConfiguration.java:1426-1428`,
-  `Stellurgy.java:1720`. FOR: INV-MODC-03.
+  MO/GC types. `AtmosphereHazards.java:235-237`, `StellurgyConfiguration.java:1452-1454`,
+  `Stellurgy.java:1721`. FOR: INV-MODC-03.
 - **INV-MODC-02** [V][BEH] GC suffocation is cancelled for ALL entities passed to
   `GCSuffocationEvent`, not just players — the `setCanceled(true)` is outside the
   `instanceof EntityPlayer` block; only the stats mutation is player-gated.
   `GalacticCraftHandler.java:19-25`.
 - **INV-MODC-03** [V][BEH] GC handlers are inert unless BOTH `galacticraftcore` present and
   `overrideGCAir==true`; disabling the config flag fully removes the behaviour (no
-  registration path). `Stellurgy.java:1720-1725`. The live half (mod present, flag on: GalactiCraft's
+  registration path). `Stellurgy.java:1721-1726`. The live half (mod present, flag on: GalactiCraft's
   suffocation of a player is cancelled) is pinned by
   `GalacticraftAirOverrideTest#withGalacticraftLoadedItsSuffocationOfAPlayerIsCancelled`, which runs only in
   `testServerGalacticraft` — the one task whose server carries GalactiCraft Legacy; the flag-off half is not.
@@ -123,7 +123,7 @@ the default `testUnit`/`testIntegration` runtime classpath. `INV-MODC-03` is `[V
 pinned by that method, and its flag-off half has no test. `matteroverdrive` is on no test classpath: no test
 pins MO immunity (`INV-MODC-05`) or the MO bypass-list branch. On config load `bypassEntity` always gains
 `EntityArmorStand` and gains MO entity classes only when `matteroverdrive` is loaded
-(`api/StellurgyConfiguration.java:1425-1428`, `integration/MatterOvedriveIntegration.java:18-24`); neither
+(`api/StellurgyConfiguration.java:1451-1454`, `integration/MatterOvedriveIntegration.java:18-24`); neither
 bypass-list branch is test-pinned.
 
 ## Open questions

@@ -154,6 +154,10 @@ final class WorldAdminVerbs {
                     // How many raw rows the terminal's readout keeps beside its aggregates. A test sets it
                     // to zero to pin that the map keeps its aggregates while the log loses its rows.
                     "terminalReadoutTailRows",
+                "satelliteDifferentialBaseRangeS2",
+                "satelliteDifferentialRangePerModuleS2",
+                "satelliteRescueRadiusBlocks",
+                "satelliteRescueHoldSeconds",
                     // Disableability-contract tests: toggle each opt-in
                     // mechanic and its tuning knobs from the test JVM.
                     "advancedWeightSystem",

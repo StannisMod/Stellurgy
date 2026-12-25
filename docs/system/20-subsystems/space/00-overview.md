@@ -82,10 +82,10 @@ MECH-SPC-21, the subsystem's composition and lifecycle, is below because both ha
 ### MECH-SPC-21 — Composition and lifecycle: one construction site, owned by the mod
 `new SpaceSubsystem(binder, clock, config)` is the only way a stack is built; `null` means "what production uses"
 (`SpaceSubsystem.java:84-147`) [V]. The mod holds the server's instance and drives `buildForServer` →
-`onServerStarted` → `onServerStopping` (`Stellurgy.java:1730,1757,1862,1868`) [V][T]
+`onServerStarted` → `onServerStopping` (`Stellurgy.java:1731,1758,1863,1869`) [V][T]
 `SpaceSubsystemOwnershipTest.java:58,71,86`. There is **no enable flag** and no VS condition: the only stand-down is
 "already built in this JVM" (`SpaceSubsystem.java:237, 202-204`) [V]. Per-tick order is clock, transit, entry, descent,
-cell crossings, crew rebind, sky producer, GC (`SpaceSubsystemEvents.java:76-101`) [V]. `launchBody` resolves a
+cell crossings, crew rebind, sky producer, GC (`SpaceSubsystemEvents.java:106-155`) [V]; before the space-stack lookup the tick also advances space clock, comparator hold grace and satellite proximity rescue (`SpaceSubsystemEvents.java:122`, satellite `MECH-SAT-36`) [V].
 launch dimension to the ONE body a ship leaving it leaves, or `null` — then the entry uses the configured home
 anchor (`SpaceSubsystem.java:357-377`) [V]. `frameBodyAt` answers the body whose frame a cell rides, or `null`
 for a void cell (`SpaceSubsystem.java:700-704`) [V] — public for the ship-side satellite release (C34), which
@@ -100,7 +100,7 @@ resolves a craft's frame body through that one rule instead of a second copy of 
 - **Packets**: `PacketSlotDimSync`, `PacketSpaceClockSync`, `PacketSystemBodiesSync` (its `parentIndex` is produced and
   never read, Open question 3), `PacketCellGravitySync` (every loaded slot world's captured gravity
   law, always the whole snapshot, so a client clears what the server no longer holds).
-- **Forge handlers** registered at `Stellurgy.java:1670-1684` (`SpaceSubsystemEvents`, `SpaceEventHandler`,
+- **Forge handlers** registered at `Stellurgy.java:1671-1685` (`SpaceSubsystemEvents`, `SpaceEventHandler`,
   `HyperspaceVoid`). `SpaceEventHandler` also subscribes to `EntityEvent.CanUpdate` on the same instance:
   every non-dead `EntityDummy` gets `setCanUpdate(true)` even when `isAreaLoaded` within 32 blocks fails,
   so seat mount ticks and vanilla's passenger loop (the only server path to a rider's `updateRidden`,
@@ -116,7 +116,7 @@ resolves a craft's frame body through that one rule instead of a second copy of 
 
 | flag (`StellurgyConfiguration.java:101-111`) | mechanic | notes |
 |---|---|---|
-| `spaceCellPoolSize` (10, range 1..64, `StellurgyConfiguration.java:1044`) | MECH-SPC-06/07 | pool size is the direct performance knob; `tunable` |
+| `spaceCellPoolSize` (10, range 1..64, `StellurgyConfiguration.java:1066`) | MECH-SPC-06/07 | pool size is the direct performance knob; `tunable` |
 | `spaceCellGcPolicy` (`both`), `spaceCellMaxAgeTicks` (1 728 000), `spaceMaxStoredCells` (4096) | MECH-SPC-08 | unknown policy → `BOTH` with a warning (`SpaceSubsystem.java:775-785`); `tunable` |
 | `spaceHomeSystemCoord` (`0,0,0`) | MECH-SPC-21 | launch fallback when the dimension has no placement (`SpaceSubsystem.java:377-379`) |
 | `spaceTransitOfflineProgress` (`always`) | MECH-SPC-15 | `crew-online` pauses a manned flight with every aboard member offline (`OfflineProgress.java:65-74`) |
@@ -128,7 +128,7 @@ resolves a craft's frame body through that one rule instead of a second copy of 
 
 Each sub-doc keeps its own leads. Doc drift found while mapping (code first, doc second):
 
-- `SpaceSubsystem.java:804-808` and `ServerState.java:88-98` (own counter) vs [space-model](../../space-model.md) lines
+- `SpaceSubsystem.java:804-808` and `ServerState.java:102-122` (own counter) vs [space-model](../../space-model.md) lines
   340-342 and 417 (INV-SPACE-01 and the lazy catch-up doctrine say `overworld.getTotalWorldTime()`); and
   space-model line 363 cites `spaceClock` at line 820 of that file, where `SpaceSubsystem.java:804` now has it.
 - `CellCrossingController.java:158` vs C15 ADDR-10 naming `CellSeamController`.

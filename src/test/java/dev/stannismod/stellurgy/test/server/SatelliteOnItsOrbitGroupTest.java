@@ -630,4 +630,295 @@ public class SatelliteOnItsOrbitGroupTest extends AbstractSharedServerTest {
             dispose(released);
         }
     }
+
+
+    /**
+     * MECH-SAT-35: on a real orbit with differential base range held far below the body residual and per-module
+     * range set wide, a dosimeter satellite with zero RANGE modules overrange-trips and holds overrange-only
+     * entries, while an otherwise identical satellite carrying one RANGE module computes a range limit above
+     * the residual, records non-overrange differential entries and stays untripped; both advance segments and
+     * keep functioning with wear off. Initial module seating in the chassis is fixture arrangement; the act is
+     * production segment accrual over advanced space clock on ticking server passes.
+     *
+     * <p>What this does not see: physical slot-click servicing of the latch (client servicing test) and
+     * terminal row transport and display (joint and client tests).</p>
+     */
+    @Pins("MECH-SAT-35")
+    @RedWitness(member = "SatelliteLife#bringUpTo",
+                note = "In SatelliteLife.bringUpTo, pass 0.0d instead of rangeModules as the first argument of ComparatorModel.rangeLimitS2 so installed RANGE modules do not widen the limit.",
+                fails = "range modules widen orbit differential range limit",
+                on = "2026-12-25")
+    @Wait(shape = Wait.Shape.EXPERIMENT, at = "GameTicks.advanceObserved(client(), GameTicks.server(), windowTicksA);",
+            why = "server ticks let standing EntitySatellite entities run bringUpToNow after the space clock is advanced by eight segments; the segments and differential counts are read after the window, not assumed")
+    @Test
+    public void installedRangeModulesRaiseTheOrbitDifferentialRangeLimit() throws Exception {
+        String failsRange = "range modules widen orbit differential range limit";
+        Released relA = null;
+        Released relB = null;
+        Reply pointA = null;
+        Reply pointB = null;
+        int slotDimA = -1;
+        int slotDimB = -1;
+        boolean liveA = false;
+        boolean liveB = false;
+        try {
+            setTrackedConfig("satelliteDifferentialBaseRangeS2", "1.0e-30");
+            setTrackedConfig("satelliteDifferentialRangePerModuleS2", "1.0e6");
+            setTrackedConfig("satelliteRadiationWear", "false");
+            setTrackedConfig("satelliteRadiationWearScale", "0.0");
+
+            FixtureSite site = clearedSite(12, 4, "two rocket-with fixtures for orbit range limit comparison");
+            Reply rocketAReply = arrange("stellurgytest satellite rocket-with " + site.dim + " " + site.x + " "
+                    + site.y + " " + site.z + " 10000 51.6 7 1 battery")
+                    .requireOk("arranging rocket A with dosimeter, large panel and battery");
+            relA = new Released(rocketAReply.integer("rocketId"), rocketAReply.longInteger("satId"));
+            act("stellurgytest satellite deploy " + relA.rocketId).requireOk("deploying satellite A");
+
+            int bx = site.x + 4;
+            int bz = site.z + 4;
+            Reply rocketBReply = arrange("stellurgytest satellite rocket-with " + site.dim + " " + bx + " "
+                    + site.y + " " + bz + " 10000 51.6 7 1 range battery")
+                    .requireOk("arranging rocket B with dosimeter, large panel, range module and battery");
+            relB = new Released(rocketBReply.integer("rocketId"), rocketBReply.longInteger("satId"));
+            act("stellurgytest satellite deploy " + relB.rocketId).requireOk("deploying satellite B");
+
+            Reply placeA = read("stellurgytest satellite place " + relA.satId);
+            Reply placeB = read("stellurgytest satellite place " + relB.satId);
+            ArrangementFailure.requireArranged("both satellites must be released on orbits with points: "
+                    + placeA + " / " + placeB, placeA.bool("present") && placeA.bool("hasOrbit")
+                    && placeB.bool("present") && placeB.bool("hasOrbit")
+                    && !"null".equals(placeA.object("point")) && !"null".equals(placeB.object("point")));
+            pointA = Reply.of(placeA.object("point"));
+            pointB = Reply.of(placeB.object("point"));
+            slotDimA = makeLive(pointA);
+            liveA = true;
+            slotDimB = makeLive(pointB);
+            liveB = true;
+
+            Reply chargeA = arrange("stellurgytest satellite force-charge " + placeA.integer("dim")
+                    + " " + relA.satId + " 10000").requireOk("charging satellite A battery");
+            Reply chargeB = arrange("stellurgytest satellite force-charge " + placeB.integer("dim")
+                    + " " + relB.satId + " 10000").requireOk("charging satellite B battery");
+            Reply life0A = lifeOf(relA.satId);
+            Reply life0B = lifeOf(relB.satId);
+            long stepA = life0A.longInteger("segmentTicks");
+            long stepB = life0B.longInteger("segmentTicks");
+            ArrangementFailure.requireArranged("segment ticks must be positive and equal on same orbit and charged"
+                    + " batteries must cover segment draw plus upkeep", stepA > 0L && stepA == stepB
+                    && chargeA.longInteger("stored") >= 2L * stepA
+                    && chargeB.longInteger("stored") >= 2L * stepB);
+
+            long seg0A = life0A.longInteger("segments");
+            long seg0B = life0B.longInteger("segments");
+            long clock0 = read("stellurgytest space clock").longInteger("spaceClock");
+            arrange("stellurgytest space set-clock " + (clock0 + 8L * stepA))
+                    .requireOk("advancing space clock by eight segment lengths");
+            int windowTicksA = 160;
+            GameTicks.advanceObserved(client(), GameTicks.server(), windowTicksA);
+
+            Reply lifeA = lifeOf(relA.satId);
+            Reply lifeB = lifeOf(relB.satId);
+            assertTrue(failsRange, lifeA.longInteger("segments") - seg0A >= 8L);
+            assertTrue(failsRange, lifeB.longInteger("segments") - seg0B >= 8L);
+            assertTrue(failsRange, lifeA.bool("functioning") && lifeB.bool("functioning"));
+            assertTrue(failsRange, lifeA.bool("differentialTripped"));
+            assertTrue(failsRange, lifeA.longInteger("differentialOverrange") >= 1L);
+            assertFalse(failsRange, lifeB.bool("differentialTripped"));
+            assertEquals(failsRange, 0L, lifeB.longInteger("differentialOverrange"));
+            assertTrue(failsRange, lifeB.longInteger("differentialRecorded") > 0L);
+        } finally {
+            restoreW3Config();
+            if (liveA) {
+                letGo(pointA, slotDimA);
+            }
+            if (liveB) {
+                letGo(pointB, slotDimB);
+            }
+            if (relA != null) {
+                dispose(relA);
+            }
+            if (relB != null) {
+                dispose(relB);
+            }
+        }
+    }
+
+    /**
+     * MECH-SAT-35: once overrange latches the differential stream, further orbit segments advance and dose
+     * readings and part health continue while differential entries stop growing, identically whether
+     * satelliteRadiationWear is false or true (with wear scale held at 0 so the enabled wear branch runs with
+     * zero dose damage and the primary never stops from fixture wear). Each phase latches in window 1 and then
+     * measures window 2 where differentialRecorded must stay frozen while segments advance by four or more.
+     *
+     * <p>What this does not see: range-module widening itself (Method 9a and pure latch law) and protective
+     * latch clearing by servicing (client servicing test).</p>
+     */
+    @Pins("MECH-SAT-35")
+    @RedWitness(member = "SatelliteAccrual#advance",
+                note = "In SatelliteAccrual.advance, bypass !state.differential.tripped() with (Boolean.TRUE) so latched differential streams keep recording across wear modes.",
+                fails = "overrange latch stops differential only across wear modes",
+                on = "2026-12-25")
+    @Wait(shape = Wait.Shape.EXPERIMENT, at = "GameTicks.advanceObserved(client(), GameTicks.server(), win1OffTicks);",
+            why = "server ticks let standing satellite entities catch up the advanced space clock to latch in window one; mid counts are read after the window")
+    @Wait(shape = Wait.Shape.EXPERIMENT, at = "GameTicks.advanceObserved(client(), GameTicks.server(), win2OffTicks);",
+            why = "server ticks run post-latch segments in wear-off phase; segment and differential deltas are asserted from two reads around this window")
+    @Wait(shape = Wait.Shape.EXPERIMENT, at = "GameTicks.advanceObserved(client(), GameTicks.server(), win1OnTicks);",
+            why = "server ticks let standing satellite entities catch up the advanced space clock to latch in wear-on phase window one")
+    @Wait(shape = Wait.Shape.EXPERIMENT, at = "GameTicks.advanceObserved(client(), GameTicks.server(), win2OnTicks);",
+            why = "server ticks run post-latch segments in wear-on phase; segment and differential deltas are asserted from two reads around this window")
+    @Test
+    public void overrangeLatchStopsOnlyDifferentialEvenWithWearDisabled() throws Exception {
+        String failsWear = "overrange latch stops differential only across wear modes";
+        try {
+            setTrackedConfig("satelliteDifferentialBaseRangeS2", "1.0e-30");
+            setTrackedConfig("satelliteDifferentialRangePerModuleS2", "0.0");
+            setTrackedConfig("satelliteRadiationWearScale", "0.0");
+
+            {
+                setTrackedConfig("satelliteRadiationWear", "false");
+                Released relOff = null;
+                Reply pointOff = null;
+                int slotDimOff = -1;
+                boolean liveOff = false;
+                try {
+                    FixtureSite siteOff = clearedSite(6, 4, "wear-off dosimeter rocket fixture");
+                    Reply rocketOff = arrange("stellurgytest satellite rocket-with " + siteOff.dim + " "
+                            + siteOff.x + " " + siteOff.y + " " + siteOff.z + " 10000 51.6 7 1 battery")
+                            .requireOk("arranging wear-off dosimeter rocket");
+                    relOff = new Released(rocketOff.integer("rocketId"), rocketOff.longInteger("satId"));
+                    act("stellurgytest satellite deploy " + relOff.rocketId).requireOk("deploying wear-off satellite");
+                    Reply placeOff = read("stellurgytest satellite place " + relOff.satId);
+                    ArrangementFailure.requireArranged("wear-off satellite must be on orbit with a point",
+                            placeOff.bool("present") && placeOff.bool("hasOrbit")
+                                    && !"null".equals(placeOff.object("point")));
+                    pointOff = Reply.of(placeOff.object("point"));
+                    slotDimOff = makeLive(pointOff);
+                    liveOff = true;
+                    Reply chargeOff = arrange("stellurgytest satellite force-charge " + placeOff.integer("dim")
+                            + " " + relOff.satId + " 10000").requireOk("charging wear-off battery");
+                    long stepOff = lifeOf(relOff.satId).longInteger("segmentTicks");
+                    ArrangementFailure.requireArranged("wear-off segment length positive and battery charged",
+                            stepOff > 0L && chargeOff.longInteger("stored") >= 2L * stepOff);
+
+                    long clockW1Off = read("stellurgytest space clock").longInteger("spaceClock");
+                    arrange("stellurgytest space set-clock " + (clockW1Off + 4L * stepOff))
+                            .requireOk("advancing space clock by four segments in wear-off window one");
+                    int win1OffTicks = 80;
+                    GameTicks.advanceObserved(client(), GameTicks.server(), win1OffTicks);
+                    Reply lifeMidOff = lifeOf(relOff.satId);
+
+                    long clockW2Off = read("stellurgytest space clock").longInteger("spaceClock");
+                    arrange("stellurgytest space set-clock " + (clockW2Off + 4L * stepOff))
+                            .requireOk("advancing space clock by four segments in wear-off window two");
+                    int win2OffTicks = 80;
+                    GameTicks.advanceObserved(client(), GameTicks.server(), win2OffTicks);
+                    Reply lifeEndOff = lifeOf(relOff.satId);
+
+                    assertTrue(failsWear, lifeMidOff.bool("differentialTripped"));
+                    assertTrue(failsWear, lifeMidOff.bool("functioning") && lifeEndOff.bool("functioning"));
+                    assertTrue(failsWear, lifeEndOff.longInteger("segments")
+                            - lifeMidOff.longInteger("segments") >= 4L);
+                    assertEquals(failsWear, lifeMidOff.longInteger("differentialRecorded"),
+                            lifeEndOff.longInteger("differentialRecorded"));
+                    assertTrue(failsWear, lifeEndOff.bool("differentialTripped"));
+                } finally {
+                    if (liveOff) {
+                        letGo(pointOff, slotDimOff);
+                    }
+                    if (relOff != null) {
+                        dispose(relOff);
+                    }
+                }
+            }
+
+            {
+                setTrackedConfig("satelliteRadiationWear", "true");
+                Released relOn = null;
+                Reply pointOn = null;
+                int slotDimOn = -1;
+                boolean liveOn = false;
+                try {
+                    FixtureSite siteOn = clearedSite(6, 4, "wear-on dosimeter rocket fixture");
+                    Reply rocketOn = arrange("stellurgytest satellite rocket-with " + siteOn.dim + " "
+                            + siteOn.x + " " + siteOn.y + " " + siteOn.z + " 10000 51.6 7 1 battery")
+                            .requireOk("arranging wear-on dosimeter rocket");
+                    relOn = new Released(rocketOn.integer("rocketId"), rocketOn.longInteger("satId"));
+                    act("stellurgytest satellite deploy " + relOn.rocketId).requireOk("deploying wear-on satellite");
+                    Reply placeOn = read("stellurgytest satellite place " + relOn.satId);
+                    ArrangementFailure.requireArranged("wear-on satellite must be on orbit with a point",
+                            placeOn.bool("present") && placeOn.bool("hasOrbit")
+                                    && !"null".equals(placeOn.object("point")));
+                    pointOn = Reply.of(placeOn.object("point"));
+                    slotDimOn = makeLive(pointOn);
+                    liveOn = true;
+                    Reply chargeOn = arrange("stellurgytest satellite force-charge " + placeOn.integer("dim")
+                            + " " + relOn.satId + " 10000").requireOk("charging wear-on battery");
+                    long stepOn = lifeOf(relOn.satId).longInteger("segmentTicks");
+                    ArrangementFailure.requireArranged("wear-on segment length positive and battery charged",
+                            stepOn > 0L && chargeOn.longInteger("stored") >= 2L * stepOn);
+
+                    long clockW1On = read("stellurgytest space clock").longInteger("spaceClock");
+                    arrange("stellurgytest space set-clock " + (clockW1On + 4L * stepOn))
+                            .requireOk("advancing space clock by four segments in wear-on window one");
+                    int win1OnTicks = 80;
+                    GameTicks.advanceObserved(client(), GameTicks.server(), win1OnTicks);
+                    Reply lifeMidOn = lifeOf(relOn.satId);
+
+                    long clockW2On = read("stellurgytest space clock").longInteger("spaceClock");
+                    arrange("stellurgytest space set-clock " + (clockW2On + 4L * stepOn))
+                            .requireOk("advancing space clock by four segments in wear-on window two");
+                    int win2OnTicks = 80;
+                    GameTicks.advanceObserved(client(), GameTicks.server(), win2OnTicks);
+                    Reply lifeEndOn = lifeOf(relOn.satId);
+
+                    assertTrue(failsWear, lifeMidOn.bool("differentialTripped"));
+                    assertTrue(failsWear, lifeMidOn.bool("functioning") && lifeEndOn.bool("functioning"));
+                    assertTrue(failsWear, lifeEndOn.longInteger("segments")
+                            - lifeMidOn.longInteger("segments") >= 4L);
+                    assertEquals(failsWear, lifeMidOn.longInteger("differentialRecorded"),
+                            lifeEndOn.longInteger("differentialRecorded"));
+                    assertTrue(failsWear, lifeEndOn.bool("differentialTripped"));
+                } finally {
+                    if (liveOn) {
+                        letGo(pointOn, slotDimOn);
+                    }
+                    if (relOn != null) {
+                        dispose(relOn);
+                    }
+                }
+            }
+        } finally {
+            restoreW3Config();
+        }
+    }
+
+    private final java.util.Map<String, String> w3SavedConfig = new java.util.HashMap<>();
+
+    private void setTrackedConfig(String key, String value) throws Exception {
+        if (!w3SavedConfig.containsKey(key)) {
+            w3SavedConfig.put(key, read("stellurgytest config get " + key).requireOk("reading " + key).text("value"));
+        }
+        arrange("stellurgytest config set " + key + " " + value).requireOk("setting " + key);
+    }
+
+    private void restoreW3Config() {
+        String[] keys = {"satelliteDifferentialBaseRangeS2", "satelliteDifferentialRangePerModuleS2",
+                "satelliteRadiationWear", "satelliteRadiationWearScale",
+                "satelliteRescueRadiusBlocks", "satelliteRescueHoldSeconds"};
+        for (String key : keys) {
+            String prev = w3SavedConfig.get(key);
+            if (prev != null) {
+                try {
+                    arrange("stellurgytest config set " + key + " " + prev);
+                } catch (Exception ignored) {
+                }
+            }
+        }
+        w3SavedConfig.clear();
+    }
+
+    @org.junit.After
+    public void restoreW3ConfigAfter() {
+        restoreW3Config();
+    }
 }

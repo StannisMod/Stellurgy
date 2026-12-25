@@ -1575,13 +1575,13 @@ public class SatelliteLawsTest {
         long[][] lossAt10 = {{10L, FailureJournal.Kind.DATA_LOST.ordinal(), 3, -1}};
         DoseReadings readings = readingsOf(new long[]{15L, 25L}, new double[]{1e-5d, Double.NaN});
 
-        TerminalReadout.Contact first = readout.take(7L, journalOf(0L, lossAt10), readings, 5, 0, 0, 0, atOnePlace(), 256);
+        TerminalReadout.Contact first = readout.take(7L, journalOf(0L, lossAt10), readings, 5, 0, 0, 0, atOnePlace(), 256, null);
         assertEquals("INV-SAT-37: first contact — the rows, by tick",
                 "10 DATA_LOST 3 | 15 DOSE_RATE 1.0E-5 | 25 DOSE_RATE absent", rowsOf(readout));
         assertEquals("INV-SAT-37: first contact — received, lost aboard, parts, readings, missed",
                 "5 3 0 2 0", countsOf(first));
 
-        TerminalReadout.Contact again = readout.take(7L, journalOf(0L, lossAt10), readings, 0, 0, 0, 0, atOnePlace(), 256);
+        TerminalReadout.Contact again = readout.take(7L, journalOf(0L, lossAt10), readings, 0, 0, 0, 0, atOnePlace(), 256, null);
         assertEquals("INV-SAT-37: nothing new — the rows", "10 DATA_LOST 3 | 15 DOSE_RATE 1.0E-5 | 25 DOSE_RATE absent",
                 rowsOf(readout));
         assertEquals("INV-SAT-37: nothing new — the counts", "0 0 0 0 0", countsOf(again));
@@ -1590,7 +1590,7 @@ public class SatelliteLawsTest {
 
         long[][] withTwoMore = {lossAt10[0], {30L, FailureJournal.Kind.PART_FAILED.ordinal(), 1, 2},
                 {40L, FailureJournal.Kind.DATA_OVERFLOWED.ordinal(), 4, -1}};
-        TerminalReadout.Contact more = readout.take(7L, journalOf(0L, withTwoMore), readings, 0, 0, 0, 0, atOnePlace(), 256);
+        TerminalReadout.Contact more = readout.take(7L, journalOf(0L, withTwoMore), readings, 0, 0, 0, 0, atOnePlace(), 256, null);
         assertEquals("INV-SAT-37: new failures — received, lost aboard, parts, readings, missed",
                 "0 4 1 0 0", countsOf(more));
         assertEquals("INV-SAT-37: new failures — the rows",
@@ -1598,12 +1598,12 @@ public class SatelliteLawsTest {
                 rowsOf(readout));
 
         long[][] afterSevenDropped = {{90L, FailureJournal.Kind.DATA_LOST.ordinal(), 1, -1}};
-        TerminalReadout.Contact overran = readout.take(7L, journalOf(7L, afterSevenDropped), readings, 0, 0, 0, 0, atOnePlace(), 256);
+        TerminalReadout.Contact overran = readout.take(7L, journalOf(7L, afterSevenDropped), readings, 0, 0, 0, 0, atOnePlace(), 256, null);
         assertEquals("INV-SAT-37: journal overran — received, lost aboard, parts, readings, missed (entries 3..6 gone)",
                 "0 1 0 0 4", countsOf(overran));
 
         long[][] otherPart = {{5L, FailureJournal.Kind.PART_FAILED.ordinal(), 1, 1}};
-        readout.take(8L, journalOf(0L, otherPart), null, 0, 0, 0, 0, atOnePlace(), 256);
+        readout.take(8L, journalOf(0L, otherPart), null, 0, 0, 0, 0, atOnePlace(), 256, null);
         assertEquals("INV-SAT-37: another satellite — the rows", "5 PART_FAILED slot 1", rowsOf(readout));
     }
 
@@ -1708,9 +1708,9 @@ public class SatelliteLawsTest {
         for (int cap : new int[]{0, 1, 3, 10, 36, 100}) {
             TerminalReadout readout = new TerminalReadout();
             readout.take(1L, journalOf(0L, new long[0][]), readingsOf(Arrays.copyOf(ticks, 6),
-                    Arrays.copyOf(rates, 6)), 0, 0, 0, 0, overPlaces(at), cap);
+                    Arrays.copyOf(rates, 6)), 0, 0, 0, 0, overPlaces(at), cap, null);
             readout.take(1L, journalOf(0L, new long[0][]), readingsOf(ticks, rates), 0, 0, 0, 0,
-                    overPlaces(at), cap);
+                    overPlaces(at), cap, null);
             String inCase = " — capacity " + cap;
 
             int held = Math.min(cap, ticks.length);
@@ -1916,7 +1916,7 @@ public class SatelliteLawsTest {
             long[][] failure = {{105L, FailureJournal.Kind.PART_FAILED.ordinal(), 1, 3}};
             TerminalReadout readout = new TerminalReadout();
             readout.take(1L, journalOf(0L, failure), readingsOf(ticks, rates), 0, 0, 0, 0,
-                    tick -> tick == 105L ? at[0] : at[(int) ((tick - 100L) / 10L)], 256);
+                    tick -> tick == 105L ? at[0] : at[(int) ((tick - 100L) / 10L)], 256, null);
             String inCase = " — case " + c + ", rates " + Arrays.toString(rates);
 
             for (TerminalReadout.Row row : readout.rows()) {
@@ -2016,7 +2016,7 @@ public class SatelliteLawsTest {
         observations.readFromNBT(instrumentRecord);
         TerminalReadout terminal = new TerminalReadout();
         terminal.take(5L, new FailureJournal(), observations, 0, 0, 0, 0,
-                tick -> new Downlink.GroundPoint(0d, 0d), 256);
+                tick -> new Downlink.GroundPoint(0d, 0d), 256, null);
         List<TerminalReadout.Row> rows = terminal.rows();
         assertEquals("channels: all observations reached the terminal", 4, rows.size());
         for (int i = 0; i < 2; i++) {
@@ -2071,11 +2071,11 @@ public class SatelliteLawsTest {
         // Reading i stands at place i % 3, so each region's readings alternate with the others' in time.
         TerminalReadout.GroundTrack track = tick -> placeOf((int) ((tick - 100L) / 10L) % 3);
         TerminalReadout oneContact = new TerminalReadout();
-        oneContact.take(1L, journalOf(0L, new long[0][]), readingsOf(ticks, rates), 0, 0, 0, 0, track, 256);
+        oneContact.take(1L, journalOf(0L, new long[0][]), readingsOf(ticks, rates), 0, 0, 0, 0, track, 256, null);
         TerminalReadout twoContacts = new TerminalReadout();
         twoContacts.take(1L, journalOf(0L, new long[0][]),
-                readingsOf(Arrays.copyOf(ticks, 6), Arrays.copyOf(rates, 6)), 0, 0, 0, 0, track, 256);
-        twoContacts.take(1L, journalOf(0L, new long[0][]), readingsOf(ticks, rates), 0, 0, 0, 0, track, 256);
+                readingsOf(Arrays.copyOf(ticks, 6), Arrays.copyOf(rates, 6)), 0, 0, 0, 0, track, 256, null);
+        twoContacts.take(1L, journalOf(0L, new long[0][]), readingsOf(ticks, rates), 0, 0, 0, 0, track, 256, null);
 
         int afterOne = 0, afterSplit = 0, interleaved = 0;
         for (int place = 0; place < 3; place++) {
@@ -2232,8 +2232,8 @@ public class SatelliteLawsTest {
         TerminalReadout.GroundTrack track = tick -> placeOf((int) ((tick - 100L) / 10L) % 3);
         TerminalReadout live = new TerminalReadout();
         live.take(1L, journalOf(0L, new long[0][]),
-                readingsOf(Arrays.copyOf(ticks, 2), Arrays.copyOf(rates, 2)), 0, 0, 0, 0, track, 3);
-        live.take(1L, journalOf(0L, new long[0][]), readingsOf(ticks, rates), 7, 0, 0, 0, track, 3);
+                readingsOf(Arrays.copyOf(ticks, 2), Arrays.copyOf(rates, 2)), 0, 0, 0, 0, track, 3, null);
+        live.take(1L, journalOf(0L, new long[0][]), readingsOf(ticks, rates), 7, 0, 0, 0, track, 3, null);
 
         NBTTagCompound saved = new NBTTagCompound();
         live.writeToNBT(saved);
@@ -2284,4 +2284,263 @@ public class SatelliteLawsTest {
         assertEquals("SEG-3: a window loaded back keeps the satellite's aggregates", tally.n,
                 windowReadout.aggregateOf(region, false, TerminalReadout.Mode.MEASUREMENT).n);
     }
+
+
+    /**
+     * INV-SAT-51: within range an orbital differential payload records raw gradiometer readings per working segment
+     * with finite residual, uncertainty, regressors and a RAW_READING record; an overrange reading records an entry
+     * flagged overrange with no MeasurementRecord and latches the differential stream, while dose readings, segment
+     * progress and part health continue unchanged with satelliteRadiationWear off; since(first) never mutates the stream.
+     *
+     * <p>What this does not see: item slot counting and config-derived rangeLimitS2 computation (pinned by
+     * SatelliteOnItsOrbitGroupTest on orbit) and terminal row transport (pinned by SatelliteJointsTest).</p>
+     */
+    @Pins("INV-SAT-51")
+    @RedWitness(member = "SatelliteAccrual#advance",
+                verdict = "latch stops differential",
+                note = "In SatelliteAccrual.advance, bypass the differential protective latch guard by replacing !state.differential.tripped() with (Boolean.TRUE).",
+                fails = "overrange latch stops differential only",
+                on = "2026-12-25")
+    @RedWitness(member = "DifferentialReadings#record",
+                verdict = "latch is set on overrange",
+                note = "In DifferentialReadings.record, set this.tripped to false instead of true when an overrange entry is recorded.",
+                fails = "overrange latch stops differential only",
+                on = "2026-12-25")
+    @RedWitness(member = "SatelliteAccrual#advance",
+                verdict = "records in-range differential",
+                note = "In SatelliteAccrual.advance, omit the RECORDED branch differential record call so an in-range interval appends no differential entry.",
+                fails = "differential records raw valid readings within range",
+                on = "2026-12-25")
+    @Test
+    public void differentialAccrualLatchesOnlyItsOwnStreamAndLeavesDoseAlone() {
+        String failsRecord = "differential records raw valid readings within range";
+        String failsLatch = "overrange latch stops differential only";
+        SatelliteAccrual.Body body = w3DiffBody();
+        long step = SatelliteAccrual.segmentTicks(body.orbit());
+        long s1 = SatelliteAccrual.SEGMENTS_PER_PERIOD / 8L;
+        long s2 = SatelliteAccrual.SEGMENTS_PER_PERIOD / 8L;
+        double battery = 1.0e12d;
+        double limitWide = 1.0e6d;
+        double limitTiny = 1.0e-30d;
+        java.util.List<SatelliteAccrual.Part> parts = java.util.Collections.singletonList(
+                new SatelliteAccrual.Part(0, SatelliteAccrual.PartKind.ELECTRONICS, true, 0d, 0, 0d));
+        SatelliteAccrual.Payload payload = new SatelliteAccrual.Payload(false, true, 0d,
+                dev.stannismod.stellurgy.satellite.SatelliteDosimeter.DRAW_PER_TICK, true);
+        SatelliteAccrual.Rules rules = new SatelliteAccrual.Rules(false, 1d);
+
+        dev.stannismod.stellurgy.satellite.DifferentialReadings diff1 =
+                new dev.stannismod.stellurgy.satellite.DifferentialReadings();
+        SatelliteAccrual.State state1 = new SatelliteAccrual.State(0L, battery, battery, 0L, 0d,
+                new FailureJournal(), new DoseReadings(), diff1, limitWide);
+        SatelliteAccrual.advance(body, parts, payload, state1, rules, 101L, body.orbit().epochTick() + s1 * step);
+
+        assertEquals(failsRecord, s1, diff1.recorded());
+        assertEquals(failsRecord, s1, diff1.entries().size());
+        assertEquals(failsRecord, s1, state1.segmentsDone());
+        assertEquals(failsRecord, s1, state1.readings().recorded());
+        assertTrue(failsRecord, !diff1.tripped());
+        for (dev.stannismod.stellurgy.satellite.DifferentialReadings.Entry e : diff1.entries()) {
+            assertTrue(failsRecord, !e.overrange);
+            assertTrue(failsRecord, e.record != null);
+            assertEquals(failsRecord, dev.stannismod.stellurgy.measurement.MeasurementRecord.Kind.RAW_READING,
+                    e.record.kind());
+            assertEquals(failsRecord, e.tick, e.record.observedTick());
+            assertTrue(failsRecord, e.record.origin().equals("gradiometer"));
+            assertTrue(failsRecord, e.control.equals("NOMINAL"));
+            assertTrue(failsRecord, !Double.isNaN(e.residualS2) && !Double.isInfinite(e.residualS2));
+            assertTrue(failsRecord, !Double.isNaN(e.uncertaintyS2) && !Double.isInfinite(e.uncertaintyS2));
+            assertTrue(failsRecord, !Double.isNaN(e.xGS4PerM2) && !Double.isInfinite(e.xGS4PerM2));
+            assertTrue(failsRecord, !Double.isNaN(e.xET2PerM2) && !Double.isInfinite(e.xET2PerM2));
+            assertEquals(failsRecord, Double.doubleToLongBits(e.residualS2),
+                    Double.doubleToLongBits(e.record.value()));
+            assertEquals(failsRecord, Double.doubleToLongBits(limitWide),
+                    Double.doubleToLongBits(e.rangeLimitS2));
+        }
+        java.util.List<dev.stannismod.stellurgy.satellite.DifferentialReadings.Entry> tail = diff1.since(2L);
+        assertEquals(failsRecord, s1 - 2L, tail.size());
+        assertEquals(failsRecord, diff1.entries().get(2).tick, tail.get(0).tick);
+        assertEquals(failsRecord, s1, diff1.recorded());
+
+        dev.stannismod.stellurgy.satellite.DifferentialReadings diff2 =
+                new dev.stannismod.stellurgy.satellite.DifferentialReadings();
+        SatelliteAccrual.State state2 = new SatelliteAccrual.State(0L, battery, battery, 0L, 0d,
+                new FailureJournal(), new DoseReadings(), diff2, limitTiny);
+        SatelliteAccrual.advance(body, parts, payload, state2, rules, 202L, body.orbit().epochTick() + step);
+        long afterOne = diff2.recorded();
+        boolean trippedAfterOne = diff2.tripped();
+
+        long s2Before = state2.segmentsDone();
+        long nowAfterWindow = body.orbit().epochTick() + (s2Before + s2) * step;
+        SatelliteAccrual.advance(body, parts, payload, state2, rules, 202L, nowAfterWindow);
+
+        assertEquals(failsLatch, 1L, afterOne);
+        assertEquals(failsLatch, 1L, diff2.recorded());
+        assertTrue(failsLatch, trippedAfterOne && diff2.tripped());
+        assertEquals(failsLatch, 1L + s2, state2.segmentsDone());
+        assertEquals(failsLatch, 1L + s2, state2.readings().recorded());
+        assertEquals(failsLatch, 1L, diff2.entries().size());
+        dev.stannismod.stellurgy.satellite.DifferentialReadings.Entry over = diff2.entries().get(0);
+        assertTrue(failsLatch, over.overrange);
+        assertTrue(failsLatch, over.record == null);
+        assertTrue(failsLatch, Math.abs(over.residualS2) > over.rangeLimitS2);
+        assertTrue(failsLatch, !Double.isNaN(over.residualS2) && !Double.isInfinite(over.residualS2));
+        assertTrue(failsLatch, !Double.isNaN(over.xGS4PerM2) && !Double.isInfinite(over.xGS4PerM2));
+        assertTrue(failsLatch, !Double.isNaN(over.xET2PerM2) && !Double.isInfinite(over.xET2PerM2));
+        assertEquals(failsLatch, Double.doubleToLongBits(limitTiny), Double.doubleToLongBits(over.rangeLimitS2));
+        long partFailedCount = 0L;
+        for (FailureJournal.Entry fe : state2.journal().entries()) {
+            if (fe.kind == FailureJournal.Kind.PART_FAILED) {
+                partFailedCount++;
+            }
+        }
+        assertEquals(failsLatch, 0L, partFailedCount);
+    }
+
+    /**
+     * INV-SAT-51: clearProtectiveLatch clears only the protective latch. Pre-latch and overrange entries and their
+     * values stay retained in order, and once range admits the residual again on a fresh State sharing the stream,
+     * differential accrual resumes from the exact cursor without re-reading or losing retained entries.
+     *
+     * <p>What this does not see: physical slot swap calling clearProtectiveLatch (pinned by the client servicing
+     * mechanics method on OrbitalPartsInventory.store) and NBT round trip of entries (pinned by ProbeLawsTest).</p>
+     */
+    @Pins("INV-SAT-51")
+    @RedWitness(member = "DifferentialReadings#clearProtectiveLatch",
+                note = "In DifferentialReadings.clearProtectiveLatch, set tripped to true instead of clearing it to false.",
+                fails = "servicing clears latch only and differential resumes",
+                on = "2026-12-25")
+    @Test
+    public void aLatchedDifferentialStreamResumesAfterResetWithoutLosingEntries() {
+        String failsResume = "servicing clears latch only and differential resumes";
+        SatelliteAccrual.Body body = w3DiffBody();
+        long step = SatelliteAccrual.segmentTicks(body.orbit());
+        long sLatch = 3L;
+        long sResume = 6L;
+        double battery = 1.0e12d;
+        double limitTiny = 1.0e-30d;
+        double limitWide = 1.0e6d;
+        java.util.List<SatelliteAccrual.Part> parts = java.util.Collections.singletonList(
+                new SatelliteAccrual.Part(0, SatelliteAccrual.PartKind.ELECTRONICS, true, 0d, 0, 0d));
+        SatelliteAccrual.Payload payload = new SatelliteAccrual.Payload(false, true, 0d,
+                dev.stannismod.stellurgy.satellite.SatelliteDosimeter.DRAW_PER_TICK, true);
+        SatelliteAccrual.Rules rules = new SatelliteAccrual.Rules(false, 1d);
+
+        dev.stannismod.stellurgy.satellite.DifferentialReadings diff =
+                new dev.stannismod.stellurgy.satellite.DifferentialReadings();
+        SatelliteAccrual.State state1 = new SatelliteAccrual.State(0L, battery, battery, 0L, 0d,
+                new FailureJournal(), new DoseReadings(), diff, limitTiny);
+        SatelliteAccrual.advance(body, parts, payload, state1, rules, 303L, body.orbit().epochTick() + sLatch * step);
+
+        assertTrue(failsResume, diff.tripped());
+        assertEquals(failsResume, 1L, diff.recorded());
+        assertEquals(failsResume, sLatch, state1.readings().recorded());
+
+        java.util.List<String> beforeTuples = new java.util.ArrayList<>();
+        for (dev.stannismod.stellurgy.satellite.DifferentialReadings.Entry e : diff.entries()) {
+            beforeTuples.add(e.tick + "|" + e.phaseRad + "|" + e.overrange + "|"
+                    + Double.doubleToLongBits(e.residualS2) + "|" + Double.doubleToLongBits(e.rangeLimitS2)
+                    + "|" + e.control);
+        }
+        long recBefore = diff.recorded();
+        long segBeforeResume = state1.segmentsDone();
+
+        diff.clearProtectiveLatch();
+        assertTrue(failsResume, !diff.tripped());
+
+        SatelliteAccrual.State state2 = new SatelliteAccrual.State(segBeforeResume, state1.energy(), battery,
+                state1.data(), state1.collectionCarry(), state1.journal(), state1.readings(), diff, limitWide);
+        long nowResume = body.orbit().epochTick() + (segBeforeResume + sResume) * step;
+        SatelliteAccrual.advance(body, parts, payload, state2, rules, 303L, nowResume);
+
+        assertEquals(failsResume, recBefore + sResume, diff.recorded());
+        assertEquals(failsResume, 0L, diff.dropped());
+        assertEquals(failsResume, segBeforeResume + sResume, state2.segmentsDone());
+        assertEquals(failsResume, segBeforeResume + sResume, state2.readings().recorded());
+        java.util.List<String> afterTuples = new java.util.ArrayList<>();
+        for (dev.stannismod.stellurgy.satellite.DifferentialReadings.Entry e : diff.entries()) {
+            afterTuples.add(e.tick + "|" + e.phaseRad + "|" + e.overrange + "|"
+                    + Double.doubleToLongBits(e.residualS2) + "|" + Double.doubleToLongBits(e.rangeLimitS2)
+                    + "|" + e.control);
+        }
+        assertEquals(failsResume, beforeTuples.size() + sResume, afterTuples.size());
+        assertEquals(failsResume, beforeTuples, afterTuples.subList(0, beforeTuples.size()));
+        assertTrue(failsResume, diff.entries().get(0).overrange);
+        for (int i = beforeTuples.size(); i < diff.entries().size(); i++) {
+            dev.stannismod.stellurgy.satellite.DifferentialReadings.Entry e = diff.entries().get(i);
+            assertTrue(failsResume, !e.overrange);
+            assertTrue(failsResume, e.record != null);
+        }
+    }
+
+    /**
+     * SEG-6: a differential row's valueText formats its own residual in scientific notation followed by the
+     * gradient unit s^-2 (never Gy/s, never the range limit and never a bare unformatted number).
+     *
+     * <p>What this does not see: ModuleSatelliteReadout.valueOf branch selection and trimStringToWidth on screen
+     * (the client wire-copy and recorder methods cover transport, and drawn text needs the draw observation option).</p>
+     */
+    @Pins("SEG-6")
+    @RedWitness(member = "TerminalReadout.Row#valueText",
+                note = "In TerminalReadout.Row.valueText, format only %.2e without appending the s^-2 unit.",
+                fails = "diff row value carries residual and s^-2 unit",
+                on = "2026-12-25")
+    @Test
+    public void aDifferentialRowFormatsItsResidualWithUnits() {
+        String failsText = "diff row value carries residual and s^-2 unit";
+        SatelliteAccrual.Body body = w3DiffBody();
+        long step = SatelliteAccrual.segmentTicks(body.orbit());
+        long k = SatelliteAccrual.SEGMENTS_PER_PERIOD / 16L;
+        double battery = 1.0e12d;
+        double limit = 1.0e6d;
+        dev.stannismod.stellurgy.satellite.DifferentialReadings diff =
+                new dev.stannismod.stellurgy.satellite.DifferentialReadings();
+        SatelliteAccrual.State state = new SatelliteAccrual.State(0L, battery, battery, 0L, 0d,
+                new FailureJournal(), new DoseReadings(), diff, limit);
+        java.util.List<SatelliteAccrual.Part> parts = java.util.Collections.singletonList(
+                new SatelliteAccrual.Part(0, SatelliteAccrual.PartKind.ELECTRONICS, true, 0d, 0, 0d));
+        SatelliteAccrual.Payload payload = new SatelliteAccrual.Payload(false, true, 0d,
+                dev.stannismod.stellurgy.satellite.SatelliteDosimeter.DRAW_PER_TICK, true);
+        SatelliteAccrual.Rules rules = new SatelliteAccrual.Rules(false, 1d);
+        SatelliteAccrual.advance(body, parts, payload, state, rules, 601L, body.orbit().epochTick() + k * step);
+
+        TerminalReadout readout = new TerminalReadout();
+        TerminalReadout.GroundTrack track =
+                tick -> new dev.stannismod.stellurgy.satellite.Downlink.GroundPoint(0d, 0d);
+        int tailCapacity = (int) (k * 4L) + 8;
+        readout.take(601L, new FailureJournal(), null, 0, 0, 0, 0, track, tailCapacity, diff);
+
+        TerminalReadout.Row chosen = null;
+        for (TerminalReadout.Row candidate : readout.rows()) {
+            if (candidate.kind == TerminalReadout.Kind.DIFFERENTIAL && chosen == null) {
+                chosen = candidate;
+            }
+        }
+        assertTrue(failsText, chosen != null);
+        assertTrue(failsText, chosen.residualS2().isPresent());
+        double r = chosen.residualS2().getAsDouble();
+        double lim = chosen.rangeLimitS2().orElse(Double.NaN);
+        String expected = String.format(java.util.Locale.ROOT, "%.2e", r) + " "
+                + dev.stannismod.stellurgy.environment.ComparatorModel.UNIT_GRADIENT_S2;
+        String text = chosen.valueText();
+        assertEquals(failsText, expected, text);
+        assertTrue(failsText, text.endsWith(dev.stannismod.stellurgy.environment.ComparatorModel.UNIT_GRADIENT_S2));
+        assertTrue(failsText, !text.contains("Gy/s"));
+        assertTrue(failsText, r != lim);
+    }
+
+   /**
+    * LEO body for differential tests: 6.771e6 m, 51.6 deg orbit with BOTH central gravity (so tidalTensor samples
+    * at pMinus, pAt, pPlus are present per ComparatorModel.java:252) and Earth's magnetic dipole present.
+    * Choosing both gravity and dipole makes yPhi non-zero along the radial axis at every segment.
+    */
+   private static SatelliteAccrual.Body w3DiffBody() {
+       SatelliteOrbit orbit = orbitAt(LOW_ORBIT_RADIUS_M, 51.6d);
+       dev.stannismod.stellurgy.environment.GravityFamily gravity =
+               dev.stannismod.stellurgy.environment.GravityFamily.of(SatelliteOrbit.EARTH_MU_M3_S2,
+                       java.util.Collections.<dev.stannismod.stellurgy.environment.GravityCompanion>emptyList());
+       PlanetEnvironment field = PlanetEnvironment.of(
+               MagnetosphereDerivation.derive(1d, 1d, ROTATION_TICKS, false, true, 1d, FIELD_SEED),
+               Optional.of(gravity), Optional.empty(), ROTATION_TICKS, 0d);
+       return about(orbit, field);
+   }
 }

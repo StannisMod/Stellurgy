@@ -15,6 +15,7 @@ import dev.stannismod.stellurgy.libvulpes.network.PacketMachine;
 import dev.stannismod.stellurgy.libvulpes.util.InputSyncHandler;
 import dev.stannismod.stellurgy.tile.TileAdvancedFlightComputer;
 import dev.stannismod.stellurgy.tile.TilePilotSeat;
+import dev.stannismod.stellurgy.libvulpes.util.JetpackKeys;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.entity.EntityPlayerSP;
 import net.minecraft.client.resources.I18n;
@@ -779,6 +780,13 @@ public class KeyBindings {
         final Minecraft minecraft = FMLClientHandler.instance().getClient();
         final EntityPlayerSP player = minecraft.player;
 
+
+        boolean rDownNow = Keyboard.isKeyDown(Keyboard.KEY_R) && Minecraft.getMinecraft().currentScreen == null;
+        if (rDownNow != ((JetpackKeys) player).stellurgy$isRDown()) {
+            ((JetpackKeys) player).stellurgy$setRDown(rDownNow);
+            InputSyncHandler.updateKeyPress(player, Keyboard.KEY_R, rDownNow);
+            PacketHandler.sendToServer(new PacketChangeKeyState(Keyboard.KEY_R, rDownNow));
+        }
 
         //Prevent control when a GUI is open
         if (Minecraft.getMinecraft().currentScreen != null)// && Minecraft.getMinecraft().currentScreen instanceof GuiChat)

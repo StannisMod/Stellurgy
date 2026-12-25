@@ -229,7 +229,7 @@ public class TileSatelliteTerminal extends TileInventoriedRFConsumer
             // watching clients are told of the rows here; once they are read, it has nothing new to send.
             heldEquipment = confirmedEquipment;
             if (readout.take(sat.getId(), sat.lifeProgress().journal(), sat.doseReadings(), 0,
-                    (int) Math.round(sat.currentPowerPerTick()), 0, 0, track, tailRows()).broughtAnything()
+                    (int) Math.round(sat.currentPowerPerTick()), 0, 0, track, tailRows(), sat.differentialReadings()).broughtAnything()
                     || equipmentChanged) {
                 tellTheClientsWatching();
             }
@@ -247,7 +247,7 @@ public class TileSatelliteTerminal extends TileInventoriedRFConsumer
             capacity = dataSat.data.getMaxData();
         }
         TerminalReadout.Contact contact = readout.take(sat.getId(), sat.lifeProgress().journal(), sat.doseReadings(),
-                received, (int) Math.round(sat.currentPowerPerTick()), aboard, capacity, track, tailRows());
+                received, (int) Math.round(sat.currentPowerPerTick()), aboard, capacity, track, tailRows(), sat.differentialReadings());
         heldEquipment = confirmedEquipment;
         if (equipmentChanged) tellTheClientsWatching();
         return contact.broughtAnything() ? Outcome.RECEIVED : Outcome.NOTHING_NEW;

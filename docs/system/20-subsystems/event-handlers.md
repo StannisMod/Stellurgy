@@ -56,8 +56,8 @@ The handler classes (`PlanetEventHandler`, `RocketEventHandler`, `EntityEventHan
 - **MECH-EVT-18** weather resync: on join / dimension change, MP players with a live connection are re-sent vanilla rain/thunder `SPacketChangeGameState` packets — `EntityEventHandler.java:14,41`.
 - **MECH-EVT-19** rocket HUD (client): altitude/velocity/fuel instrument overlay, suffocation warning, O2 bar, module icons, and the Free-Flight HUD (bars, turn-rate/flight cursor) — `RocketEventHandler.java:166`.
 - **MECH-EVT-20** free-flight camera: `CameraSetup` slerps the craft attitude quaternion and hard-locks camera yaw/pitch/roll each frame; `RenderSpecificHandEvent` cancels the held-item render while piloting — `:114,153`.
-- **MECH-EVT-21** wireless tick: server tick END → `Stellurgy.serverState().tickWirelessNetworks()`, a no-op until the overworld has brought the networks up — `WirelessDataTickHandler.java:15`, `ServerState.java:107-111`.
-- **MECH-EVT-22** wireless registry lifecycle: dim-0 world load builds the server's `HandlerDataNetwork` over the overworld's `WirelessNetworkSavedData` (`ServerState.wirelessNetworks(world)`); there is no unload clear — the networks are `ServerState` state, so they die with that server and the next server builds its own (the former static `wirelessdata/NetworkRegistry` is deleted) — `WirelessNetworkRegistryHandler.java:11-13`, `ServerState.java:99-104`.
+- **MECH-EVT-21** wireless tick: server tick END → `Stellurgy.serverState().tickWirelessNetworks()`, a no-op until the overworld has brought the networks up — `WirelessDataTickHandler.java:15`, `ServerState.java:131-135`.
+- **MECH-EVT-22** wireless registry lifecycle: dim-0 world load builds the server's `HandlerDataNetwork` over the overworld's `WirelessNetworkSavedData` (`ServerState.wirelessNetworks(world)`); there is no unload clear — the networks are `ServerState` state, so they die with that server and the next server builds its own (the former static `wirelessdata/NetworkRegistry` is deleted) — `WirelessNetworkRegistryHandler.java:11-13`, `ServerState.java:123-128`.
 
 ## State & persistence
 | key | owner | notes |
@@ -102,7 +102,7 @@ stamped with that world's clock and dropped with it.
 - **Events (C5):** primary owner of the C5 Forge-event surface — subscribes `LivingSpawnEvent.CheckSpawn`, `WorldEvent.PotentialSpawns`, `OreGenEvent.GenerateMinable` (ORE_GEN_BUS), `LivingUpdateEvent`, `PlayerSleepInBedEvent`, `PlaceEvent`, `RightClickBlock`, `ClientDisconnectionFromServerEvent`, `ServerTickEvent`, `ClientTickEvent`, `ServerConnectionFromClientEvent`, `WorldEvent.Load/Unload/Save`, `EntityViewRenderEvent.FogColors/RenderFogEvent/CameraSetup`, `BlockEvent.CreateFluidSourceEvent`, `ChunkEvent.Load`, `LivingFallEvent`, `RenderGameOverlayEvent.Post`, `RenderSpecificHandEvent`, `PlayerEvent.ItemCraftedEvent`, `PlayerChangedDimensionEvent`, `EntityJoinWorldEvent`. Defines the `BlockBreakEvent.LaserBreakEvent` bus event (consumer/fire: `MiningDrill.java:43`).
 - **Packets (C2):** dispatches (does not register) `PacketConfigSync`, `PacketStellarInfo`, `PacketDimInfo`, `PacketSpaceStationInfo` at login; resends vanilla `SPacketChangeGameState`.
 - **Capability (C5):** reads `CapabilitySpaceArmor.PROTECTIVEARMOR` (acid rain) and libVulpes `IModularArmor`/`IFillableArmor` (HUD/fog).
-- **Callbacks:** `WorldEvents` registered via `ForgeChunkManager.setForcedChunkLoadingCallback` (`Stellurgy.java:1170`).
+- **Callbacks:** `WorldEvents` registered via `ForgeChunkManager.setForcedChunkLoadingCallback` (`Stellurgy.java:1171`).
 
 ## Config surface
 

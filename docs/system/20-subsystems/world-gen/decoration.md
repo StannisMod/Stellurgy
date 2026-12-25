@@ -92,7 +92,7 @@ is a static block-stamper (concrete hub + piston arms), invoked externally.
 
 ### MECH-WGEN-15b — Luna lander easter egg
 `MapGenLander` (`@SubscribeEvent PopulateChunkEvent.Post`, registered in
-`Stellurgy.java:1146`) stamps a decorative iron/gold lander **only** when
+`Stellurgy.java:1147`) stamps a decorative iron/gold lander **only** when
 the dimension name equals `"Luna"` and the populated column is exactly
 `x==2347, z==67` (`decoration/MapGenLander.java:20`). Hardcoded name + absolute
 coordinates.

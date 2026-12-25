@@ -114,7 +114,7 @@ panels are placed by `client/HudLayout`, a pure function of the screen size each
 - **INV-CLR-06** — retired.
 - **INV-CLR-45 [T][SYS]** Item model binding coverage on holder items and literal model targets. Every
   `StellurgyItems` field registered by `setRegistryName(...)` in `Stellurgy.registerItems`
-  (`Stellurgy.java:842,919-973`) and every `LibVulpesItems` field passed to `LibVulpesBlocks.registerItem`
+  (`Stellurgy.java:842,920-974`) and every `LibVulpesItems` field passed to `LibVulpesBlocks.registerItem`
   in `LibVulpes.registerItems` (`libvulpes/LibVulpes.java:164-170`) is named in the first argument of a
   `ModelLoader.setCustomModelResourceLocation` or `ModelLoader.setCustomMeshDefinition` call across
   production Java source (`ClientProxy.java:181-260`, `libvulpes/client/ClientProxy.java:55-58`): Forge's

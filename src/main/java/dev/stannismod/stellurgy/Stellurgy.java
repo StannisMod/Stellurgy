@@ -913,6 +913,7 @@ public class Stellurgy {
         SatelliteRegistry.registerSatelliteProperty(new ItemStack(LibVulpesItems.itemBattery, 1, 0), new SatelliteProperties().setPowerStorage(10000));
         SatelliteRegistry.registerSatelliteProperty(new ItemStack(LibVulpesItems.itemBattery, 1, 1), new SatelliteProperties().setPowerStorage(40000));
         SatelliteRegistry.registerSatelliteProperty(new ItemStack(StellurgyItems.itemDataUnit, 1, 0), new SatelliteProperties().setMaxData(1000));
+        SatelliteRegistry.registerSatelliteProperty(new ItemStack(StellurgyBlocks.blockComparatorRange, 1, 0), new SatelliteProperties().setRange(true));
 
 
         //Item Registration

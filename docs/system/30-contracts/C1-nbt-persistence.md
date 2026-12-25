@@ -340,12 +340,18 @@ rebuilt from the world's blocks each session (shields, State & persistence) [V].
 `ItemWeatherController` (**shared-stack-tag** stack): `floodlevel`, `mode_id`, `last_mode_id`.
 `SatelliteMicrowaveEnergy`: `teir`. `TileTerraformingTerminal`: `blockpertick`, `powergen`,
 `sat_power_per_tick`, `randomblocks_per_tick`, `was_enabled_last_tick`. `TileSatelliteTerminal`: `data`,
-`outcome` (byte, the ordinal of its last try's outcome), `readout` {`satellite`, `journalNext`,
-`readingsNext`, `dropped`, `rows` [{`tick`, `phase`, `kind`, `count`, `slot`, `rate` — absent for a failure
-or "absent here", `mode` - byte, a reading's instrument mode, absent for a failure (readout C35 SEG-2),
-`protonRate`, `electronRate` — present together for measured components,
-`north`, `east` — radians, the place under the satellite at `tick` (satellite INV-SAT-41)}], `probeRows` [the
-same row shape, the first probe's record from a flight recorder in the data slot], `aggregates` and
+`outcome` (byte, the ordinal of its last try's outcome), `readout` {`satellite`, `journalNext`, `readingsNext`, `differentialNext` (long all-time differential cursor,
+`TerminalReadout.java:513` / `TerminalReadout.java:627`), `dropped`,
+`rows` [{`tick`, `phase`, `kind` (byte ordinal; `DIFFERENTIAL` = 4), `count`, `slot`, `rate` — absent for a
+failure or absent dose, `mode` - byte, a reading's instrument mode, absent for a failure (C35 SEG-2),
+`protonRate`, `electronRate` — present together for measured components, `north`, `east` — radians, the place
+under the satellite at `tick` (satellite INV-SAT-41); on `DIFFERENTIAL` rows also `residual`, `rangeLimit`,
+`uncertainty`, `xG`, `xE` (doubles: s^-2, s^-2, s^-2, s^-4 m^-2, T^2 m^-2) and `overrange`, `rescued` (booleans),
+`TerminalReadout.java:531-564`, read by `TerminalReadout.java:574-587`}], `probeRows`
+[the same row shape read back with `fromProbe` true, holding a held flight recorder's journal, dose and
+differential rows whole including `rescued` and `overrange`, placed by `holdRecord` (`TerminalReadout.java:325-358`),
+round-tripped together with `rows` and `differentialNext` on both save and routine updates
+(`TileSatelliteTerminal.java:606-623`, `TileSatelliteTerminal.java:634-644`)], `aggregates` and
 `probeAggregates` [{`region`, `mode`, `n`, `sum`, `squares`} — one source's never-sliding per-region folds,
 the satellite's and the probe's each (readout C35 SEG-3)], `last` {`received`, `lost`,
 `parts`, `readings`, `missed`, `power`, `aboard`, `capacity`}}.
@@ -377,16 +383,24 @@ Only replies matching the client's current request are applied. Inspection failu
 is an explicit `error` key. `[V]` `ProbePreparation#capture`, `ProductionRecipeQuery#find/Process#snapshot`,
 `TileSatelliteBuilder#useNetworkData/onDataPacket`.
 `SatelliteDosimeter`: `readings` {`readings` [{`tick`, `phase`, `rate`?, `protonRate`?,
-`electronRate`?}], `dropped`}. The sum is derived from the two measured components when
-they are present. A total-only probe observation does not assert a component ratio;
-zero-valued measured components remain distinct from absence. `[V]`
-`satellite/DoseReadings.java:107`, `tile/satellite/TerminalReadout.java:368` (writers;
-the corresponding readers reconstruct the same observation).
+`electronRate`?}], `dropped`} and `differential` {`entries` [{`tick` (long), `phase` (double radians),
+`overrange` (boolean), `residual`, `uncertainty`, `rangeLimit`, `xG`, `xE` (doubles), `control` (string),
+optional `record` (measurement record compound, written only when `record != null` and absent on overrange),
+`dropped` (long), `tripped` (boolean)}. The dose sum is derived from the two measured components when
+they are present. A total-only probe observation does not assert a component ratio; zero-valued measured
+components remain distinct from absence. An absent `differential` compound reads as an empty untripped stream;
+`DifferentialReadings.readFromNBT` clears retained entries first and appends stored entries directly,
+restoring stored `dropped` and `tripped` rather than recomputing them (`SatelliteDosimeter.java:80-88`,
+`SatelliteDosimeter.java:91-95`, `DifferentialReadings.java:120-143`, `DifferentialReadings.java:150-162`). `[V]`
+`DoseReadings.writeToNBT` `DoseReadings.java:97-114` (writers; readers reconstruct the same observation).
 
 **first-probe** — the record (`ProbeRecord`): `orbit` {the satellite orbit's keys}, `sidereal`,
 `turnAtZero`, `journal`, `readings` (the satellite journal's and readings' keys), `diedAt` (absent while the
-probe outlived its record), and beside it `pack` {`notes` [string], `readings` [{`tick`, `rate`}]}. Held as
-`record` by `TileProbeWreck` and by a flight recorder's stack. `ProbeFall` (global storage, name
+probe outlived its record), optional `differential` {the differential stream compound above} and `rescued`
+(boolean `true`) — written only when non-null / true on snapshot rescue records and omitted by `lived` records,
+reading back as `differential == null` and `rescued == false` when absent (`ProbeRecord.java:166-191`, `ProbeRecord.java:193-207`, `ProbeRecord.java:141-164`) — and beside it `pack`
+{`notes` [string], `readings` [{`tick`, `rate`}]}. Held as `record` by `TileProbeWreck` and by a flight
+recorder's stack. `ProbeFall` (global storage, name
 `stellurgyFirstProbe`): `firstLogin`, `phase` (byte ordinal), `laid`, `fall` {`dim`, `entry`, `landing`
 (packed `BlockPos`), `heading`, `radius`, `gravity`, `atmosphere`, `line`, `player`, `record`}.
 `TransmitterRegistry` (per world, `stellurgyTransmitters`): `transmitters` [long, packed `BlockPos`].
@@ -413,7 +427,7 @@ engines: `engineFeed`, `exhaustVelocityFactor`, `coreThermalPower`, `coreTempera
 (m³/s²), `epoch` (tick), `u0` (rad, the argument of latitude at the epoch, only when not zero — C34-3);
 absent means no orbit; and `life` — `segments`, `energyCarry`, `collectionCarry`,
 `journal` {`entries` [{`tick`, `phase`, `kind`, `count`, `slot`}], `dropped`}. `SatelliteDosimeter`:
-`readings` {`readings` [{`tick`, `phase`, `rate`?, `protonRate`?, `electronRate`?}], `dropped`},
+`readings` {`readings` [{`tick`, `phase`, `rate`?, `protonRate`?, `electronRate`?}], `dropped`}, `differential` (differential stream compound above),
 with the measured-channel/absence convention stated above. A satellite part's
 item: `radiationDose` (Gy), once it has taken any. `TileGuidanceComputer`: `releaseAltitude` (m, only when
 set) and `releaseInclination` (degrees); `TileAdvancedFlightComputer`: `releaseInclination` (degrees, only
@@ -493,7 +507,7 @@ last sync (`TileMultiblockMachine.java:76-108`); never disk-persisted — the se
 every tick, and it also crosses the GUI `POWERERROR` `PacketMachine` channel as the NBT half of
 its boolean payload (`TileMultiPowerConsumer.java:345-379`) `[V]`. The shared `UniversalBattery`
 writes `energy` and `maxEnergy` (the buffer's capacity) into every compound its owner saves — a
-satellite's own compound (`SatelliteBase.java:280,303`) and the power tiles' TE compounds
+satellite's own compound (`SatelliteBase.java:283,308`) and the power tiles' TE compounds
 (`TileEntityPowerMachine.java:20`, `TileEntityForgeProducer.java:102`, `TileEntityRFConsumer.java:81`);
 read with no `hasKey` guard, so an absent key reads as an empty, zero-capacity battery rather than
 being refused. `TileFluidHatch`: `outputOnly` — which side of the machine this hatch is: an output

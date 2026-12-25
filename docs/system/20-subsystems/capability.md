@@ -102,7 +102,7 @@ serialized — they are pure live views over item/tile state.
   (`CapabilityProtectiveArmor#attachCapabilities`); handler instance registered on the Forge event
   bus at `Stellurgy.java:331`. Provides the two Forge capability tokens declared in
   api-public: `CapabilitySpaceArmor.PROTECTIVEARMOR` (`IProtectiveArmor`) and
-  `CapabilityWear.PART_WEAR` (`IPartWear`); both registered at `Stellurgy.java:1085-1086`.
+  `CapabilityWear.PART_WEAR` (`IPartWear`); both registered at `Stellurgy.java:1086-1087`.
 - **Item hook.** `TankCapabilityItemStack` is instantiated from `Item#initCapabilities`
   (`ItemPressureTank.java:124`), Forge's per-stack capability entry point.
 - **Soft mod dependency.** `DimensionCompat` reflects into JustEnoughDimensions; consumed by

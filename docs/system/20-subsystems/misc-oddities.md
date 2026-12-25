@@ -51,7 +51,8 @@ the packets it registers (`network-wire`); `DimensionManager`/`SpaceObjectManage
 | `CommonProxy` | dedicated-server proxy: particle/UI/keybind/message calls are no-ops; answers `getDimensionManager()` with the running server's galaxy (dimension-planets MECH-DIM-23) `CommonProxy.java:146` |
 | `EnchantmentSpaceBreathing` | armor-only marker enchant, max level 1, not table/book obtainable `EnchantmentSpaceBreathing.java:11` |
 | `TileEntitySyncable` | `TileEntity` base whose update packet is the full NBT; `markDirty` forces a block update `TileEntitySyncable.java:9` |
-| `IngameTestOrchestrator` | tick-scheduled runner for in-game tests; one instance per server (`ServerState.ingameTests`, `ServerState.java:54`), driven from `ServerStateEvents.onWorldTick` (`ServerStateEvents.java:27`), not an event-bus subscriber of its own — `IngameTestOrchestrator.java:18` |
+| `ServerState` | per-server state holder; its instance `satelliteRescueHolds` map keys R-hold rescue progress and one-copy latch per player UUID, written on the server thread over the server lifetime and removed on logout or cleared on `release()` (`ServerState.java:107`, `ServerState.java:337-341`, `ServerState.java:344-354`; mechanic in satellite `MECH-SAT-36`) |
+| `IngameTestOrchestrator` | tick-scheduled runner for in-game tests; one instance per server (`ServerState.ingameTests`, `ServerState.java:68`), driven from `ServerStateEvents.onWorldTick` (`ServerStateEvents.java:27`), not an event-bus subscriber of its own — `IngameTestOrchestrator.java:18` |
 | `BuildRocketTest` / `BaseTest` / `RotationTest` | the phased build→launch→return integration test and helpers `BuildRocketTest.java:24` |
 | `Test` | dead scratch `main()`; static block injects a "Test" asteroid into config on load `Test.java:11` |
 
@@ -69,7 +70,7 @@ the packets it registers (`network-wire`); `DimensionManager`/`SpaceObjectManage
   phases (`:1089-1090`, `:1371-1372`), the torch's item carrying its wear ceiling through
   `setMaxDamage` (`:996`). The physical crew entity uses the existing `EntityNetworkIds` sequence
   (`:650`), and the AI controller
-  block/tile uses the same main-mod registration phases (`Stellurgy.java:1140`, `:1396`, TE
+  block/tile uses the same main-mod registration phases (`Stellurgy.java:1141`, `:1397`, TE
   `:680`) `[V]`. Their canonical registry names are specified by C3; their physical operation is in
   [Ship drivers](ship-drivers.md).
 - **MECH-MISC-02 One-shot XML reset.** `preInit` reads `resetPlanetsFromXML`; if
@@ -83,7 +84,7 @@ the packets it registers (`network-wire`); `DimensionManager`/`SpaceObjectManage
   (`endServerLifetime`, dimension-planets MECH-DIM-23) and clears the remaining server statics.
 - **MECH-MISC-04 Config-gated registration.** `enableTerraforming`/
   `enableLaserDrill`/`enableOrbitalRegistry` gate whether the corresponding block and its item are
-  constructed and registered at all `Stellurgy.java:1059-1061,1063-1066,1345-1346,1348-1349,1417-1418`.
+  constructed and registered at all `Stellurgy.java:1060-1062,1064-1067,1346-1347,1349-1350,1418-1419`.
   No tile registration reads a flag — every machine's tile registers unconditionally, and the gravity
   machine's block, item and tile register whatever the config says `:684,743,769,781,1055,1335`.
 - **MECH-MISC-05 Sided proxy dispatch.** `@SidedProxy proxy` picks `ClientProxy` on the
@@ -103,7 +104,7 @@ the packets it registers (`network-wire`); `DimensionManager`/`SpaceObjectManage
   being walked `IngameTestOrchestrator.java:24-88`, `BuildRocketTest.java:47-104`.
 - **MECH-MISC-10 Login planet resync.** `onPlayerLogin` pushes `PacketSyncKnownPlanets` for
   every space station to the joining player — an admittedly-redundant belt-and-braces sync
-  `Stellurgy.java:1336-1348`.
+  `Stellurgy.java:1337-1349`.
 
 ## State & persistence
 
@@ -121,10 +122,10 @@ sit in the raw `stellurgy.cfg`, not in world NBT.
   `PlanetResetFromXmlOnceTest#aReloadAskedForOnceIsSpentByTheStartThatHonoursIt`.
 - **INV-MISC-03 [V][BEH]** `serverStopped` clears wirelessdata `NetworkRegistry`, `AtmosphereHandler`,
   the pipe-seal map, saves `WeightEngine`, and last RELEASES the server's `DimensionManager` and
-  `SpaceObjectManager` (`endServerLifetime`) `Stellurgy.java:1644`.
+  `SpaceObjectManager` (`endServerLifetime`) `Stellurgy.java:1645`.
 - **INV-MISC-04 [T][BEH]** The terraformer / orbital-laser / orbital-registry block+item pairs
   exist in the registries only when their feature flag is enabled
-  `Stellurgy.java:1059-1061,1063-1066,1345-1346,1348-1349,1417-1418`. Pinned by
+  `Stellurgy.java:1060-1062,1064-1067,1346-1347,1349-1350,1418-1419`. Pinned by
   `FeatureFlaggedMachinesRegistrationTest#aFlaggedMachineExistsOnlyWhenItsFlagIsOn`. The gravity
   machine sits outside the invariant: no flag gates it (MECH-MISC-04), and no flagged machine's
   tile registration reads its flag.
@@ -144,7 +145,7 @@ sit in the raw `stellurgy.cfg`, not in world NBT.
   unregistered → vanilla drops it on load (INV-MISC-04).
 - `serverStopped` re-reads `minDimension`→`DimensionManager.dimOffset` and
   `spaceStationId`→`spaceDimId` from config *at shutdown*, so a mid-session edit only takes
-  effect next launch `Stellurgy.java:1317-1318`.
+  effect next launch `Stellurgy.java:1318-1319`.
 - The asteroid/ore XML files are auto-created with hardcoded defaults on first
   `serverStarting`; a malformed edit is caught and logged, not fatal `:1253-1304`.
 
@@ -156,10 +157,10 @@ sit in the raw `stellurgy.cfg`, not in world NBT.
   its precision-assembler recipe supplies the existing part rather than a new item.
 
 - **Capabilities registered at pre-init** : `CapabilityDamageAware`, `CapabilityHeatEmitter` / `HeatPump` /
-  `HeatSink`, `Stellurgy.java:1571-1574`. Line ranges cited elsewhere in this doc may have moved.
+  `HeatSink`, `Stellurgy.java:1572-1575`. Line ranges cited elsewhere in this doc may have moved.
 - **Comparator registration (C3/C37):** `Stellurgy.java` also registers the comparator's controller
   tile `StellurgyComparatorController` (`Stellurgy.java:709`) and constructs and registers its four
-  blocks unconditionally (`Stellurgy.java:1160-1163`, `Stellurgy.java:1407-1410` — `comparatorcontroller`,
+  blocks unconditionally (`Stellurgy.java:1161-1164`, `Stellurgy.java:1408-1411` — `comparatorcontroller`,
   `comparatorarm`, `comparatorisolation`, `comparatorrange`), none behind a config flag; their mechanics
   are owned by [comparator](./multiblock-machines/comparator.md) and C37.
 - **Registry (C3):** this file is the single registration site for ~11 entities `:371-386`,

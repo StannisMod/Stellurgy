@@ -27,6 +27,7 @@ import dev.stannismod.stellurgy.universe.SystemBody;
 import dev.stannismod.stellurgy.universe.SystemBodyKind;
 import dev.stannismod.stellurgy.universe.UniverseRegistry;
 import dev.stannismod.stellurgy.util.AstronomicalBodyHelper;
+import dev.stannismod.stellurgy.environment.ComparatorModel;
 import net.minecraft.item.ItemStack;
 import net.minecraft.nbt.NBTTagCompound;
 import net.minecraftforge.fml.common.FMLCommonHandler;
@@ -203,11 +204,26 @@ public final class SatelliteLife {
                 partOf(slot, inv.getStackInSlot(slot)).ifPresent(parts::add);
             }
         }
+        StellurgyConfiguration rangeCfg = StellurgyConfiguration.getCurrentConfig();
+        double rangeLimitS2 = 0d;
+        if (inv != null && rangeCfg.satelliteDifferentialBaseRangeS2 > 0d && rangeCfg.satelliteDifferentialRangePerModuleS2 >= 0d) {
+            int rangeModules = 0;
+            for (int slot = 1; slot < inv.getSizeInventory(); slot++) {
+                ItemStack rangeModule = inv.getStackInSlot(slot);
+                if (!rangeModule.isEmpty()) {
+                    SatelliteProperties rangeProps = SatelliteRegistry.getSatelliteProperty(rangeModule);
+                    if (rangeProps != null && SatelliteProperties.Property.RANGE.isOfType(rangeProps.getPropertyFlag())) {
+                        rangeModules++;
+                    }
+                }
+            }
+            rangeLimitS2 = ComparatorModel.rangeLimitS2(rangeModules, rangeCfg.satelliteDifferentialBaseRangeS2, rangeCfg.satelliteDifferentialRangePerModuleS2);
+        }
 
         double energy = satellite.storedEnergy() + progress.energyCarry;
         SatelliteAccrual.State state = new SatelliteAccrual.State(progress.segmentsDone, energy,
                 satellite.energyCapacity(), satellite.bufferedData(), progress.collectionCarry, progress.journal,
-                satellite.doseReadings());
+                satellite.doseReadings(), satellite.differentialReadings(), rangeLimitS2);
         boolean partStopped = SatelliteAccrual.advance(about, parts, satellite.payload(), state, rules(),
                 satellite.getId(), now);
 

@@ -119,6 +119,7 @@ public final class SpaceSubsystemEvents {
         // Comparator restored-ticket grace runs on real server ticks (its own counter), so a /time skip
         // neither expires a fresh ticket early nor stalls cleanup forever.
         Stellurgy.serverState().tickComparatorHoldGrace();
+        Stellurgy.serverState().tickSatelliteRescue(FMLCommonHandler.instance().getMinecraftServerInstance());
         // One read of the server's stack per tick: the five used to be read through five independent
         // accessors, so a swap landing mid-tick could tick one stack's transits against another's
         // entries.

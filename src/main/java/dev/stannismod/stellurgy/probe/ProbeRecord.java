@@ -46,13 +46,23 @@ public final class ProbeRecord {
     private final FailureJournal journal;
     private final DoseReadings readings;
     private final long diedAt;
+    private final dev.stannismod.stellurgy.satellite.DifferentialReadings differential;
+    private final boolean rescued;
 
     private ProbeRecord(SatelliteOrbit orbit, BodyRotation turn, FailureJournal journal, DoseReadings readings, long diedAt) {
+        this(orbit, turn, journal, readings, diedAt, null, false);
+    }
+
+    private ProbeRecord(SatelliteOrbit orbit, BodyRotation turn, FailureJournal journal, DoseReadings readings,
+                        long diedAt, dev.stannismod.stellurgy.satellite.DifferentialReadings differential,
+                        boolean rescued) {
         this.orbit = orbit;
         this.turn = turn;
         this.journal = journal;
         this.readings = readings;
         this.diedAt = diedAt;
+        this.differential = differential;
+        this.rescued = rescued;
     }
 
     /**
@@ -111,6 +121,48 @@ public final class ProbeRecord {
         return diedAt == Long.MIN_VALUE ? OptionalLong.empty() : OptionalLong.of(diedAt);
     }
 
+    /** @return the differential readings carried by this record, or null when it carries none. */
+    public dev.stannismod.stellurgy.satellite.DifferentialReadings differential() {
+        return differential;
+    }
+
+    /** @return true when this record is a non-consuming proximity-rescue copy of retained satellite state. */
+    public boolean rescued() {
+        return rescued;
+    }
+
+    /**
+     * Non-consuming deep-detached copy of a satellite's retained streams for a proximity rescue: journal, dose
+     * readings and differential readings are copied through fresh NBT tags into fresh instances; flag is rescued
+     * and diedAt is Long.MIN_VALUE (empty diedAt() - the source satellite did not die). Null journal or readings
+     * inputs yield fresh empty FailureJournal/DoseReadings instances so holdRecord and writeToNBT never see null;
+     * null differential stays null (channel absent). Non-consuming: source instances are never mutated here.
+     */
+    public static ProbeRecord snapshot(SatelliteOrbit orbit, BodyRotation turn, FailureJournal journal,
+                                       DoseReadings readings,
+                                       dev.stannismod.stellurgy.satellite.DifferentialReadings differential) {
+        FailureJournal journalCopy = new FailureJournal();
+        if (journal != null) {
+            NBTTagCompound jt = new NBTTagCompound();
+            journal.writeToNBT(jt);
+            journalCopy.readFromNBT(jt);
+        }
+        DoseReadings doseCopy = new DoseReadings();
+        if (readings != null) {
+            NBTTagCompound rt = new NBTTagCompound();
+            readings.writeToNBT(rt);
+            doseCopy.readFromNBT(rt);
+        }
+        dev.stannismod.stellurgy.satellite.DifferentialReadings diffCopy = null;
+        if (differential != null) {
+            diffCopy = new dev.stannismod.stellurgy.satellite.DifferentialReadings();
+            NBTTagCompound dt = new NBTTagCompound();
+            differential.writeToNBT(dt);
+            diffCopy.readFromNBT(dt);
+        }
+        return new ProbeRecord(orbit, turn, journalCopy, doseCopy, Long.MIN_VALUE, diffCopy, true);
+    }
+
     public void writeToNBT(NBTTagCompound nbt) {
         if (orbit != null) {
             NBTTagCompound orbitNBT = new NBTTagCompound();
@@ -128,9 +180,22 @@ public final class ProbeRecord {
         if (diedAt != Long.MIN_VALUE) {
             nbt.setLong("diedAt", diedAt);
         }
+        if (differential != null) {
+            NBTTagCompound dt = new NBTTagCompound();
+            differential.writeToNBT(dt);
+            nbt.setTag("differential", dt);
+        }
+        if (rescued) {
+            nbt.setBoolean("rescued", true);
+        }
     }
 
     public static ProbeRecord readFromNBT(NBTTagCompound nbt) {
+        dev.stannismod.stellurgy.satellite.DifferentialReadings diff = null;
+        if (nbt.hasKey("differential")) {
+            diff = new dev.stannismod.stellurgy.satellite.DifferentialReadings();
+            diff.readFromNBT(nbt.getCompoundTag("differential"));
+        }
         FailureJournal journal = new FailureJournal();
         journal.readFromNBT(nbt.getCompoundTag("journal"));
         DoseReadings readings = new DoseReadings();
@@ -138,6 +203,6 @@ public final class ProbeRecord {
         boolean placed = nbt.hasKey("orbit");
         return new ProbeRecord(placed ? SatelliteOrbit.readFromNBT(nbt.getCompoundTag("orbit")) : null,
                 placed ? BodyRotation.of(nbt.getDouble("sidereal"), nbt.getDouble("turnAtZero")) : null,
-                journal, readings, nbt.hasKey("diedAt") ? nbt.getLong("diedAt") : Long.MIN_VALUE);
+                journal, readings, nbt.hasKey("diedAt") ? nbt.getLong("diedAt") : Long.MIN_VALUE, diff, nbt.getBoolean("rescued"));
     }
 }

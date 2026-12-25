@@ -1,10 +1,19 @@
 package dev.stannismod.stellurgy;
 
+import dev.stannismod.stellurgy.api.StellurgyConfiguration;
+import dev.stannismod.stellurgy.api.StellurgyItems;
+import dev.stannismod.stellurgy.api.satellite.SatelliteBase;
 import dev.stannismod.stellurgy.dimension.DimensionManager;
+import dev.stannismod.stellurgy.dimension.DimensionProperties;
+import dev.stannismod.stellurgy.entity.EntitySatellite;
+import dev.stannismod.stellurgy.environment.BodyRotation;
 import dev.stannismod.stellurgy.event.PlanetEventHandler;
 import dev.stannismod.stellurgy.integration.vs.DeckHold;
 import dev.stannismod.stellurgy.integration.vs.DeckMovementBound;
 import dev.stannismod.stellurgy.integration.vs.ShipLocalMoveControl;
+import dev.stannismod.stellurgy.probe.ItemFlightRecorder;
+import dev.stannismod.stellurgy.probe.ProbeRecord;
+import dev.stannismod.stellurgy.satellite.SatellitePlacement;
 import dev.stannismod.stellurgy.space.HyperspaceWorld;
 import dev.stannismod.stellurgy.space.SpaceSlotPool;
 import dev.stannismod.stellurgy.stations.SpaceObjectManager;
@@ -12,6 +21,11 @@ import dev.stannismod.stellurgy.unit.IngameTestOrchestrator;
 import dev.stannismod.stellurgy.util.*;
 import dev.stannismod.stellurgy.wirelessdata.HandlerDataNetwork;
 import dev.stannismod.stellurgy.wirelessdata.WirelessNetworkSavedData;
+import dev.stannismod.stellurgy.libvulpes.util.InputSyncHandler;
+import net.minecraft.entity.item.EntityItem;
+import net.minecraft.entity.player.EntityPlayerMP;
+import net.minecraft.item.ItemStack;
+import net.minecraft.nbt.NBTTagCompound;
 import net.minecraft.world.World;
 import net.minecraftforge.common.ForgeChunkManager;
 import net.minecraftforge.common.ForgeChunkManager.Ticket;
@@ -88,6 +102,16 @@ public final class ServerState {
     private final Map<String, PendingComparatorHold> restoredComparatorHolds = new HashMap<>();
     /** Own monotonic server-tick counter for hold grace, never moved by {@code /time} skips. */
     private long holdClockTicks;
+
+    /** Rescue hold episodes per player UUID; server thread only, cleared on logout and release. */
+    private final Map<UUID, RescueHoldState> satelliteRescueHolds = new HashMap<>();
+
+    /** One player's proximity-rescue hold state toward one satellite visit. */
+    private static final class RescueHoldState {
+        long heldTicks;
+        long targetSatelliteId = Long.MIN_VALUE;
+        boolean delivered;
+    }
 
     /** One comparator chunk ticket reloaded by Forge, with the server-tick stamp it entered grace. */
     public static final class PendingComparatorHold {
@@ -210,10 +234,110 @@ public final class ServerState {
         }
     }
 
+    /** Advance proximity rescue holds on real server ticks (20 real ticks per second), independent of spaceClock. */
+    /** Advances proximity R-hold rescue on real server ticks: one non-consuming recorder copy per visit. */
+    public void tickSatelliteRescue(net.minecraft.server.MinecraftServer server) {
+        StellurgyConfiguration cfg = StellurgyConfiguration.getCurrentConfig();
+        long requiredHoldTicks = Math.max(1L, Math.round(cfg.satelliteRescueHoldSeconds * 20.0d));
+        double radiusBlocks = cfg.satelliteRescueRadiusBlocks;
+        double radiusSq = radiusBlocks * radiusBlocks;
+        for (EntityPlayerMP player : server.getPlayerList().getPlayers()) {
+            UUID playerId = player.getUniqueID();
+            RescueHoldState state = satelliteRescueHolds.get(playerId);
+            if (radiusBlocks <= 0d || !player.isEntityAlive() || player.isDead) {
+                if (state != null) {
+                    satelliteRescueHolds.remove(playerId);
+                }
+                continue;
+            }
+            EntitySatellite best = null;
+            double bestDistSq = Double.MAX_VALUE;
+            for (EntitySatellite cand : player.world.getEntitiesWithinAABB(
+                    EntitySatellite.class, player.getEntityBoundingBox().grow(radiusBlocks))) {
+                if (cand == null || !cand.satellite().isPresent() || !cand.satellite().get().getOrbit().isPresent()) {
+                    continue;
+                }
+                double dx = cand.posX - player.posX, dy = cand.posY - player.posY, dz = cand.posZ - player.posZ;
+                double dSq = dx * dx + dy * dy + dz * dz;
+                if (dSq <= radiusSq && dSq < bestDistSq) {
+                    best = cand;
+                    bestDistSq = dSq;
+                }
+            }
+            if (best == null) {
+                if (state != null) {
+                    satelliteRescueHolds.remove(playerId);
+                }
+                continue;
+            }
+            if (state == null) {
+                state = new RescueHoldState();
+                satelliteRescueHolds.put(playerId, state);
+            }
+            long targetId = best.satellite().get().getId();
+            if (state.targetSatelliteId != targetId) {
+                state.targetSatelliteId = targetId;
+                state.heldTicks = 0L;
+                state.delivered = false;
+            }
+            boolean qualifying = InputSyncHandler.isRDown(player) && player.openContainer == player.inventoryContainer;
+            if (qualifying) {
+                if (!state.delivered) {
+                    state.heldTicks++;
+                    if (state.heldTicks >= requiredHoldTicks && !state.delivered) {
+                        if (deliverRescueCopy(player, best.satellite().get())) {
+                            state.delivered = true;
+                        }
+                    }
+                }
+            } else {
+                state.heldTicks = 0L;
+            }
+        }
+    }
+
+    private boolean deliverRescueCopy(EntityPlayerMP player, SatelliteBase sat) {
+        DimensionProperties props = DimensionManager.getInstance()
+                .getDimensionPropertiesOrNull(sat.getDimensionId());
+        if (props == null || !sat.getOrbit().isPresent()) {
+            return false;
+        }
+        BodyRotation turn = SatellitePlacement.rotationOf(props);
+        ProbeRecord record = ProbeRecord.snapshot(
+                sat.getOrbit().get(), turn, sat.lifeProgress().journal(), sat.doseReadings(), sat.differentialReadings());
+        NBTTagCompound recordNbt = new NBTTagCompound();
+        record.writeToNBT(recordNbt);
+        ItemFlightRecorder recorder = (ItemFlightRecorder) StellurgyItems.itemFlightRecorder;
+        int beforeCount = countRecordersInMainInventory(player);
+        player.addItemStackToInventory(recorder.holding(recordNbt));
+        int afterCount = countRecordersInMainInventory(player);
+        if (afterCount > beforeCount) {
+            return true;
+        }
+        // Full inventory: the copy still reaches the player, dropped at his feet with a log line saying so.
+        ItemStack dropStack = recorder.holding(recordNbt);
+        EntityItem drop = new EntityItem(player.world, player.posX, player.posY, player.posZ, dropStack);
+        boolean spawned = player.world.spawnEntity(drop);
+        Stellurgy.logger.warn("Satellite rescue recorder for player {} could not fit in inventory (full inventory); "
+                + "dropped at player position {}, spawned={}", player.getName(), player.getPosition(), spawned);
+        return spawned;
+    }
+
+    private static int countRecordersInMainInventory(EntityPlayerMP player) {
+        int count = 0;
+        for (ItemStack s : player.inventory.mainInventory) {
+            if (!s.isEmpty() && s.getItem() instanceof ItemFlightRecorder) {
+                count++;
+            }
+        }
+        return count;
+    }
+
     /** The player has left this server: drop what it keeps keyed by him. */
     void playerLoggedOut(UUID playerId) {
         rocketGuiReturns.forget(playerId);
         deckMovement.forget(playerId);
+        satelliteRescueHolds.remove(playerId);
     }
 
     /** Release pending comparator chunk tickets and withdraw this server's Forge dimension registrations. */
@@ -222,6 +346,7 @@ public final class ServerState {
             ForgeChunkManager.releaseTicket(pending.ticket);
         }
         restoredComparatorHolds.clear();
+        satelliteRescueHolds.clear();
         atmosphereFillPool.shutdownNow();
         dimensions.unregisterAllDimensions();
         slots.release();

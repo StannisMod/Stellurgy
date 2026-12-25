@@ -24,4 +24,17 @@ public abstract class MixinEntityPlayerJetpackKeys implements JetpackKeys {
     public void stellurgy$setSpaceDown(boolean down) {
         stellurgy$spaceDown = down;
     }
+
+    @Unique
+    private boolean stellurgy$rDown;
+
+    @Override
+    public boolean stellurgy$isRDown() {
+        return stellurgy$rDown;
+    }
+
+    @Override
+    public void stellurgy$setRDown(boolean down) {
+        stellurgy$rDown = down;
+    }
 }

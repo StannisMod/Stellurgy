@@ -504,4 +504,177 @@ public class ProbeLawsTest {
                 + " kg/m3, scale height " + e.scaleHeightM() + " m, entry " + e.startAltitudeM() + " m at "
                 + e.startSpeedMS() + " m/s";
     }
+
+
+    /**
+     * INV-PRB-16: a rescued ProbeRecord's NBT format round-trips every differential Entry field and its optional
+     * MeasurementRecord (present on RECORDED, absent on OVER_RANGE) plus dropped/tripped stream state, writes the
+     * rescued boolean and omits diedAt for rescue snapshots; non-rescued lived records emit neither new key.
+     *
+     * <p>What this does not see: ItemFlightRecorder item wrapper on a stack (booted recorder test covers it) and
+     * terminal display of rescued rows (client recorder test covers it).</p>
+     */
+    @Pins("INV-PRB-16")
+    @RedWitness(member = "ProbeRecord#writeToNBT",
+                verdict = "round trips differential entries",
+                note = "In ProbeRecord.writeToNBT, omit writing the differential compound tag.",
+                fails = "probe format round trips differential entries",
+                on = "2026-12-25")
+    @RedWitness(member = "ProbeRecord#writeToNBT",
+                verdict = "carries rescued flag",
+                note = "In ProbeRecord.writeToNBT, write rescued as false instead of true when rescued is true.",
+                fails = "probe format carries rescued flag",
+                on = "2026-12-25")
+    @Test
+    public void aRescuedProbeRecordKeepsItsDifferentialAndFlagThroughTheRecordFormat() {
+        dev.stannismod.stellurgy.test.MinecraftBootstrap.ensure();
+        String failsDiff = "probe format round trips differential entries";
+        String failsFlag = "probe format carries rescued flag";
+        String failsLegacy = "lived record format omits rescue-only keys";
+        long siderealTicks = 24000L;
+        BodyRotation turn = BodyRotation.of(siderealTicks, 0d);
+        SatelliteOrbit orbit = SatelliteOrbit.releasedAt(6.771e6d, Math.toRadians(51.6d),
+                SatelliteOrbit.EARTH_MU_M3_S2, turn, 0L);
+        dev.stannismod.stellurgy.environment.GravityFamily gravity =
+                dev.stannismod.stellurgy.environment.GravityFamily.of(SatelliteOrbit.EARTH_MU_M3_S2,
+                        java.util.Collections.<dev.stannismod.stellurgy.environment.GravityCompanion>emptyList());
+        PlanetEnvironment field = PlanetEnvironment.of(
+                MagnetosphereDerivation.derive(1d, 1d, siderealTicks, false, true, 1d, 37L),
+                Optional.of(gravity), Optional.empty(), siderealTicks, 0d);
+        SatelliteAccrual.Body body = new SatelliteAccrual.Body(orbit, Optional.of(field),
+                tick -> Optional.of(new Vector3d(1d, 0d, 0d)), 6.371e6d);
+        long step = SatelliteAccrual.segmentTicks(orbit);
+        long kRec = 4L;
+        double battery = 1.0e12d;
+
+        dev.stannismod.stellurgy.satellite.DifferentialReadings diff =
+                new dev.stannismod.stellurgy.satellite.DifferentialReadings();
+        SatelliteAccrual.State s1 = new SatelliteAccrual.State(0L, battery, battery, 0L, 0d,
+                new FailureJournal(), new DoseReadings(), diff, 1.0e6d);
+        java.util.List<SatelliteAccrual.Part> parts = java.util.Collections.singletonList(
+                new SatelliteAccrual.Part(0, SatelliteAccrual.PartKind.ELECTRONICS, true, 0d, 0, 0d));
+        SatelliteAccrual.Payload payload = new SatelliteAccrual.Payload(false, true, 0d,
+                dev.stannismod.stellurgy.satellite.SatelliteDosimeter.DRAW_PER_TICK, true);
+        SatelliteAccrual.Rules rules = new SatelliteAccrual.Rules(false, 1d);
+        SatelliteAccrual.advance(body, parts, payload, s1, rules, 801L, orbit.epochTick() + kRec * step);
+        long seg1 = s1.segmentsDone();
+        SatelliteAccrual.State s2 = new SatelliteAccrual.State(seg1, s1.energy(), battery,
+                s1.data(), s1.collectionCarry(), s1.journal(), s1.readings(), diff, 1.0e-30d);
+        SatelliteAccrual.advance(body, parts, payload, s2, rules, 801L,
+                orbit.epochTick() + (seg1 + 1L) * step);
+
+        ProbeRecord snap = ProbeRecord.snapshot(orbit, turn, s1.journal(), s1.readings(), diff);
+        net.minecraft.nbt.NBTTagCompound saved = new net.minecraft.nbt.NBTTagCompound();
+        snap.writeToNBT(saved);
+        ProbeRecord read = ProbeRecord.readFromNBT(saved);
+
+        assertTrue(failsDiff, saved.hasKey("differential"));
+        assertTrue(failsDiff, read.differential() != null);
+        List<dev.stannismod.stellurgy.satellite.DifferentialReadings.Entry> aList = diff.entries();
+        List<dev.stannismod.stellurgy.satellite.DifferentialReadings.Entry> bList = read.differential().entries();
+        assertEquals(failsDiff, (long) aList.size(), (long) bList.size());
+        assertEquals(failsDiff, kRec + 1L, (long) bList.size());
+        assertEquals(failsDiff, diff.dropped(), read.differential().dropped());
+        assertEquals(failsDiff, diff.recorded(), read.differential().recorded());
+        assertEquals(failsDiff, Boolean.valueOf(diff.tripped()), Boolean.valueOf(read.differential().tripped()));
+        for (int i = 0; i < aList.size(); i++) {
+            dev.stannismod.stellurgy.satellite.DifferentialReadings.Entry a = aList.get(i);
+            dev.stannismod.stellurgy.satellite.DifferentialReadings.Entry b = bList.get(i);
+            assertEquals(failsDiff, a.tick, b.tick);
+            assertEquals(failsDiff, Double.doubleToLongBits(a.phaseRad), Double.doubleToLongBits(b.phaseRad));
+            assertEquals(failsDiff, Double.doubleToLongBits(a.residualS2), Double.doubleToLongBits(b.residualS2));
+            assertEquals(failsDiff, Double.doubleToLongBits(a.uncertaintyS2), Double.doubleToLongBits(b.uncertaintyS2));
+            assertEquals(failsDiff, Double.doubleToLongBits(a.rangeLimitS2), Double.doubleToLongBits(b.rangeLimitS2));
+            assertEquals(failsDiff, Double.doubleToLongBits(a.xGS4PerM2), Double.doubleToLongBits(b.xGS4PerM2));
+            assertEquals(failsDiff, Double.doubleToLongBits(a.xET2PerM2), Double.doubleToLongBits(b.xET2PerM2));
+            assertEquals(failsDiff, Boolean.valueOf(a.overrange), Boolean.valueOf(b.overrange));
+            assertEquals(failsDiff, (Object) a.control, (Object) b.control);
+            assertEquals(failsDiff, (Object) a.record, (Object) b.record);
+        }
+
+        assertTrue(failsFlag, snap.rescued());
+        assertTrue(failsFlag, saved.getBoolean("rescued"));
+        assertTrue(failsFlag, read.rescued());
+        assertTrue(failsFlag, !read.diedAt().isPresent());
+
+        ProbeRecord lived = ProbeRecord.lived(body, turn, new SatelliteAccrual.Rules(false, 1d),
+                orbit.epochTick() + 2L * step);
+        net.minecraft.nbt.NBTTagCompound livedTag = new net.minecraft.nbt.NBTTagCompound();
+        lived.writeToNBT(livedTag);
+        assertTrue(failsLegacy, !livedTag.hasKey("rescued") && !livedTag.hasKey("differential"));
+        ProbeRecord livedRead = ProbeRecord.readFromNBT(livedTag);
+        assertTrue(failsLegacy, !livedRead.rescued() && livedRead.differential() == null);
+    }
+
+    /**
+     * INV-PRB-16: ProbeRecord.snapshot is non-consuming and deep-detached: after snapshot the source satellite's
+     * streams keep growing while the snapshot's differential and dose counts and entries stay frozen at their
+     * pre-growth values, flagged rescued with empty diedAt, and null source streams map to safe defaults.
+     *
+     * <p>What this does not see: calling snapshot from ServerState delivery (covered by R-hold rescue mechanics).</p>
+     */
+    @Pins("INV-PRB-16")
+    @RedWitness(member = "ProbeRecord#snapshot",
+                note = "In ProbeRecord.snapshot, omit differential.writeToNBT(dt) when building diffCopy so the snapshot's differential stream is left empty.",
+                fails = "rescue snapshot is detached and flagged rescued",
+                on = "2026-12-25")
+    @Test
+    public void aSnapshotRecordIsDetachedFromItsSourceAndFlaggedRescued() {
+        dev.stannismod.stellurgy.test.MinecraftBootstrap.ensure();
+        String failsSnap = "rescue snapshot is detached and flagged rescued";
+        long siderealTicks = 24000L;
+        BodyRotation turn = BodyRotation.of(siderealTicks, 0d);
+        SatelliteOrbit orbit = SatelliteOrbit.releasedAt(6.771e6d, Math.toRadians(51.6d),
+                SatelliteOrbit.EARTH_MU_M3_S2, turn, 0L);
+        dev.stannismod.stellurgy.environment.GravityFamily gravity =
+                dev.stannismod.stellurgy.environment.GravityFamily.of(SatelliteOrbit.EARTH_MU_M3_S2,
+                        java.util.Collections.<dev.stannismod.stellurgy.environment.GravityCompanion>emptyList());
+        PlanetEnvironment field = PlanetEnvironment.of(
+                MagnetosphereDerivation.derive(1d, 1d, siderealTicks, false, true, 1d, 41L),
+                Optional.of(gravity), Optional.empty(), siderealTicks, 0d);
+        SatelliteAccrual.Body body = new SatelliteAccrual.Body(orbit, Optional.of(field),
+                tick -> Optional.of(new Vector3d(1d, 0d, 0d)), 6.371e6d);
+        long step = SatelliteAccrual.segmentTicks(orbit);
+        long k0 = SatelliteAccrual.SEGMENTS_PER_PERIOD / 8L;
+        double battery = 1.0e12d;
+        SatelliteAccrual.State state = new SatelliteAccrual.State(0L, battery, battery, 0L, 0d,
+                new FailureJournal(), new DoseReadings(),
+                new dev.stannismod.stellurgy.satellite.DifferentialReadings(), 1.0e6d);
+        dev.stannismod.stellurgy.satellite.DifferentialReadings diff = state.differential();
+        FailureJournal j = state.journal();
+        DoseReadings dose = state.readings();
+        java.util.List<SatelliteAccrual.Part> parts = java.util.Collections.singletonList(
+                new SatelliteAccrual.Part(0, SatelliteAccrual.PartKind.ELECTRONICS, true, 0d, 0, 0d));
+        SatelliteAccrual.Payload payload = new SatelliteAccrual.Payload(false, true, 0d,
+                dev.stannismod.stellurgy.satellite.SatelliteDosimeter.DRAW_PER_TICK, true);
+        SatelliteAccrual.Rules rules = new SatelliteAccrual.Rules(false, 1d);
+        SatelliteAccrual.advance(body, parts, payload, state, rules, 802L, orbit.epochTick() + k0 * step);
+
+        long diffAtSnap = diff.recorded();
+        long doseAtSnap = dose.recorded();
+        assertEquals(failsSnap, k0, diffAtSnap);
+        assertEquals(failsSnap, k0, doseAtSnap);
+
+        ProbeRecord snap = ProbeRecord.snapshot(orbit, turn, j, dose, diff);
+        assertTrue(failsSnap, snap.rescued());
+        assertTrue(failsSnap, !snap.diedAt().isPresent());
+        assertTrue(failsSnap, snap.orbit().isPresent() && snap.turn().isPresent());
+        assertTrue(failsSnap, snap.differential() != null && snap.readings() != null && snap.journal() != null);
+        assertTrue(failsSnap, snap.differential() != diff && snap.readings() != dose && snap.journal() != j);
+        assertEquals(failsSnap, diffAtSnap, snap.differential().recorded());
+
+        long sBeforeGrow = state.segmentsDone();
+        SatelliteAccrual.advance(body, parts, payload, state, rules, 802L,
+                orbit.epochTick() + (sBeforeGrow + k0) * step);
+        assertEquals(failsSnap, k0 * 2L, diff.recorded());
+        assertEquals(failsSnap, doseAtSnap * 2L, dose.recorded());
+        assertEquals(failsSnap, diffAtSnap, snap.differential().recorded());
+        assertEquals(failsSnap, diffAtSnap, (long) snap.differential().entries().size());
+        assertEquals(failsSnap, doseAtSnap, snap.readings().recorded());
+        assertEquals(failsSnap, Boolean.valueOf(diff.tripped()), Boolean.valueOf(snap.differential().tripped()));
+
+        ProbeRecord nullStreams = ProbeRecord.snapshot(orbit, turn, null, null, null);
+        assertTrue(failsSnap, nullStreams.rescued() && nullStreams.differential() == null
+                && nullStreams.readings() != null && nullStreams.journal() != null);
+    }
 }

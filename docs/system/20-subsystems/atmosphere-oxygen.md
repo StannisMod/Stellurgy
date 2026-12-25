@@ -538,7 +538,7 @@ TE id `ARairRecirculator`. No atmosphere is registered by name any more: there i
   `AtmosphereHandler.java:122,162-202`.
 - Threaded blob fill (`atmosphereHandleBitMask & 1`) drops calculations on an oversized queue with
   only a warning; the executor is `ServerState.atmosphereFillPool` (per server, shut down on release),
-  not a class-load static. `AtmosphereBlob.java:34,92-98`, `ServerState.java:56,121`.
+  not a class-load static. `AtmosphereBlob.java:34,92-98`, `ServerState.java:70,145`.
 - `TileGasChargePad` performs all its side-effects inside `canPerformFunction()` (a predicate);
   `performFunction()` is empty. `TileGasChargePad.java:94-179`.
 - **The entity gate is world-keyed while a ship's blob is subspace-keyed [T]** — the three `Entity`

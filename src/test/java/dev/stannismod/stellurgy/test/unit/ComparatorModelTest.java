@@ -922,4 +922,90 @@ public class ComparatorModelTest {
         assertEquals("CMP29 an over-range refusal keeps the residual for diagnosis", yExpected,
                 overRange.residualS2(), Math.abs(yExpected) * 1e-6d);
     }
+
+
+    /**
+     * CMP-30: Outcome.xGS4PerM2() and xET2PerM2() expose the measured regressors on RECORDED (matching the
+     * record's X_g and X_e conditions bit-for-bit) and the same measured values on OVER_RANGE (alongside kept
+     * residual and null record), and NaN on a pure refusal that took no reading.
+     *
+     * <p>What this does not see: satellite accrual entry storage (pinned by INV-SAT-51 method) and readout
+     * display of these regressors.</p>
+     */
+    @Pins("CMP-30")
+    @RedWitness(member = "ComparatorModel#read",
+                note = "In ComparatorModel.read on OVER_RANGE, pass Double.NaN, Double.NaN for the last two regressor arguments of refusedWithReading instead of the measured xGS4PerM2 and xET2PerM2.",
+                fails = "outcome getters carry regressors on overrange too",
+                on = "2026-12-25")
+    @Test
+    public void outcomeExposesRegressorsOnRecordedAndOverRangeButNotRefusal() {
+        String failsGet = "outcome getters carry regressors on overrange too";
+        String failsRef = "pure refusal has NaN regressors";
+        double radiusM = 6.771e6d;
+        long siderealTicks = 24000L;
+        dev.stannismod.stellurgy.environment.GravityFamily gravity =
+                dev.stannismod.stellurgy.environment.GravityFamily.of(
+                        dev.stannismod.stellurgy.api.satellite.SatelliteOrbit.EARTH_MU_M3_S2,
+                        java.util.Collections.<dev.stannismod.stellurgy.environment.GravityCompanion>emptyList());
+        PlanetEnvironment env = PlanetEnvironment.of(
+                dev.stannismod.stellurgy.environment.MagnetosphereDerivation.derive(
+                        1d, 1d, siderealTicks, false, true, 1d, 31L),
+                Optional.of(gravity), Optional.empty(), siderealTicks, 0d);
+        EnvironmentSampler sampler = (p, t) -> env.sample(p, t);
+        PlanetEnvironment noGravEnv = PlanetEnvironment.of(
+                Optional.<dev.stannismod.stellurgy.environment.PlanetaryDipole>empty(),
+                Optional.<dev.stannismod.stellurgy.environment.GravityFamily>empty(),
+                Optional.<dev.stannismod.stellurgy.environment.Magnetotail>empty(), siderealTicks, 0d);
+        EnvironmentSampler noGravSampler = (p, t) -> noGravEnv.sample(p, t);
+
+        Vector3d pos = new Vector3d(radiusM, 0d, 0d);
+        Vector3dc axis = new Vector3d(0.4d, 1.0d, -0.3d);
+        long tick = 5000L;
+        double baselineM = 10.0d;
+        long windowTicks = 200L;
+        double secondsPerTick = 3.6d; // 86400 s per day / 24000 ticks per day (AstronomicalBodyHelper.SECONDS_PER_TICK value)
+
+        ComparatorModel.Outcome recorded = ComparatorModel.read(sampler, pos, axis, tick, baselineM, 0d,
+                windowTicks, secondsPerTick, ControlConfiguration.NOMINAL, 1.0e6d, 0.01d, 0d, "gradiometer");
+        ComparatorModel.Outcome over = ComparatorModel.read(sampler, pos, axis, tick, baselineM, 0d,
+                windowTicks, secondsPerTick, ControlConfiguration.NOMINAL, Double.MIN_VALUE, 0.01d, 0d, "gradiometer");
+        ComparatorModel.Outcome refused = ComparatorModel.read(noGravSampler, pos, axis, tick, baselineM, 0d,
+                windowTicks, secondsPerTick, ControlConfiguration.NOMINAL, 1.0e6d, 0.01d, 0d, "gradiometer");
+
+        assertEquals(failsGet, ComparatorModel.Status.RECORDED, recorded.status());
+        assertTrue(failsGet, recorded.record() != null);
+        assertFalse(failsGet, Double.isNaN(recorded.xGS4PerM2()));
+        assertFalse(failsGet, Double.isNaN(recorded.xET2PerM2()));
+        boolean foundXg = false;
+        boolean foundXE = false;
+        double condXg = Double.NaN;
+        double condXE = Double.NaN;
+        for (MeasurementCondition c : recorded.record().conditions()) {
+            if (c.key().equals(ComparatorModel.CONDITION_X_G)) {
+                foundXg = c.value().isPresent();
+                condXg = c.value().orElse(Double.NaN);
+            }
+            if (c.key().equals(ComparatorModel.CONDITION_X_E)) {
+                foundXE = c.value().isPresent();
+                condXE = c.value().orElse(Double.NaN);
+            }
+        }
+        assertTrue(failsGet, foundXg && foundXE);
+        assertEquals(failsGet, Double.doubleToLongBits(condXg), Double.doubleToLongBits(recorded.xGS4PerM2()));
+        assertEquals(failsGet, Double.doubleToLongBits(condXE), Double.doubleToLongBits(recorded.xET2PerM2()));
+
+        assertEquals(failsGet, ComparatorModel.Status.OVER_RANGE, over.status());
+        assertTrue(failsGet, over.record() == null);
+        assertEquals(failsGet, ComparatorModel.SignalState.NO_READING, over.signalState());
+        assertFalse(failsGet, Double.isNaN(over.xGS4PerM2()));
+        assertFalse(failsGet, Double.isNaN(over.xET2PerM2()));
+        assertEquals(failsGet, Double.doubleToLongBits(recorded.xGS4PerM2()),
+                Double.doubleToLongBits(over.xGS4PerM2()));
+        assertEquals(failsGet, Double.doubleToLongBits(recorded.xET2PerM2()),
+                Double.doubleToLongBits(over.xET2PerM2()));
+
+        assertEquals(failsRef, ComparatorModel.Status.NO_ENVIRONMENT, refused.status());
+        assertTrue(failsRef, Double.isNaN(refused.xGS4PerM2()));
+        assertTrue(failsRef, Double.isNaN(refused.xET2PerM2()));
+    }
 }

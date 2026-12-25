@@ -413,7 +413,7 @@ server in one JVM never sees another's model.
 
 ## Integration seams
 
-- **Boot**: `Stellurgy#serverStarted` → `UniverseRegistry.populate` (`Stellurgy.java:1725`); `DimensionManager` stages the pack's `<galaxyGen>` and authored anchors and owns the `ReportOnce` (`dimension/DimensionManager.java:94`; `dimension/DimensionManager.java:586` forgets a deleted dimension's name).
+- **Boot**: `Stellurgy#serverStarted` → `UniverseRegistry.populate` (`Stellurgy.java:1631`); `DimensionManager` stages the pack's `<galaxyGen>` and authored anchors and owns the `ReportOnce` (`dimension/DimensionManager.java:94`; `dimension/DimensionManager.java:586` forgets a deleted dimension's name).
 - **XML**: `XMLPlanetLoader` reads and writes `<galaxyGen>` (`util/PlanetFileFormat.java:54, 272, 517` for vocabulary, reader and writer, called at `util/XMLPlanetLoader.java:1203, 259`; `util/XMLPlanetLoader.java:1268` folds declared galaxies into the config).
 - **Zone entry**: `space/SpaceSubsystem.java:566,579` (the ledger's settle observer) calls `PlanetRealizer.realizeOnZoneEntry`.
 - **Descent**: `tile/TileAdvancedFlightComputer.java:698-699` calls `PlanetRealizer.realize`; `space/ShipEntryController.java:331` reads `bodiesAtOnServer`.
@@ -426,7 +426,7 @@ server in one JVM never sees another's model.
 ## Config surface
 
 - **`<galaxyGen>` (planetDefs.xml)** → MECH-UNI-02..05; its digest is the world's stamp, so a retune after the world exists is a refusal, not a tweak. `procedural="false"` → `EmptyGalaxyGenerator` and the fingerprint `none` (`GalaxyGenConfig.java:302, 353`); NO `<galaxyGen>` at all is the shipped `defaults()` configuration, not the void (`GalaxyGenConfig.java:408`). The cluster table, the nucleus and `CLUSTER_*` are fingerprinted but not authorable (`GalaxyGenConfig.java:273, 538-551`). Full-disable path of procedural generation: `procedural="false"`.
-- **`StellurgyConfiguration` telescope keys** (`telescopeLimitingMagnitude`, `ConeHalfAngleDegrees`, `ResolveMarginMagnitudes`, `ScanMaxCells`, `ScanBaseTicks`, `ScanCellsPerStep`, `ObscuredAtMagnitudes`: `api/StellurgyConfiguration.java:531-545`) → MECH-UNI-16. Balance, never contract, and in no fingerprint. `telescopeObscuredAtMagnitudes ≤ 0` turns concealment off (`TelescopeScan.java:423-426`).
+- **`StellurgyConfiguration` telescope keys** (`telescopeLimitingMagnitude`, `ConeHalfAngleDegrees`, `ResolveMarginMagnitudes`, `ScanMaxCells`, `ScanBaseTicks`, `ScanCellsPerStep`, `ObscuredAtMagnitudes`: `api/StellurgyConfiguration.java:553-567`) → MECH-UNI-16. Balance, never contract, and in no fingerprint. `telescopeObscuredAtMagnitudes ≤ 0` turns concealment off (`TelescopeScan.java:423-426`).
 - **`<planetType>` elements** override the stock type table wholesale (`PlanetTypes.java:105`); not fingerprinted (Open questions).
 - **System property `stellurgy.universe.corpus.write=true`** regenerates the golden corpus (`ClusteredGalaxyGeneratorTest.java:1087`).
 

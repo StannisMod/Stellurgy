@@ -139,7 +139,7 @@ Detail (with `file:line` citations) lives in the cluster docs.
   `blockComparatorRange`) and `StellurgyConfiguration` the `Comparator Instrument` keys
   (all `needsSync=false`), including the `TRIGGERED` law's `comparatorTriggerRingTicks`,
   `comparatorTriggerRelativeThreshold` and `comparatorTriggerRefractoryTicks`
-  (`StellurgyConfiguration.java:335,346,354`) `[V]`. This doc owns only the CONTAINERS: the
+  (`StellurgyConfiguration.java:357,368,376`) `[V]`. This doc owns only the CONTAINERS: the
   instrument's mechanics belong to [comparator](../multiblock-machines/comparator.md)
   (MECH-MBM-31…36) and [environment](../environment.md)
   (MECH-ENV-21), and every key is catalogued in [C4](../../30-contracts/C4-config-surface.md).

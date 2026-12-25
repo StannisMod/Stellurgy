@@ -1656,6 +1656,9 @@ final class SatelliteVerbs {
             return new net.minecraft.item.ItemStack(dev.stannismod.stellurgy.api.StellurgyItems.itemSatellitePowerSource,
                     1, ProbeShared.parseIntOr(token.substring(6), 0));
         }
+        if ("range".equalsIgnoreCase(token)) {
+            return new net.minecraft.item.ItemStack(dev.stannismod.stellurgy.api.StellurgyBlocks.blockComparatorRange, 1, 0);
+        }
         return net.minecraft.item.ItemStack.EMPTY;
     }
 
@@ -1685,6 +1688,17 @@ final class SatelliteVerbs {
                 .append(",\"weight\":").append(sat.getProperties().getWeight());
         net.minecraft.item.ItemStack chassis = sat.getItemStackFromSatellite();
         out.append(",\"chassisMassKg\":").append(dev.stannismod.stellurgy.Stellurgy.weights().getWeight(chassis));
+        dev.stannismod.stellurgy.satellite.DifferentialReadings diffStream = sat.differentialReadings();
+        long overrangeDiffCount = 0L;
+        if (diffStream != null) {
+            for (dev.stannismod.stellurgy.satellite.DifferentialReadings.Entry de : diffStream.entries()) {
+                if (de.overrange) overrangeDiffCount++;
+            }
+        }
+        out.append(",\"differentialRecorded\":").append(diffStream == null ? 0L : diffStream.recorded());
+        out.append(",\"differentialDropped\":").append(diffStream == null ? 0L : diffStream.dropped());
+        out.append(",\"differentialOverrange\":").append(overrangeDiffCount);
+        out.append(",\"differentialTripped\":").append(diffStream != null && diffStream.tripped());
         out.append(",\"parts\":[");
         if (chassis.getItem() instanceof dev.stannismod.stellurgy.item.ItemSatellite) {
             dev.stannismod.stellurgy.libvulpes.util.EmbeddedInventory inv =
@@ -2320,6 +2334,14 @@ final class SatelliteVerbs {
                 r.put("count", row.count);
                 r.put("slot", row.slot);
                 r.put("rate", row.gyPerS().isPresent() ? (Object) row.gyPerS().getAsDouble() : null);
+                r.put("fromProbe", row.fromProbe);
+                r.put("rescued", row.rescued());
+                r.put("overrange", row.overrange());
+                r.put("residual", row.residualS2().isPresent() ? (Object) row.residualS2().getAsDouble() : null);
+                r.put("rangeLimit", row.rangeLimitS2().isPresent() ? (Object) row.rangeLimitS2().getAsDouble() : null);
+                r.put("uncertainty", row.uncertaintyS2().isPresent() ? (Object) row.uncertaintyS2().getAsDouble() : null);
+                r.put("xG", row.xGS4PerM2().isPresent() ? (Object) row.xGS4PerM2().getAsDouble() : null);
+                r.put("xE", row.xET2PerM2().isPresent() ? (Object) row.xET2PerM2().getAsDouble() : null);
                 rows.add(r);
             }
             Map<String, Object> info = new LinkedHashMap<>();

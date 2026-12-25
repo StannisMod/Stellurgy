@@ -175,6 +175,11 @@ public abstract class SatelliteBase {
         return null;
     }
 
+    /** @return this payload's retained differential readings, or null when it has no differential channel. */
+    public dev.stannismod.stellurgy.satellite.DifferentialReadings differentialReadings() {
+        return null;
+    }
+
     /** Data points held in its buffer; zero for a type with none. */
     public long bufferedData() {
         return 0L;

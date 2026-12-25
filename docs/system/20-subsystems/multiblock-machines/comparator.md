@@ -6,7 +6,7 @@ controller block `src/main/java/dev/stannismod/stellurgy/block/BlockComparatorCo
 measurement model `src/pure/java/dev/stannismod/stellurgy/environment/ComparatorModel.java` and
 trigger law `src/pure/java/dev/stannismod/stellurgy/environment/EventTriggerLaw.java` (owned
 by [environment](../environment.md)). Behavioural and system clauses, confidence tags and test
-bindings are stated once by [C37](../../30-contracts/C37-the-comparator-instrument.md) (`CMP-1`…`CMP-29`);
+bindings are stated once by [C37](../../30-contracts/C37-the-comparator-instrument.md) (`CMP-1`…`CMP-30`);
 this page describes the machine's structure and seams and cites those clauses rather than repeating
 their thresholds.
 
@@ -27,13 +27,14 @@ slot and ship alive while it works (`CMP-25`).
 |-------|------|
 | `TileComparatorController` | controller tile: parametric formation check, 1-slot carrier `IInventory`, FE `IUniversalEnergy` buffer, power/space-clock window integration, manual/plan/triggered state, hatch port exchange, survival holds, NBT |
 | `BlockComparatorController` | `BlockTile` (`FACING` horizontal `meta & 3`, `STATE` bit 8); server `onBlockActivated` forwards to `handlePlayerUse` and opens no GUI (`BlockComparatorController.java:40-52`) |
-| `ComparatorModel` | pure stateless reading model (`ComparatorModel.java:127-295,425-433`): noise floors, target-window solver, dynamic range check, `read` producing an `Outcome` (`record`, residual, uncertainty, signal state) |
+| `ComparatorModel` | pure stateless reading model (`ComparatorModel.java:127-295,435-443`): noise floors, target-window solver, dynamic range check, `read` producing an `Outcome` (`record`, residual, uncertainty, `xGS4PerM2`/`xET2PerM2` regressors, signal state) |
 | `EventTriggerLaw` | pure trigger/release/refractory law over the instrument's own observed field magnitudes (`EventTriggerLaw.java:15-117`; `CMP-28`) |
 
-Supporting plain blocks (`Stellurgy.java:1161-1163`, registry ids in C3): `comparatorarm` (reference
+Supporting plain blocks (`Stellurgy.java:1162-1164`, registry ids in C3): `comparatorarm` (reference
 and measurement arm heads), `comparatorisolation` (reference-arm isolation units),
-`comparatorrange` (measurement-arm dynamic-range modules); the beam is libVulpes
+`comparatorrange` (measurement-arm dynamic-range modules on the arm's faces); the beam is libVulpes
 `libvulpes:structuremachine`, and ports are libVulpes `libvulpes:hatch` (meta 0 input, meta 1 output).
+As an item, `comparatorrange` also registers in `SatelliteRegistry` with `Property.RANGE` (`Stellurgy.java:916`): installed inside a satellite chassis slot 1..6 it widens that satellite's orbital differential range, a role separate from this machine's neighbour count (satellite `MECH-SAT-35`, C4 `satelliteDifferentialRangePerModuleS2`).
 
 ## Mechanics
 
@@ -191,7 +192,7 @@ body's `PlanetEnvironment` sampler frame (body-centred, z along spin axis, fixed
 `classicalAxialTidal` unquantified; `baseline` and `dwell` exact, `ComparatorModel.java:281-294`).
 
 The readout's four `lastRecorded*` fields and `lastRecordedSignal` (`MEASURED_VALUE`,
-`BEYOND_INSTRUMENT_RESOLUTION`, `NO_APPLICABLE_SIGNAL`, `NO_READING`, `ComparatorModel.java:425-433`)
+`BEYOND_INSTRUMENT_RESOLUTION`, `NO_APPLICABLE_SIGNAL`, `NO_READING`, `ComparatorModel.java:435-443`)
 change only on `RECORDED` and survive refusals, watching and reloads (`CMP-12`). `sitePreview()` (`TileComparatorController.java:1078-1098`)
 samples once live and reports `environmentAvailable`, `saddleQualifies` (`SaddlePredicate`),
 `tailPresent`, `tailQualifies` (`MagnetotailPredicate`), `magneticFieldPresent`, the local field
@@ -307,7 +308,7 @@ All tile keys are root-compound keys of the tile NBT (`writeToNBT` / `readFromNB
 
 ## Integration seams
 
-- **Block & TE registration:** `Stellurgy.java:709` (`StellurgyComparatorController`), `Stellurgy.java:1407-1410`
+- **Block & TE registration:** `Stellurgy.java:709` (`StellurgyComparatorController`), `Stellurgy.java:1408-1411`
   (four blocks); holders in `StellurgyBlocks.java:19-25`. Recipes are four survival-obtainable JEI-visible
   JSON recipes (`assets/stellurgy/recipes/comparator*.json`), always registered (not config-gated).
 - **Energy:** `IUniversalEnergy` (`canReceive`/`canExtract` both true, `TileComparatorController.java:1812-1820`);
@@ -338,8 +339,8 @@ All tile keys are root-compound keys of the tile NBT (`writeToNBT` / `readFromNB
 
 ## Config surface
 
-Category `"Comparator Instrument"` (`StellurgyConfiguration.java:56`, fields `StellurgyConfiguration.java:302-370`, disk reads
-`StellurgyConfiguration.java:1278-1288`; all `needsSync=false` by default — server reads its own values; rows and neutral
+Category `"Comparator Instrument"` (`StellurgyConfiguration.java:56`, fields `StellurgyConfiguration.java:324-392`, disk reads
+`StellurgyConfiguration.java:1304-1314`; all `needsSync=false` by default — server reads its own values; rows and neutral
 values in [C4](../../30-contracts/C4-config-surface.md)):
 `comparatorLeakFractionBase`, `comparatorBaseRangeS2`, `comparatorRangePerModuleS2`,
 `comparatorDefaultDwellTicks` (applied when a tile is constructed or its NBT lacks the key),
@@ -357,7 +358,7 @@ Clauses and methods are owned by [C37](../../30-contracts/C37-the-comparator-ins
 group on a shared server, each scenario on its own slot world unloaded (`space unload`) and its
 persisted slot store deleted (`space delete-store`) in `finally`),
 `CMP-27` by `ComparatorGroupTest` plus the client-input e2e,
-`CMP-13`…`CMP-23` and `CMP-28`…`CMP-29` by `ComparatorModelTest` (pure unit tier with an analytic first-principles oracle),
+`CMP-13`…`CMP-23` and `CMP-28`…`CMP-30` by `ComparatorModelTest` (pure unit tier with an analytic first-principles oracle),
 `CMP-24` by `WirelessTransceiverContractTest` (server, with the transceiver record slot),
 `CMP-25` by `ComparatorGroupTest` plus the client-input e2e
 `E2ComparatorExpeditionE2ETest#playerFliesHisComparatorIntoTheMagnetotailAndRecordsThere`

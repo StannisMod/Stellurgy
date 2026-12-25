@@ -40,7 +40,7 @@ Base classes: `ItemIdWithName` (stores `"name"` string) is the parent of the chi
 | `ItemPlanetIdentificationChip` | ItemIdWithName | binds a planet dimId | `dimId`, `DimensionName`, `UUID`(long) | ItemPlanetIdentificationChip.java:70,102 |
 | `ItemStationChip` | ItemIdWithName, IModularInventory, IButtonInventory, INetworkItem | station id + per-dim landing-location list GUI | `UUID`(int), `dimid<N>`→{`dests`,`selectionId`}, `TmpName` | ItemStationChip.java:58,242,274 |
 | `ItemSatelliteIdentificationChip` | Item, ISatelliteIdItem | binds a live satellite by id | `satelliteId`(long), `dimId`, `satelliteName`, `name`, `weight`(float) | ItemSatelliteIdentificationChip.java:54,74 |
-| `ItemSatellite` | ItemIdWithName, ISatelliteIdItem | satellite chassis: 7-slot embedded inv, assembles into `SatelliteProperties` | `inv` (EmbeddedInventory) + SatelliteProperties | ItemSatellite.java:92,113 |
+| `ItemSatellite` | ItemIdWithName, ISatelliteIdItem | satellite chassis: 7-slot embedded inv, assembles into `SatelliteProperties` | `inv` (EmbeddedInventory) + SatelliteProperties | `ItemSatellite.java:89-96`, `ItemSatellite.java:133-135` |
 | `ItemBiomeChanger` | ItemSatelliteIdentificationChip, IModularInventory, INetworkItem | remote for `SatelliteBiomeChanger` | net-only `biome`(int) | ItemBiomeChanger.java:160,175 |
 | `ItemWeatherController` | ItemSatelliteIdentificationChip, IModularInventory, INetworkItem | remote for `SatelliteWeatherController` | net-only `mode_id`,`floodlevel`,`last_mode_id` | ItemWeatherController.java:159,175 |
 | `ItemOreScanner` | Item, IModularInventory | opens ore-map GUI for a bound `SatelliteOreMapping` | `id`(long) | ItemOreScanner.java:54,78 |
@@ -63,16 +63,18 @@ Base classes: `ItemIdWithName` (stores `"name"` string) is the parent of the chi
 ## Mechanics
 
 - **MECH-ITM-01 — NBT-as-stack-state.** Every stateful item reads a default when the stack has no tag and lazily attaches a compound on write. `ItemData.getDataStorage` (ItemData.java:51), `ItemStationChip.setLandingLocations` (ItemStationChip.java:274), `ItemJetpack.setEnabledState` (ItemJetpack.java:145).
-- **MECH-ITM-02 — Tooltip rendering.** Client-only `addInformation`; simple items call `TooltipInjector.renderShiftAlt` (ItemJackHammer.java:54, ItemThermite.java:24), stateful items render programmed state (ItemSatellite.java:134, ItemStationChip.java:343).
+- **MECH-ITM-02 — Tooltip rendering.** Client-only `addInformation`; simple items call `TooltipInjector.renderShiftAlt` (ItemJackHammer.java:54, ItemThermite.java:24), stateful items render programmed state (ItemSatellite.java:149, ItemStationChip.java:343).
 - **MECH-ITM-03 — Data-container contract.** `IDataItem` unifies `ItemData` and `ItemBlockDataBusBig` so commands/slots/tiles accept either (IDataItem.java:22, ItemBlockDataBusBig.java:60). `ItemData` max is 1000 at damage 0, 0 otherwise (ItemData.java:26).
 - **MECH-ITM-04 — Chip binding & resolution.** ID chips store an id and resolve a live object at read time: planet via `DimensionManager.getDimensionProperties` (ItemPlanetIdentificationChip.java:34), satellite via `DimensionManager.getSatellite` (ItemSatelliteIdentificationChip.java:31, ItemOreScanner.java:83).
 - **MECH-ITM-05 — INetworkItem GUI round-trip.** Button press → `PacketItemModifcation` → `writeDataToNetwork`/`readDataFromNetwork` (into a scratch NBT) → server `useNetworkData` mutates stack or bound satellite (ItemStationChip.java:157-212, ItemBiomeChanger.java:160-188, ItemWeatherController.java:159-180).
 - **MECH-ITM-06 — Suit component tick.** `IArmorComponent.onTick` runs from the armor tile: jetpack applies thrust & drains hydrogen (ItemJetpack.java:49,177); `ItemUpgrade` reflects into `PlayerCapabilities.walkSpeed` for leg upgrades and zeroes fall distance for boots (ItemUpgrade.java:40).
 - **MECH-ITM-07 — ItemBlock place → TE transfer.** `placeBlockAt` copies stack NBT into the freshly placed tile: data bus merges its `DataStorage` (ItemBlockDataBusBig.java:130), fluid tank fills the TE from its item tank (ItemBlockFluidTank.java:71).
 - **MECH-ITM-08 — Satellite chassis assembly.** `ItemSatellite` holds a 7-slot guarded inventory
-  (slot 0 = MAIN core, 1-6 = POWER_GEN/BATTERY/DATA/SHIELD); the SHIELD role belongs to an ordinary
-  native aluminium sheet. Preview and assembly use the same full-hardware mass authority, including
-  the chassis and primary. An actual long id 0 is assigned; unrelated NBT without an id is not.
+  (slot 0 = MAIN core, 1-6 = POWER_GEN/BATTERY/DATA/SHIELD/RANGE, `ItemSatellite.java:59-78`); the SHIELD
+  role belongs to an ordinary native aluminium sheet and the RANGE role to the `comparatorrange` block item
+  registered with `SatelliteRegistry` (`Stellurgy.java:916`). Preview and assembly use the same
+  full-hardware mass authority, including the chassis and primary. An actual long id 0 is assigned;
+  unrelated NBT without an id is not.
   `setSatellite` writes finished `SatelliteProperties` into the stack. The real builder/output/client
   tooltip path is pinned by `SatelliteClientGroupTest#aBuilderBudgetsTheChassisAndPrimaryAsWellAsItsModules`.
 - **MECH-ITM-09 — Ray-trace action items.** `ItemHovercraft` ray-traces a placement point and spawns `EntityHoverCraft` server-side (ItemHovercraft.java:38); `ItemBasicLaserGun` channels over `getMaxItemUseDuration`=16, ray-tracing entities then blocks each tick (ItemBasicLaserGun.java:93).
@@ -88,7 +90,7 @@ Backward-compat: `ItemStationChip.getLandingLocations` migrates legacy flat `x`/
 - **Packets (C2):** libVulpes `PacketItemModifcation` (all `INetworkItem` items), `PacketSatellite` sent to sync satellite state before opening remote GUIs (ItemBiomeChanger.java:107, ItemWeatherController.java:106).
 - **Capabilities (C5):** `ItemPressureTank.initCapabilities` exposes a `TankCapabilityItemStack` (ItemPressureTank.java:124); `ItemBlockFluidTank` uses Forge `CapabilityFluidHandler` on the placed TE (ItemBlockFluidTank.java:80).
 - **Registry (C3):** items are instantiated & registered in `Stellurgy.java`; fields live in `StellurgyItems` (e.g. `itemUpgrade`, `itemJetpack`) — referenced back by `ItemJetpack.onTick` to detect helmet upgrades (ItemJetpack.java:66).
-- **Cross-subsystem calls:** `AtmosphereHandler` (ItemAtmosphereAnalzer.java:84), `SealableBlockHandler` (ItemSealDetector.java:42), `WeightEngine` (ItemSatellite.java:245), `EntityHoverCraft` (ItemHovercraft.java:81).
+- **Cross-subsystem calls:** `AtmosphereHandler` (ItemAtmosphereAnalzer.java:84), `SealableBlockHandler` (ItemSealDetector.java:42), `WeightEngine` (ItemSatellite.java:260), `EntityHoverCraft` (ItemHovercraft.java:81).
 
 ## Config surface
 
@@ -108,7 +110,7 @@ Config: see `C4-config-surface`.
 - **INV-ITM-10 [T][BEH]** `ItemThermite.getItemBurnTime` = 6000 regardless of count/NBT (SpecialPurposeItemContractTest.java:57). Pinned by `SpecialPurposeItemContractTest#thermiteBurnTimeMatchesFurnaceContract`, `SpecialPurposeItemContractTest#thermiteBurnTimeIsStackInsensitive`.
 - **INV-ITM-11 [T][SYS]** `ItemBiomeChanger.readDataFromNetwork` persists packet id 0 into NBT key `biome` `[V]` (`ItemBiomeChanger.java:176-177`), and leaves NBT untouched for unknown ids (SpecialPurposeItemContractTest.java:109). Pinned by `SpecialPurposeItemContractTest#biomeChangerReadDataFromNetworkOtherPacketIdIsNoOp`. FOR: wire format: biome-changer packet.
 - **INV-ITM-12 [T][SYS]** `ItemWeatherController.readDataFromNetwork` maps the three ints to `mode_id`/`floodlevel`/`last_mode_id` in order (`ItemWeatherController.java:181-185`). Pinned by `SpecialPurposeItemContractTest#weatherControllerReaderStoresTheThreeIntsInWireOrder`. FOR: wire format: weather-controller packet.
-- **INV-ITM-13 [T][BEH]** `ItemSatellite.SatelliteModuleInventory` rejects invalid stacks: slot 0 accepts only MAIN, slots 1-6 only POWER_GEN/BATTERY/DATA (ItemSatellite.java:64-88). Pinned by `ContainerSlotAdmissionGroupTest#aSatelliteChassisSlotAdmitsOnlyThePartsItsRoleNames` (stacks clicked into a satellite builder's chassis slots).
+- **INV-ITM-13 [T][BEH]** `ItemSatellite.SatelliteModuleInventory` rejects invalid stacks: slot 0 accepts only MAIN, slots 1-6 only POWER_GEN/BATTERY/DATA/SHIELD/RANGE (`ItemSatellite.java:59-78`). Pinned by `ContainerSlotAdmissionGroupTest#aSatelliteChassisSlotAdmitsOnlyThePartsItsRoleNames` and `ContainerSlotAdmissionGroupTest#aRangeModuleFitsChassisModuleSlotsAndNotTheCoreSlot` (chassis slot clicks against the item role admission table).
 - **INV-ITM-14 [V][SYS]** Server-authoritative mutation is guarded by `!world.isRemote` in `useNetworkData`/`onItemRightClick` (ItemStationChip.java:179, ItemOreScanner.java:80); client `onInventoryButtonPressed` only sends the packet. FOR: INV-ITM-03.
 - **INV-ITM-15** — retired.
 

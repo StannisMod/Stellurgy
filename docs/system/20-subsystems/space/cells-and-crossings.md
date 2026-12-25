@@ -45,7 +45,7 @@ World position = local offset on X, Y and Z; the cell centre is the world origin
 cell nobody materialized (`CellWorldMapper.java:85-97`) [V][T] `CellWorldMapperTest.java:114`. Arrival *blocks*
 are staged beyond the cell face and below the physics shipyard: `ARRIVAL_STAGING_X = HALF_CELL + CARRY_MARGIN`
 (`VSShipCrosser.java:64-65`) [V][T] `CellWorldMapperTest.java:137`. The pose band `[floor, ceiling]` is declared
-to the substrate on every server-world load (`SpaceSubsystem.java:216-232`; `SpaceSubsystemEvents.java:55-61`)
+to the substrate on every server-world load (`SpaceSubsystem.java:216-232`; `SpaceSubsystemEvents.java:55-57`)
 [V], and `MixinEntityCellVoid` stops the below-world kill inside slot worlds, hyperspace included (same
 provider) (`MixinEntityCellVoid.java:55-61`) [V].
 

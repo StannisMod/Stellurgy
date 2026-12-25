@@ -242,6 +242,8 @@ through any other wrapper, is invisible to it.
 | `item.flightRecorder.name`, `item.flightRecorder.readings`, `item.flightRecorder.empty` | the flight recorder and its tooltip (`probe/ItemFlightRecorder`) `[V]` |
 | `item.radio.name`, `msg.radio.signal`, `msg.radio.silent` | the direction-finding radio and the strength it reports on use (`probe/ItemRadio`) `[V]` |
 | `msg.satctrlcenter.row.probe` | the mark on a probe row in a satellite terminal's journal (`ModuleSatelliteReadout`) `[V]` |
+| `msg.satctrlcenter.row.diff`, `msg.satctrlcenter.row.overrange`, `msg.satctrlcenter.row.rescued` | differential log-row labels: `diff` prefix on an in-range differential row, `OVER_RANGE` marker on an overloaded row and `[rescued]` tag beside a rescued recorder row (`assets/stellurgy/lang/en_US.lang:761-763`, `assets/stellurgy/lang/ru_RU.lang:461-463`, `ModuleSatelliteReadout.java:478-499`, `ModuleSatelliteReadout.java:421`) `[V]` |
+| `msg.satctrlcenter.diff.invalid`, `msg.satctrlcenter.diff.range`, `msg.satctrlcenter.diff.framing`, `msg.satctrlcenter.diff.hypothesis`, `msg.satctrlcenter.diff.service` | differential framing lines above the readout log when differential rows are held (`assets/stellurgy/lang/en_US.lang:764-768`, `assets/stellurgy/lang/ru_RU.lang:464-468`, drawn by `drawDiffFraming` `ModuleSatelliteReadout.java:435-475`) `[V]` |
 
 `en_US` and `ru_RU`.
 

@@ -128,7 +128,7 @@ small state carriers.
 value carriers here (SpacePosition round-trips `spacePosition`; the others are transient
 keys). `GravityHandler` keeps an INSTANCE `WeakHashMap<Entity,Double>` of custom multipliers
 (auto-evicted; not a static — every handler holds its own, and the mod installs one,
-`GravityHandler.java:52`, `Stellurgy.java:1450`). All astro/travel math is stateless.
+`GravityHandler.java:52`, `Stellurgy.java:1451`). All astro/travel math is stateless.
 
 ## Invariants
 

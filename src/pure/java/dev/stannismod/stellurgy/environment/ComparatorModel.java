@@ -276,7 +276,7 @@ public final class ComparatorModel {
         if (Math.abs(yPhi) > rangeLimitS2) {
             return Outcome.refusedWithReading(Status.OVER_RANGE,
                     "residual gradient " + yPhi + " s^-2 exceeds the installed range " + rangeLimitS2 + " s^-2",
-                    yPhi, uncertainty);
+                    yPhi, uncertainty, reading.xGS4PerM2(), reading.xET2PerM2());
         }
         List<MeasurementCondition> conditions = new ArrayList<>();
         conditions.add(MeasurementCondition.unquantified(CONDITION_X_G, UNIT_XG_S4_M2,
@@ -377,9 +377,9 @@ public final class ComparatorModel {
         }
 
         static Outcome refusedWithReading(Status status, String reason,
-                                          double residualS2, double uncertaintyS2) {
+                                          double residualS2, double uncertaintyS2, double xG, double xE) {
             return new Outcome(status, null, residualS2, uncertaintyS2, Double.NaN,
-                    Double.NaN, Double.NaN, reason);
+                    xG, xE, reason);
         }
 
         public Status status() {
@@ -399,7 +399,7 @@ public final class ComparatorModel {
             return residualS2;
         }
 
-        /** The stated uncertainty over the window, s⁻²; NaN on a refusal. */
+        /** The stated uncertainty over the window, s^-2; NaN on a refusal with no reading, finite on OVER_RANGE. */
         public double uncertaintyS2() {
             return uncertaintyS2;
         }
@@ -411,6 +411,16 @@ public final class ComparatorModel {
 
         public String reason() {
             return reason;
+        }
+
+        /** The measured second derivative of K along the axis, s^-4 m^-2; NaN when no reading was taken. */
+        public double xGS4PerM2() {
+            return xG;
+        }
+
+        /** The measured second derivative of the Maxwell scalar along the axis, T^2 m^-2; NaN when no reading was taken. */
+        public double xET2PerM2() {
+            return xE;
         }
 
         /**

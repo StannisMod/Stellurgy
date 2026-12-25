@@ -71,7 +71,8 @@ public class ItemSatellite extends ItemIdWithName implements dev.stannismod.stel
                 return  SatelliteProperties.Property.POWER_GEN.isOfType(f) ||
                         SatelliteProperties.Property.BATTERY.isOfType(f)   ||
                         SatelliteProperties.Property.DATA.isOfType(f)      ||
-                        SatelliteProperties.Property.SHIELD.isOfType(f);
+                        SatelliteProperties.Property.SHIELD.isOfType(f) ||
+                        SatelliteProperties.Property.RANGE.isOfType(f);
             }
             return false;
         }

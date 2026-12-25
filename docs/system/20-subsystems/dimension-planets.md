@@ -243,7 +243,7 @@ implementations (→ satellite); space-station objects (→ space-stations); the
   `endServerLifetime` at `serverStopped`, which first withdraws the Forge dimension registrations —
   planets, space slots and hyperspace alike; the slot and hyperspace `DimensionType`s are the only
   part registered once per process, in pre-init
-  (`Stellurgy.java:331`, `:339`, `:1499`, `:1633`); nothing is cleared for reuse. A CLIENT's copy
+  (`Stellurgy.java:331`, `:339`, `:1500`, `:1634`); nothing is cleared for reuse. A CLIENT's copy
   belongs to the client's VIEW of the server it is connected to: `ServerView`, held by the
   `ClientProxy` field `serverView`, built on `ClientConnectedToServerEvent` and released on the game
   thread when the client unloads a world with that connection already closed — the moment it stops
