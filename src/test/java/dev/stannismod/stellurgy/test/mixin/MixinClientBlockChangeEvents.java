@@ -22,7 +22,7 @@ import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
  * open with {@code PacketThreadUtil.checkThreadAndEnqueue}, which leaves the netty thread by THROWING, so
  * the tail is reached on the client's main thread only, once the state is in its world. One record per
  * position, carrying {@code x/y/z} and the {@code block} registry name the packet set there. Client log.
- * Read by {@code HelmControlsClientGroupTest}.</p>
+ * Read by {@code HelmControlsClientGroupTest} and by {@code VSPreAssemblyBoardingPilotControlTest}.</p>
  *
  * <p>The first instant a block the server placed is in the client's world, so anything the client derives
  * from its world (the crosshair's pick, which vanilla re-derives each tick) can be asked about it from the

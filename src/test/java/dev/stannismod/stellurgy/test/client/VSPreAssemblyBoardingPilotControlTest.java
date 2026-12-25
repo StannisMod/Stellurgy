@@ -402,6 +402,42 @@ public class VSPreAssemblyBoardingPilotControlTest extends AbstractSharedVsClien
     }
 
     /**
+     * Whether the CLIENT's own block read already shows the pilot seat - the skip case of the
+     * arrival wait. A seat that is already there owes no record: this class runs its scenario twice
+     * against one shared client, and the second pass usually starts with the seat standing in a
+     * chunk that client has held since the first pass.
+     */
+    private static boolean seatIsPilotSeat(JsonObject blockRead) {
+        return blockRead.has("loaded") && blockRead.get("loaded").getAsBoolean()
+                && blockRead.get("block").getAsString().toLowerCase(Locale.ROOT).contains("pilotseat");
+    }
+
+    /**
+     * Whether the seat's arrival at this client is already RECORDED since {@code mark}, on either
+     * road the write can travel. A chunk the server sent BEFORE the fixture wrote the seat holds
+     * stale air at that position, and the write itself then arrives as a
+     * {@code client_block_changed} record naming the seat's own position - the seat's block, its
+     * three coordinates and the pilot-seat name matched on ONE record. A chunk the server sent
+     * AFTER the write carries the seat inside its data, and that arrival is the
+     * {@code chunk_data_applied} record for the seat's chunk - both chunk coordinates on one
+     * record, because {@code cx} alone is satisfied by any chunk in that column. The two types are
+     * consulted in ONE condition because the roads are alternatives, not stages: awaiting one and
+     * then the other would burn a full budget on whichever road this delivery did not take.
+     */
+    private boolean seatArrivalRecord(String blockChangeReply, long mark) throws Exception {
+        for (String record : Events.records(blockChangeReply)) {
+            if (Events.number(record, "x") == seatX && Events.number(record, "y") == seatY
+                    && Events.number(record, "z") == seatZ
+                    && Events.text(record, "block").toLowerCase(Locale.ROOT).contains("pilotseat")) {
+                return true;
+            }
+        }
+        String chunkReply = clientEvents().since(mark, "chunk_data_applied");
+        return Events.anyRecordHasAll(chunkReply,
+                "cx", String.valueOf(seatX >> 4), "cz", String.valueOf(seatZ >> 4));
+    }
+
+    /**
      * The shared scenario, so the two variants cannot drift apart: build loose, board (by
      * {@code how}), assemble, settle, measure a no-key control leg, then measure the key-held climb.
      */
@@ -446,24 +482,33 @@ public class VSPreAssemblyBoardingPilotControlTest extends AbstractSharedVsClien
                         + " holds, before anything is asked of it or clicked through it");
 
         // MEASURE the seat before touching it - the fixture's geometry is verified, never assumed.
-        // An unloaded chunk reports an EMPTY block name, which is otherwise indistinguishable from
-        // "the wrong block is there" - so the chunk reaching this client is established FIRST, and
-        // it too is a record: `chunk_data_applied` is the instant the client can see a chunk's
-        // blocks, which no Forge event reports (the load event fires on an empty chunk).
+        // What is measured is the SEAT BLOCK, so what is waited for is the seat block reaching the
+        // client, on whichever road it travels: a chunk the server sends after the fixture wrote
+        // the seat carries it inside `chunk_data_applied`, and a chunk the server had already sent
+        // (or the client's blank stand-in for a column never sent, which ALSO answers loaded:true -
+        // measured 2026-09-24) receives the write as a `client_block_changed` record naming the
+        // seat's own position. Waiting for the chunk alone once measured an air block at the seat
+        // with loaded:true in the same reply - a chunk that had answered loaded while the seat's
+        // write was still travelling, indistinguishable from a fixture that did not build.
         //
-        // Asked of the CLIENT's own state first, because the client is the side that must react.
-        // This class runs the scenario twice against one shared client, and on the second pass the
-        // seat's chunk may already be applied — nobody owes a record then, and an unconditional wait
-        // would spend its whole budget learning that.
+        // Asked of the CLIENT's own state first, because the client is the side that must react,
+        // and a seat already standing there owes no record. The mark is a PLAIN client mark:
+        // markInstrumented is a server-log verb (the client's mark reply carries no mixins flag),
+        // and nothing here concludes from a silence - a seat that never arrives fails this wait's
+        // own budget loudly, with the chain that did happen. The block-change half of the wait is
+        // a test-mixin record, and that instrument is LEGITIMATELY silent when the seat travelled
+        // by the chunk road, so asserting it ran would false-red exactly the healthy delivery.
+        long seatArrivalMark = clientEvents().mark();
         JsonObject seatBlock = bot().blockState(seatX, seatY, seatZ);
-        if (!(seatBlock.has("loaded") && seatBlock.get("loaded").getAsBoolean())) {
-            // BOTH coordinates, on ONE record: `cx` alone is satisfied by any chunk in that column,
-            // and two separate field waits would be satisfied by two different records.
-            clientEvents().awaitMatching(standMark, "chunk_data_applied",
-                    reply -> Events.anyRecordHasAll(reply,
-                            "cx", String.valueOf(seatX >> 4), "cz", String.valueOf(seatZ >> 4)),
-                    "carrying cx = " + (seatX >> 4) + " and cz = " + (seatZ >> 4),
-                    "the seat's chunk must reach the client before its block can be measured",
+        if (!seatIsPilotSeat(seatBlock)) {
+            clientEvents().awaitMatching(seatArrivalMark, "client_block_changed",
+                    reply -> seatArrivalRecord(reply, seatArrivalMark),
+                    "naming the seat at (" + seatX + "," + seatY + "," + seatZ + ") with the pilot"
+                            + " seat block, or carrying the seat's chunk (" + (seatX >> 4) + ","
+                            + (seatZ >> 4) + ")",
+                    "the seat block must REACH the client - as a block-change record at its own"
+                            + " position, or inside the chunk record that carries it - before it"
+                            + " is measured or boarded",
                     CLIENT_TERRAIN_BUDGET_TICKS);
             seatBlock = bot().blockState(seatX, seatY, seatZ);
         }
