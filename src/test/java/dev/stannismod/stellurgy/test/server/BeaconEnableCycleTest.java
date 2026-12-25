@@ -246,8 +246,10 @@ public class BeaconEnableCycleTest extends AbstractSharedServerTest {
                 + " the mark: beacon_break=" + Events.droppedOf(records, "beacon_break")
                 + " beacon_registered=" + Events.droppedOf(records, "beacon_registered")
                 + " beacon_unregistered=" + Events.droppedOf(records, "beacon_unregistered")
-                + " — zero evictions means the break never reached production or the recording mixins"
-                + " are not applied; any eviction means the record may have been written and lost)";
+                + " - zero evictions means the break never reached production: the mixins ARE applied,"
+                + " proven by the usable mark itself, whose log hangs on the same required"
+                + " configuration (the not-applied reading is the mark REFUSAL branch above); any"
+                + " eviction means the record may have been written and lost)";
     }
 
     /** True iff the dim's beacon-locations registry contains the triple
