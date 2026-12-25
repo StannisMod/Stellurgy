@@ -47,7 +47,7 @@ the ordinary renderer lifecycle, documented in [proxy-lifecycle](./proxy-lifecyc
 | Proxy lifecycle & spawners | [proxy-lifecycle.md](./proxy-lifecycle.md) | MECH-CLR-01..07 — renderer/model/colorizer registration, particle & sound spawning, render-distance override, UI-layout config load, dead loaders |
 | Input → control & HUD | [input-hud.md](./input-hud.md) | MECH-CLR-08..16 — key registration, cockpit key-conflict scoping, classic key input, Free-Flight per-tick input sampling, camera-nose lock + PosLook re-pin, engine-start hold, HUD text, tooltip injection |
 | Sky rendering | [sky-rendering.md](./sky-rendering.md) | MECH-CLR-17..22 — star display-list precompile, planetary sky, warp detection, space-station sky, interplanetary travel sky, asteroid sky |
-| Tile (machine) renderers | [tile-renderers.md](./tile-renderers.md) | MECH-CLR-23..25 — shared OBJ TESR pattern, progress/real-time animation drivers, VFX config gate |
+| Tile (machine) renderers | [tile-renderers.md](./tile-renderers.md) | MECH-CLR-23..25, MECH-CLR-35 — shared OBJ TESR pattern, progress/real-time animation drivers, VFX config gate, fixed-machine socket composition |
 | Entity & armour renderers | [entity-armour-renderers.md](./entity-armour-renderers.md) | MECH-CLR-26..31 — rocket block-mesh render, FF attitude slerp, UI planet/star/button entities, craft/item entities, jetpack armour model, delayed particle render |
 
 ## Dependency edges
