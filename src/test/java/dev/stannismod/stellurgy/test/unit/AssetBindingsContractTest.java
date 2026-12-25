@@ -195,10 +195,10 @@ public class AssetBindingsContractTest {
     @Regions(of = "INV-CLR-46", value = {"clean corpus"})
     @RedWitness(
             member = "AssetBindingsCheck#modelProblems",
-            note = "inverted the direct-texture membership check in modelProblems from !idx.availableAssets().contains(assetPath) to idx.availableAssets().contains(assetPath) so existing PNGs were reported missing",
-            fails = "java.lang.AssertionError: model JSON format/binding violations outside debt: [model debt entry no " +
-                "longer violates; delete it from the debt map: stellurgy:models/item/advrocketmotor.json, model debt " +
-                "entry no longer violates; delete it from the debt map: ...",
+            note = "inverted the direct-texture membership check in modelProblems from !idx.availableAssets().contains(assetPath) to idx.availableAssets().contains(assetPath) so existing PNGs were reported missing (initial red observed 2026-12-25; fails string statically recomputed 2026-12-25 for the same break after modelJsonDebt() and its 6 item JSONs were deleted and applyDebt given emptyMap() — no replay run)",
+            fails = "java.lang.AssertionError: model JSON format/binding violations outside debt: [model violation: " +
+                "affs:models/block/admin_energy_source.json -- texture 'all' names missing PNG resource: " +
+                "minecraft:blocks/redstone_block (expected exact-case assets/minecraft/textures/blocks/redstone_block.png)",
             on = "2026-12-25")
     public void packagedModelsBlockstatesAndTexturesBind() throws Exception {
         File root = repoRoot();
@@ -232,7 +232,8 @@ public class AssetBindingsContractTest {
 
         AssetBindingsCheck.ModelIndex index = new AssetBindingsCheck.ModelIndex(checkedModels, referenceModels, availableAssets);
         Map<String, List<String>> modelProblems = AssetBindingsCheck.modelProblemsByLabel(index);
-        List<String> modelFailures = AssetBindingsCheck.applyDebt(modelProblems, modelJsonDebt(), "model");
+        List<String> modelFailures = AssetBindingsCheck.applyDebt(modelProblems,
+                Collections.<String, String>emptyMap(), "model");
         assertTrue("model JSON format/binding violations outside debt: " + modelFailures, modelFailures.isEmpty());
 
         Map<String, String> javaSources = productionJavaSources(root);
@@ -916,23 +917,6 @@ public class AssetBindingsContractTest {
             }
         }
         return out;
-    }
-
-    private static Map<String, String> modelJsonDebt() {
-        Map<String, String> debt = new LinkedHashMap<>();
-        debt.put("stellurgy:models/item/advrocketmotor.json",
-                "pre-existing model texture stellurgy:items/advCombustionEngine names no packaged PNG; inventory rendering is supplied by blockstates/advrocketmotor.json");
-        debt.put("stellurgy:models/item/beacon.json",
-                "pre-existing orphan model referencing stellurgy:block/beacon which does not exist as a model JSON; inventory rendering is supplied by blockstates/beacon.json");
-        debt.put("stellurgy:models/item/controlpanel.json",
-                "pre-existing orphan item model whose parent stellurgy:block/controlPanel has no packaged model JSON");
-        debt.put("stellurgy:models/item/fueltank.json",
-                "pre-existing model texture stellurgy:items/tank names no packaged PNG; inventory rendering is supplied by blockstates/fueltank.json");
-        debt.put("stellurgy:models/item/launchpad.json",
-                "pre-existing model texture stellurgy:items/launchpad_all names no packaged PNG; inventory rendering is supplied by blockstates/launchpad.json");
-        debt.put("stellurgy:models/item/rocketmotor.json",
-                "pre-existing model texture stellurgy:items/combustionEngine names no packaged PNG; inventory rendering is supplied by blockstates/rocketmotor.json");
-        return debt;
     }
 
     @Test
