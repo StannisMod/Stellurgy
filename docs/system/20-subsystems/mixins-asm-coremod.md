@@ -94,10 +94,12 @@ already includes ship roofs; the server's raw world rain query does not (C30 ENT
 - **MECH-MIX-02 — config-gated weaving.** `StellurgyMixinPlugin.shouldApply(perDim, allowSkipOnPlanets,
   allowSkipOnOverworld, name)` is a pure function: `MixinWorldServerMulti` and `MixinPlayerList`
   weave iff `perDimWorldInfo`; `MixinWorldServer` weaves iff EITHER the per-dim clock or a
-  non-default time-skip policy needs it (it carries both seams); the two VS-targeting mixins weave
-  iff Valkyrien Skies resolves on the classpath; all others always weave. The flags are read once at
-  `onLoad` straight from the `.cfg` file (not `StellurgyConfiguration`, which is populated after the
-  coremod phase), fail-open to the shipped defaults. `mixin/StellurgyMixinPlugin.java:57-180`
+  non-default time-skip policy needs it (it carries both seams); all others always weave. The instance
+  `shouldApplyMixin` additionally skips the five Distant Horizons mixins when
+  `Launch.classLoader.getClassBytes(targetClassName)` is null, and delegates the rest to `shouldApply`.
+  The flags are read once at `onLoad` straight from the `.cfg` file (not `StellurgyConfiguration`,
+  which is populated after the coremod phase), fail-open to the shipped defaults.
+  `mixin/StellurgyMixinPlugin.java:65-153`
 - **MECH-MIX-03 — per-dim gravity.** `onUpdate` HEAD-inject on `Entity` plus
   `EntityFallingBlock`/`EntityMinecart`/`EntityTNTPrimed` (they override `onUpdate`
   without `super`), delegating to `GravityHandler.applyGravity`. `mixin/MixinEntityGravity.java:26-32`

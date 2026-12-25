@@ -34,8 +34,9 @@ fed through `PacketSystemBodiesSync`'s writer and decoder. Its constructor invok
 redirect are classified as behaviour mixins and are excluded from player-path boots. An unarmed
 renderer still reads the ordinary connection. This fixture isolates pass ordering and empty updates;
 `BoundarySkyRendersInSlotCellTest` separately links a real generated cell's producer, received packet
-and completed frame. `SkyLabelsStartupGroupTest` owns its boot because opposite startup flags require
-fresh clients; its console packet, encoded NBT and client application are observed at native returns.
+and completed frame. `SkyLabelsStartupGroupTest` runs its sky-label startup configurations on fresh client
+instances and observes its console packet, encoded NBT and client application at native returns. Pure
+weave-gate flag decisions are pinned separately in `testUnit` (`INV-MIX-01`, `test/unit/StellurgyMixinPluginTest.java:48`).
 
 The parked-viewer method advances the owned server's orbital clock, observes a changed body frame,
 then compares submitted body identities across native frames after separate packet fences. The
@@ -49,8 +50,8 @@ The sky-owner group arranges standing, crouching and vanilla-boat riding; this i
 mechanics test; it does not exercise ship/deck physics or jump entry.
 
 `GasHarvestClientGroupTest` observes a native station-rocket departure and the resulting mission
-packet with real fluid hatches. Its inherited matrix also runs in `GasHarvestInfiniteBudgetClientTest`:
-opposite startup budget flags need separate server/client pairs. The source hold distinguishes
+packet with real fluid hatches. Its inherited matrix also runs in `GasHarvestInfiniteBudgetClientTest`
+under that class's infinite-budget startup configuration. The source hold distinguishes
 compatible free space, full tanks, an incompatible gas and space beyond the finite budget. Planning
 must leave those contents untouched. The timing-law input/output is compared with the constructor
 and decoded client mission; the pure pressure curve remains in `GasHarvestTest`. This covers the
@@ -75,7 +76,7 @@ Does NOT own: the `/stellurgytest` verb *catalogue* (that is `stellurgytest-prob
 
 | type | file | role |
 |------|------|------|
-| `MinecraftBootstrap` | `test/MinecraftBootstrap.java:33` | idempotent pure-JVM bootstrap: vanilla `Bootstrap.register()`, injects `CommonProxy` into `Stellurgy.proxy` + `LibVulpes.proxy`, registers deterministic star Sol id=0 |
+| `MinecraftBootstrap` | `test/MinecraftBootstrap.java:26` | idempotent pure-JVM bootstrap: calls vanilla `Bootstrap.register()` only, synchronised on the class; no proxy, no galaxy, no mod state |
 | `StellurgyTestConstants` | `test/StellurgyTestConstants.java:10` | stable seeds/dim-ids: `stellurgy.tests` gate, seed `0x4151544553544C`, dims 9001-9004 |
 | `AbstractSharedServerTest` | `test/server/AbstractSharedServerTest.java:67` | class-scoped single dedicated-server JVM (`@BeforeClass`/`@AfterClass`); 172 subclasses |
 | `AbstractHeadlessServerTest` | ext `com.github.stannismod.forge.testing.junit` | per-`@Test` fresh dedicated-server JVM; 26 direct subclasses (restart/isolation tests) |
@@ -161,8 +162,8 @@ id, and equal text on a different mount is a new observation (`MixinRocketEventH
 | tier (dir) | harness | boots | side | typical role |
 |------------|---------|-------|------|--------------|
 | `unit/` | none / `MinecraftBootstrap` | JVM only | common | pure math, NBT round-trip, contract pins, static asset/model/recipe format-binding pins, no world |
-| `integration/` | `MinecraftBootstrap` | static registries | common | packet wire round-trip, XML loader, atmosphere/dim logic |
-| `server/` | `AbstractSharedServerTest` / `AbstractHeadlessServerTest` | real dedicated server | server | probe-driven world scenarios, persistence-restart |
+| `integration/` | `MinecraftBootstrap` | static registries | common | packet wire round-trip, XML loader, atmosphere/dim logic; soft-dependency adapter arms run in headless JUnit with the library on only the dedicated task's classpath (`integration/softdep/<mod>/` excluded from `testIntegration`/`test`), never global `testRuntimeOnly` (`build.gradle:399-433`) |
+| `server/` | `AbstractSharedServerTest` / `AbstractHeadlessServerTest` | real dedicated server | server | probe-driven world scenarios, persistence-restart; `server/galacticraft/` runs only in `testServerGalacticraft` on its own `galacticraftTestJar` classpath (`build.gradle:1058,1083-1088`) |
 | `client/` | `AbstractSharedClientTest` / `AbstractOwnBootClientTest` + helpers | server + client bot | both | cross-side replication, GUI, item right-click, keybind→packet |
 
 The compiled bindings report is the source for current test methods and their contract associations;
@@ -196,9 +197,10 @@ implementations `[V]`.
   the receiving side through its event log. For local server lifetimes within the same client,
   use the lifecycle operations and classifications described in
   [the probe catalog](stellurgytest-probe-catalog.md#integrated-server-lifecycle-observations).
-- **MECH-TST-04 — pure-unit bootstrap.** `MinecraftBootstrap.ensure()` wires just enough
-  static state (proxies, Sol) for common-side NBT/packet round-trips without a server;
-  idempotent double-checked lock. `test/MinecraftBootstrap.java:39`.
+- **MECH-TST-04 — pure-unit bootstrap.** `MinecraftBootstrap.ensure()` calls vanilla
+  `Bootstrap.register()` inside a class-monitor `synchronized` block — nothing else (no mod proxy, no
+  Sol, no server, no FML launch) — so unit and integration tests read vanilla static registries without
+  a game boot. `test/MinecraftBootstrap.java:22-30`.
 - **MECH-TST-05 — probe as sole world-mutation surface.** Server/client tiers mutate world
   state only through `/stellurgytest` (`client().execute(...)`), parsing JSON responses with regex;
   never via reflected Forge APIs. `test/server/AbstractSharedServerTest.java:71-72` .
