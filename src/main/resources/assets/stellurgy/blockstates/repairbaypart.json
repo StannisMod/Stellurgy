@@ -1,18 +1,22 @@
 {
-    "forge_marker": 1,
-    "defaults": {
-        "transform": "forge:default-block",
-        "model": "minecraft:cube_all",
-        "textures": {
-            "all": "libvulpes:blocks/machinegeneric"
-        }
-    },
-    "variants": {
-        "normal": [
-            {}
-        ],
-        "inventory": [
-            {}
-        ]
-    }
+  "forge_marker": 1,
+  "defaults": {
+    "model": "stellurgy:repairbaypart"
+  },
+  "variants": {
+    "inventory": [
+      {
+        "model": "stellurgy:repairbaypart",
+        "x": 0,
+        "y": 0
+      }
+    ],
+    "normal": [
+      {
+        "model": "stellurgy:repairbaypart",
+        "x": 0,
+        "y": 0
+      }
+    ]
+  }
 }
