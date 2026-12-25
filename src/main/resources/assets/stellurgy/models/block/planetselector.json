@@ -1,0 +1,862 @@
+{
+  "ambientocclusion": false,
+  "textures": {
+    "common_frame": "stellurgy:blocks/planetselector/common_frame",
+    "common_hull_main": "stellurgy:blocks/planetselector/common_hull_main",
+    "common_hull_shadow": "stellurgy:blocks/planetselector/common_hull_shadow",
+    "common_panel_light": "stellurgy:blocks/planetselector/common_panel_light",
+    "v1_accent_copper": "stellurgy:blocks/planetselector/v1_accent_copper",
+    "v1_process_cyan": "stellurgy:blocks/planetselector/v1_process_cyan",
+    "v1_trim_gold": "stellurgy:blocks/planetselector/v1_trim_gold",
+    "particle": "stellurgy:blocks/planetselector/common_frame"
+  },
+  "elements": [
+    {
+      "name": "center_planet",
+      "from": [
+        5.8,
+        8.0,
+        5.8
+      ],
+      "to": [
+        10.2,
+        12.4,
+        10.2
+      ],
+      "faces": {
+        "down": {
+          "texture": "#v1_process_cyan"
+        },
+        "up": {
+          "texture": "#v1_process_cyan"
+        },
+        "north": {
+          "texture": "#v1_process_cyan"
+        },
+        "south": {
+          "texture": "#v1_process_cyan"
+        },
+        "west": {
+          "texture": "#v1_process_cyan"
+        },
+        "east": {
+          "texture": "#v1_process_cyan"
+        }
+      }
+    },
+    {
+      "name": "coord_placard",
+      "from": [
+        3.0,
+        5.0,
+        13.2
+      ],
+      "to": [
+        13.0,
+        9.0,
+        14.6
+      ],
+      "faces": {
+        "down": {
+          "texture": "#common_hull_shadow"
+        },
+        "up": {
+          "texture": "#common_hull_shadow"
+        },
+        "north": {
+          "texture": "#common_hull_shadow"
+        },
+        "south": {
+          "texture": "#common_hull_shadow"
+        },
+        "west": {
+          "texture": "#common_hull_shadow"
+        },
+        "east": {
+          "texture": "#common_hull_shadow"
+        }
+      }
+    },
+    {
+      "name": "deck_trim_l1",
+      "from": [
+        0.6,
+        2.4,
+        4.0
+      ],
+      "to": [
+        1.4,
+        4.8,
+        7.2
+      ],
+      "faces": {
+        "down": {
+          "texture": "#common_frame"
+        },
+        "up": {
+          "texture": "#common_frame"
+        },
+        "north": {
+          "texture": "#common_frame"
+        },
+        "south": {
+          "texture": "#common_frame"
+        },
+        "west": {
+          "texture": "#common_frame"
+        },
+        "east": {
+          "texture": "#common_frame"
+        }
+      }
+    },
+    {
+      "name": "deck_trim_l2",
+      "from": [
+        0.6,
+        2.4,
+        8.8
+      ],
+      "to": [
+        1.4,
+        4.8,
+        12.0
+      ],
+      "faces": {
+        "down": {
+          "texture": "#common_frame"
+        },
+        "up": {
+          "texture": "#common_frame"
+        },
+        "north": {
+          "texture": "#common_frame"
+        },
+        "south": {
+          "texture": "#common_frame"
+        },
+        "west": {
+          "texture": "#common_frame"
+        },
+        "east": {
+          "texture": "#common_frame"
+        }
+      }
+    },
+    {
+      "name": "deck_trim_r1",
+      "from": [
+        14.6,
+        2.4,
+        4.0
+      ],
+      "to": [
+        15.4,
+        4.8,
+        7.2
+      ],
+      "faces": {
+        "down": {
+          "texture": "#common_frame"
+        },
+        "up": {
+          "texture": "#common_frame"
+        },
+        "north": {
+          "texture": "#common_frame"
+        },
+        "south": {
+          "texture": "#common_frame"
+        },
+        "west": {
+          "texture": "#common_frame"
+        },
+        "east": {
+          "texture": "#common_frame"
+        }
+      }
+    },
+    {
+      "name": "moon_1",
+      "from": [
+        3.4,
+        7.2,
+        7.2
+      ],
+      "to": [
+        5.0,
+        8.8,
+        8.8
+      ],
+      "faces": {
+        "down": {
+          "texture": "#v1_trim_gold"
+        },
+        "up": {
+          "texture": "#v1_trim_gold"
+        },
+        "north": {
+          "texture": "#v1_trim_gold"
+        },
+        "south": {
+          "texture": "#v1_trim_gold"
+        },
+        "west": {
+          "texture": "#v1_trim_gold"
+        },
+        "east": {
+          "texture": "#v1_trim_gold"
+        }
+      }
+    },
+    {
+      "name": "moon_2",
+      "from": [
+        11.0,
+        7.2,
+        7.2
+      ],
+      "to": [
+        12.6,
+        8.8,
+        8.8
+      ],
+      "faces": {
+        "down": {
+          "texture": "#common_panel_light"
+        },
+        "up": {
+          "texture": "#common_panel_light"
+        },
+        "north": {
+          "texture": "#common_panel_light"
+        },
+        "south": {
+          "texture": "#common_panel_light"
+        },
+        "west": {
+          "texture": "#common_panel_light"
+        },
+        "east": {
+          "texture": "#common_panel_light"
+        }
+      }
+    },
+    {
+      "name": "moon_arm_1",
+      "from": [
+        3.2,
+        6.4,
+        7.6
+      ],
+      "to": [
+        7.0,
+        7.2,
+        8.4
+      ],
+      "faces": {
+        "down": {
+          "texture": "#common_frame"
+        },
+        "up": {
+          "texture": "#common_frame"
+        },
+        "north": {
+          "texture": "#common_frame"
+        },
+        "south": {
+          "texture": "#common_frame"
+        },
+        "west": {
+          "texture": "#common_frame"
+        },
+        "east": {
+          "texture": "#common_frame"
+        }
+      }
+    },
+    {
+      "name": "moon_arm_2",
+      "from": [
+        9.0,
+        6.4,
+        7.6
+      ],
+      "to": [
+        12.8,
+        7.2,
+        8.4
+      ],
+      "faces": {
+        "down": {
+          "texture": "#common_frame"
+        },
+        "up": {
+          "texture": "#common_frame"
+        },
+        "north": {
+          "texture": "#common_frame"
+        },
+        "south": {
+          "texture": "#common_frame"
+        },
+        "west": {
+          "texture": "#common_frame"
+        },
+        "east": {
+          "texture": "#common_frame"
+        }
+      }
+    },
+    {
+      "name": "orbit_ring_x0",
+      "from": [
+        2.8,
+        5.0,
+        4.0
+      ],
+      "to": [
+        4.0,
+        6.4,
+        12.0
+      ],
+      "faces": {
+        "down": {
+          "texture": "#v1_accent_copper"
+        },
+        "up": {
+          "texture": "#v1_accent_copper"
+        },
+        "north": {
+          "texture": "#v1_accent_copper"
+        },
+        "south": {
+          "texture": "#v1_accent_copper"
+        },
+        "west": {
+          "texture": "#v1_accent_copper"
+        },
+        "east": {
+          "texture": "#v1_accent_copper"
+        }
+      }
+    },
+    {
+      "name": "orbit_ring_x1",
+      "from": [
+        12.0,
+        5.0,
+        4.0
+      ],
+      "to": [
+        13.2,
+        6.4,
+        12.0
+      ],
+      "faces": {
+        "down": {
+          "texture": "#v1_accent_copper"
+        },
+        "up": {
+          "texture": "#v1_accent_copper"
+        },
+        "north": {
+          "texture": "#v1_accent_copper"
+        },
+        "south": {
+          "texture": "#v1_accent_copper"
+        },
+        "west": {
+          "texture": "#v1_accent_copper"
+        },
+        "east": {
+          "texture": "#v1_accent_copper"
+        }
+      }
+    },
+    {
+      "name": "orbit_ring_z0",
+      "from": [
+        2.8,
+        5.0,
+        2.8
+      ],
+      "to": [
+        13.2,
+        6.4,
+        4.0
+      ],
+      "faces": {
+        "down": {
+          "texture": "#v1_accent_copper"
+        },
+        "up": {
+          "texture": "#v1_accent_copper"
+        },
+        "north": {
+          "texture": "#v1_accent_copper"
+        },
+        "south": {
+          "texture": "#v1_accent_copper"
+        },
+        "west": {
+          "texture": "#v1_accent_copper"
+        },
+        "east": {
+          "texture": "#v1_accent_copper"
+        }
+      }
+    },
+    {
+      "name": "orbit_ring_z1",
+      "from": [
+        2.8,
+        5.0,
+        12.0
+      ],
+      "to": [
+        13.2,
+        6.4,
+        13.2
+      ],
+      "faces": {
+        "down": {
+          "texture": "#v1_accent_copper"
+        },
+        "up": {
+          "texture": "#v1_accent_copper"
+        },
+        "north": {
+          "texture": "#v1_accent_copper"
+        },
+        "south": {
+          "texture": "#v1_accent_copper"
+        },
+        "west": {
+          "texture": "#v1_accent_copper"
+        },
+        "east": {
+          "texture": "#v1_accent_copper"
+        }
+      }
+    },
+    {
+      "name": "orrery_post",
+      "from": [
+        7.0,
+        5.0,
+        7.0
+      ],
+      "to": [
+        9.0,
+        8.0,
+        9.0
+      ],
+      "faces": {
+        "down": {
+          "texture": "#common_frame"
+        },
+        "up": {
+          "texture": "#common_frame"
+        },
+        "north": {
+          "texture": "#common_frame"
+        },
+        "south": {
+          "texture": "#common_frame"
+        },
+        "west": {
+          "texture": "#common_frame"
+        },
+        "east": {
+          "texture": "#common_frame"
+        }
+      }
+    },
+    {
+      "name": "placard_glyph_2",
+      "from": [
+        4.0,
+        7.8,
+        14.6
+      ],
+      "to": [
+        9.6,
+        8.6,
+        15.2
+      ],
+      "faces": {
+        "down": {
+          "texture": "#common_panel_light"
+        },
+        "up": {
+          "texture": "#common_panel_light"
+        },
+        "north": {
+          "texture": "#common_panel_light"
+        },
+        "south": {
+          "texture": "#common_panel_light"
+        },
+        "west": {
+          "texture": "#common_panel_light"
+        },
+        "east": {
+          "texture": "#common_panel_light"
+        }
+      }
+    },
+    {
+      "name": "planet_btn_0",
+      "from": [
+        2.8,
+        2.8,
+        -0.0
+      ],
+      "to": [
+        4.6,
+        4.4,
+        0.4
+      ],
+      "faces": {
+        "down": {
+          "texture": "#common_panel_light"
+        },
+        "up": {
+          "texture": "#common_panel_light"
+        },
+        "north": {
+          "texture": "#common_panel_light"
+        },
+        "south": {
+          "texture": "#common_panel_light"
+        },
+        "west": {
+          "texture": "#common_panel_light"
+        },
+        "east": {
+          "texture": "#common_panel_light"
+        }
+      }
+    },
+    {
+      "name": "planet_btn_1",
+      "from": [
+        5.6,
+        2.8,
+        -0.0
+      ],
+      "to": [
+        7.4,
+        4.4,
+        0.4
+      ],
+      "faces": {
+        "down": {
+          "texture": "#v1_process_cyan"
+        },
+        "up": {
+          "texture": "#v1_process_cyan"
+        },
+        "north": {
+          "texture": "#v1_process_cyan"
+        },
+        "south": {
+          "texture": "#v1_process_cyan"
+        },
+        "west": {
+          "texture": "#v1_process_cyan"
+        },
+        "east": {
+          "texture": "#v1_process_cyan"
+        }
+      }
+    },
+    {
+      "name": "planet_btn_2",
+      "from": [
+        8.4,
+        2.8,
+        -0.0
+      ],
+      "to": [
+        10.2,
+        4.4,
+        0.4
+      ],
+      "faces": {
+        "down": {
+          "texture": "#common_panel_light"
+        },
+        "up": {
+          "texture": "#common_panel_light"
+        },
+        "north": {
+          "texture": "#common_panel_light"
+        },
+        "south": {
+          "texture": "#common_panel_light"
+        },
+        "west": {
+          "texture": "#common_panel_light"
+        },
+        "east": {
+          "texture": "#common_panel_light"
+        }
+      }
+    },
+    {
+      "name": "planet_btn_3",
+      "from": [
+        11.2,
+        2.8,
+        -0.0
+      ],
+      "to": [
+        13.0,
+        4.4,
+        0.4
+      ],
+      "faces": {
+        "down": {
+          "texture": "#common_panel_light"
+        },
+        "up": {
+          "texture": "#common_panel_light"
+        },
+        "north": {
+          "texture": "#common_panel_light"
+        },
+        "south": {
+          "texture": "#common_panel_light"
+        },
+        "west": {
+          "texture": "#common_panel_light"
+        },
+        "east": {
+          "texture": "#common_panel_light"
+        }
+      }
+    },
+    {
+      "name": "planet_keys_bar",
+      "from": [
+        2.2,
+        2.2,
+        0.4
+      ],
+      "to": [
+        13.8,
+        5.0,
+        1.4
+      ],
+      "faces": {
+        "down": {
+          "texture": "#common_frame"
+        },
+        "up": {
+          "texture": "#common_frame"
+        },
+        "north": {
+          "texture": "#common_frame"
+        },
+        "south": {
+          "texture": "#common_frame"
+        },
+        "west": {
+          "texture": "#common_frame"
+        },
+        "east": {
+          "texture": "#common_frame"
+        }
+      }
+    },
+    {
+      "name": "sel_base",
+      "from": [
+        1.0,
+        0.0,
+        1.0
+      ],
+      "to": [
+        15.0,
+        2.2,
+        15.0
+      ],
+      "faces": {
+        "down": {
+          "texture": "#common_hull_shadow"
+        },
+        "up": {
+          "texture": "#common_hull_shadow"
+        },
+        "north": {
+          "texture": "#common_hull_shadow"
+        },
+        "south": {
+          "texture": "#common_hull_shadow"
+        },
+        "west": {
+          "texture": "#common_hull_shadow"
+        },
+        "east": {
+          "texture": "#common_hull_shadow"
+        }
+      }
+    },
+    {
+      "name": "sel_deck",
+      "from": [
+        1.4,
+        2.2,
+        1.4
+      ],
+      "to": [
+        14.6,
+        5.0,
+        14.6
+      ],
+      "faces": {
+        "down": {
+          "texture": "#common_hull_main"
+        },
+        "up": {
+          "texture": "#common_hull_main"
+        },
+        "north": {
+          "texture": "#common_hull_main"
+        },
+        "south": {
+          "texture": "#common_hull_main"
+        },
+        "west": {
+          "texture": "#common_hull_main"
+        },
+        "east": {
+          "texture": "#common_hull_main"
+        }
+      }
+    }
+  ],
+  "display": {
+    "gui": {
+      "rotation": [
+        30,
+        225,
+        0
+      ],
+      "translation": [
+        0,
+        0,
+        0
+      ],
+      "scale": [
+        0.625,
+        0.625,
+        0.625
+      ]
+    },
+    "ground": {
+      "rotation": [
+        0,
+        0,
+        0
+      ],
+      "translation": [
+        0,
+        3,
+        0
+      ],
+      "scale": [
+        0.25,
+        0.25,
+        0.25
+      ]
+    },
+    "fixed": {
+      "rotation": [
+        0,
+        0,
+        0
+      ],
+      "translation": [
+        0,
+        0,
+        0
+      ],
+      "scale": [
+        0.5,
+        0.5,
+        0.5
+      ]
+    },
+    "thirdperson_righthand": {
+      "rotation": [
+        75,
+        45,
+        0
+      ],
+      "translation": [
+        0,
+        2.5,
+        0
+      ],
+      "scale": [
+        0.375,
+        0.375,
+        0.375
+      ]
+    },
+    "thirdperson_lefthand": {
+      "rotation": [
+        75,
+        45,
+        0
+      ],
+      "translation": [
+        0,
+        2.5,
+        0
+      ],
+      "scale": [
+        0.375,
+        0.375,
+        0.375
+      ]
+    },
+    "firstperson_righthand": {
+      "rotation": [
+        0,
+        45,
+        0
+      ],
+      "translation": [
+        0,
+        0,
+        0
+      ],
+      "scale": [
+        0.4,
+        0.4,
+        0.4
+      ]
+    },
+    "firstperson_lefthand": {
+      "rotation": [
+        0,
+        225,
+        0
+      ],
+      "translation": [
+        0,
+        0,
+        0
+      ],
+      "scale": [
+        0.4,
+        0.4,
+        0.4
+      ]
+    }
+  }
+}

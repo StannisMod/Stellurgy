@@ -147,8 +147,8 @@ covered by the guard and therefore a translation gap, not a raw-key leak.
 | `tile.gunCooling.name` | `blockstates/guncooling.json`, `recipes/guncooling.json` |
 | `tile.weaponConsole.name`, `msg.weaponConsole.holdFire`, `msg.weaponConsole.clearTarget` | `blockstates/weaponconsole.json`, `recipes/weaponconsole.json` |
 
-`en_US` only; the other locales fall back. The four blockstates reuse existing Stellurgy textures
-(`machineorientationcontrol`, `railgun`, `intake`, `machinevent`) rather than shipping new PNGs.
+`en_US` only; the other locales fall back. The four turret blockstates (`turret`, `gunbarrel`, `gunammofeed`,
+`guncooling`) reuse existing Stellurgy textures (`machineorientationcontrol`, `railgun`, `intake`, `machinevent`) rather than shipping new PNGs.
 
 ## Fire-control sensor
 
@@ -156,8 +156,8 @@ covered by the guard and therefore a translation gap, not a raw-key leak.
 |---|---|
 | `tile.fireControlSensor.name`, `msg.fireControlSensor.mode` | `blockstates/firecontrolsensor.json`, `recipes/firecontrolsensor.json` |
 
-The blockstate is the console's own `minecraft:orientable` with `atmospheredetector` as its face, so
-nothing new ships and the block still reads as an instrument.
+The blockstate rotates its own 3D tracking-sensor model `models/block/firecontrolsensor.json` (phased-array head,
+swatch PNGs under `textures/blocks/firecontrolsensor/`) by `facing` on every `facing`/`state` and `inventory` variant.
 
 ## Hull transponder
 
@@ -166,8 +166,8 @@ nothing new ships and the block still reads as an instrument.
 | `tile.hullTransponder.name` (en_US, ru_RU) | `blockstates/hulltransponder.json` (no recipe — C3 R10) |
 | `msg.weaponConsole.allegiance.transponder` (en_US, ru_RU) — the console's sentence for the rule `HullAllegianceRule.TRANSPONDER` | — (no new asset) |
 
-The blockstate is the same `minecraft:orientable` with the existing `servicemonitor` texture as its
-face: a placeholder, no new PNG ships.
+The blockstate rotates its own 3D transponder model `models/block/hulltransponder.json` (antenna mast, body and
+swatch PNGs under `textures/blocks/hulltransponder/`) by `facing` on every `facing`/`state` and `inventory` variant.
 
 ## Beam emitter, armour, welder
 
@@ -263,7 +263,7 @@ through any other wrapper, is invisible to it.
 `tile.shipAiCore.name`, `entity.stellurgy.crewMember.name` and `msg.shipdriver.*` name the physical
 crew/core surfaces in English and Russian. `msg.shipdriver.coreState.0` through `.5` distinguish
 incomplete structure, no live link, insufficient power, an occupied slot, unobserved hardware and
-available command admission. `blockstates/shipaicore.json` uses existing generic machine textures; crew rendering
+available command admission. `blockstates/shipaicore.json` binds its own 3D rack model `models/block/shipaicore.json` (swatches in `textures/blocks/shipaicore/`); crew rendering
 uses the vanilla player model and UUID-selected vanilla player skins, including equipment layers.
 
 Decision status, console commands, range/measurement-age units and admission outcomes use
