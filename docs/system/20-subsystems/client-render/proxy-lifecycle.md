@@ -52,7 +52,7 @@ client `preinit`. Effect: each tile/entity class gets its Stellurgy renderer. `C
 **MECH-CLR-02 — Item / block / fluid model registration.** `preInitBlocks` + `preInitItems`
 map each item meta to a `ModelResourceLocation` via Forge `ModelLoader.setCustomModelResourceLocation`;
 fluids get a `FluidStateMapper` + `FluidItemMeshDefinition` so every fluid block/item resolves to
-`stellurgy:fluid#<fluidName>`. `ClientProxy.java:155-256`. Contract C7 (asset names).
+`stellurgy:fluid#<fluidName>`. `ClientProxy.java:155-261`. Contract C7 (asset names).
 
 **MECH-CLR-03 — Colorizer registration.** `init()` registers `CrystalColorizer` as block+item
 colour handler for `blockCrystal`, and an inline `IItemColor` giving the four space-suit armour
@@ -117,14 +117,16 @@ panels are placed by `client/HudLayout`, a pure function of the screen size each
   (`Stellurgy.java:842,919-973`) and every `LibVulpesItems` field passed to `LibVulpesBlocks.registerItem`
   in `LibVulpes.registerItems` (`libvulpes/LibVulpes.java:164-170`) is named in the first argument of a
   `ModelLoader.setCustomModelResourceLocation` or `ModelLoader.setCustomMeshDefinition` call across
-  production Java source (`ClientProxy.java:158-256`, `libvulpes/client/ClientProxy.java:55-58`): Forge's
+  production Java source (`ClientProxy.java:181-260`, `libvulpes/client/ClientProxy.java:55-58`): Forge's
   item mesher maps only the model locations and mesh definitions handed to it and answers its missing
   model for an unmapped item even when a `models/item` JSON exists. Every literal
   `new ModelResourceLocation("<path>")` inside `setCustomModelResourceLocation` also resolves after
   `#variant` stripping and lowercasing to an exact-case packaged `models/item/<path>.json`
-  (`test/contract/AssetBindingsCheck.java:879-962`). Known unbound holder fields sit only in an explicit
-  reasoned debt map that refuses any new unbound field and refuses a listed field that has become
-  bound, disappeared or lost its reason (`test/contract/AssetBindingsCheck.java:451-476,921-932`).
+  (`test/contract/AssetBindingsCheck.java:879-962`). The holder-binding corpus check passes an empty debt
+  map to `applyDebt` (`test/unit/AssetBindingsContractTest.java:94`), so every registered holder field
+  must be bound; `applyDebt` refuses unlisted violations and clean-listed or blank-reason debt entries
+  (`test/contract/AssetBindingsCheck.java:451-476,921-932`), pinned by synthetic ratchet checks
+  (`test/unit/AssetBindingsContractTest.java:133-149`).
   REGIONS: `clean bound items`, `unbound registered item`, `missing or case-mismatched model file`, `debt ratchet`.
   FOR: maintainer ruling 2026-12-25 «принимаю» on the Part B proposal block whose header he quoted verbatim, covering the static item-binding and model-binding cross-checkers, and maintainer ruling 2026-12-24 «при правках моделей и прочих ресурсов НЕ требуется запускать клиентские тесты, достаточно чекера корректности формата» (gloss: resource deltas are verified by static format and binding checkers, never by client or server boots).
   Pinned by `unit/AssetBindingsContractTest#registeredHolderItemsHaveModelBindings`
@@ -144,8 +146,9 @@ panels are placed by `client/HudLayout`, a pure function of the screen size each
   `domain:textures/...` `.png`/`.jpg` string literals in Java source resolve to exact-case packaged
   files (`test/contract/AssetBindingsCheck.java:858-876`). Asset lookups compare lowercased
   `ResourceLocation` paths against exact-case packaged relative paths, so a case-mismatched filename
-  fails as a jar lookup fails. Nonconforming model files and texture literals sit only in explicit
-  reasoned debt maps that refuse new violations, clean listed entries and stale entries
+  fails as a jar lookup fails. Nonconforming model files sit only in a reasoned debt map while blockstates
+  and Java texture literals pass empty debt maps (`test/unit/AssetBindingsContractTest.java:235,256-257,263-264`);
+  `applyDebt` refuses new violations, clean listed entries and stale entries
   (`test/contract/AssetBindingsCheck.java:451-476`). This pins format and binding existence only,
   never visual appearance. REGIONS: `clean corpus`, `bad model parent or texture`, `bad blockstate model`, `case mismatch`, `debt ratchet`.
   FOR: maintainer ruling 2026-12-25 «принимаю» on the Part B proposal block whose header he quoted verbatim, covering static model, texture and blockstate format/binding checkers, and maintainer ruling 2026-12-24 «при правках моделей и прочих ресурсов НЕ требуется запускать клиентские тесты, достаточно чекера корректности формата» (gloss: resource deltas are verified by static format and binding checkers, never by client or server boots).

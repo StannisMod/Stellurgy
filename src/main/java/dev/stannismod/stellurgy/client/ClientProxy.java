@@ -253,6 +253,11 @@ public class ClientProxy extends CommonProxy {
         ModelLoader.setCustomModelResourceLocation(StellurgyItems.itemThermite, 0, new ModelResourceLocation("stellurgy:thermite", "inventory"));
         ModelLoader.setCustomModelResourceLocation(StellurgyItems.itemHovercraft, 0, new ModelResourceLocation("stellurgy:hoverCraft", "inventory"));
         ModelLoader.setCustomModelResourceLocation(StellurgyItems.itemMemoryCrystal, 0, new ModelResourceLocation("stellurgy:memorycrystal", "inventory"));
+        ModelLoader.setCustomModelResourceLocation(StellurgyItems.itemCarbonDust, 0, new ModelResourceLocation("stellurgy:carbondust", "inventory"));
+        ModelLoader.setCustomModelResourceLocation(StellurgyItems.itemFlightRecorder, 0, new ModelResourceLocation("stellurgy:flightrecorder", "inventory"));
+        ModelLoader.setCustomModelResourceLocation(StellurgyItems.itemRadio, 0, new ModelResourceLocation("stellurgy:radio", "inventory"));
+        ModelLoader.setCustomModelResourceLocation(StellurgyItems.itemNuclearFuelElement, 0, new ModelResourceLocation("stellurgy:nuclearfuelelement", "inventory"));
+        ModelLoader.setCustomModelResourceLocation(StellurgyItems.itemSpentNuclearFuel, 0, new ModelResourceLocation("stellurgy:spentnuclearfuel", "inventory"));
     }
 
     @Override

@@ -91,7 +91,7 @@ public class AssetBindingsContractTest {
                         itemProblems.get(field).isEmpty());
             }
         }
-        List<String> itemFailures = AssetBindingsCheck.applyDebt(itemProblems, itemModelFieldDebt(), "item binding");
+        List<String> itemFailures = AssetBindingsCheck.applyDebt(itemProblems, Collections.<String, String>emptyMap(), "item binding");
         assertTrue("registered items without ModelLoader bindings outside debt: " + itemFailures, itemFailures.isEmpty());
 
         Set<String> availableAssets = new TreeSet<>();
@@ -260,7 +260,7 @@ public class AssetBindingsContractTest {
         Map<String, List<String>> textureProblems = AssetBindingsCheck.javaTextureProblemsByLiteral(javaSources, availableAssets);
         assertTrue("explicit-domain Java texture literals scanned",
                 textureProblems.containsKey("stellurgy:textures/planets/Unknown.png"));
-        List<String> textureFailures = AssetBindingsCheck.applyDebt(textureProblems, javaTextureDebt(),
+        List<String> textureFailures = AssetBindingsCheck.applyDebt(textureProblems, Collections.<String, String>emptyMap(),
                 "Java texture literal");
         assertTrue("Java texture literal violations outside debt: " + textureFailures, textureFailures.isEmpty());
     }
@@ -597,15 +597,7 @@ public class AssetBindingsContractTest {
                 problemsByPath.containsKey("assets/stellurgy/recipes/advbipropellantengine.json")
                         && problemsByPath.get("assets/stellurgy/recipes/advbipropellantengine.json").isEmpty());
 
-        for (String debtKey : recipeJsonDebt().keySet()) {
-            List<String> dp = problemsByPath.get(debtKey);
-            assertNotNull("debt recipe file is scanned: " + debtKey, dp);
-            assertEquals("debt recipe file fails ONLY on its second root, never a broken first recipe: " + dp,
-                    1, dp.size());
-            assertTrue("debt recipe defect is trailing content, was: " + dp, dp.get(0).contains("trailing content"));
-        }
-
-        List<String> failures = AssetBindingsCheck.applyDebt(problemsByPath, recipeJsonDebt(), "recipe");
+        List<String> failures = AssetBindingsCheck.applyDebt(problemsByPath, Collections.<String, String>emptyMap(), "recipe");
         assertTrue("recipe JSON format/type/shape violations outside debt: " + failures, failures.isEmpty());
     }
 
@@ -926,21 +918,6 @@ public class AssetBindingsContractTest {
         return out;
     }
 
-    private static Map<String, String> itemModelFieldDebt() {
-        Map<String, String> debt = new LinkedHashMap<>();
-        debt.put("itemCarbonDust",
-                "models/item/carbondust.json exists but itemCarbonDust has no ModelLoader.setCustomModelResourceLocation binding, so the item mesher serves the missing model");
-        debt.put("itemFlightRecorder",
-                "models/item/flightrecorder.json exists but itemFlightRecorder has no ModelLoader.setCustomModelResourceLocation binding, so the item mesher serves the missing model");
-        debt.put("itemRadio",
-                "itemRadio has no ModelLoader binding and its unbound models/item/radio.json also references a non-existent minecraft:item/compass_16 override model");
-        debt.put("itemNuclearFuelElement",
-                "itemNuclearFuelElement is registered without a ModelLoader model binding and has no models/item JSON for its fuel name");
-        debt.put("itemSpentNuclearFuel",
-                "itemSpentNuclearFuel is registered without a ModelLoader model binding and has no models/item JSON for its fuel name");
-        return debt;
-    }
-
     private static Map<String, String> modelJsonDebt() {
         Map<String, String> debt = new LinkedHashMap<>();
         debt.put("stellurgy:models/item/advrocketmotor.json",
@@ -955,26 +932,6 @@ public class AssetBindingsContractTest {
                 "pre-existing model texture stellurgy:items/launchpad_all names no packaged PNG; inventory rendering is supplied by blockstates/launchpad.json");
         debt.put("stellurgy:models/item/rocketmotor.json",
                 "pre-existing model texture stellurgy:items/combustionEngine names no packaged PNG; inventory rendering is supplied by blockstates/rocketmotor.json");
-        debt.put("stellurgy:models/item/radio.json",
-                "pre-existing model override minecraft:item/compass_16 does not exist in vanilla (compass overrides run 0..15 and 17..31) and itemRadio is not bound to this model");
-        return debt;
-    }
-
-    private static Map<String, String> javaTextureDebt() {
-        return singleStringEntry("stellurgy:textures/planets/Unknown.png",
-                "PlanetIcons.UNKNOWN declares this literal which ResourceLocation lowercases to textures/planets/unknown.png, but no unknown.png exists in textures/planets so the fallback unknown-world icon is missing");
-    }
-
-    private static Map<String, String> recipeJsonDebt() {
-        Map<String, String> debt = new LinkedHashMap<>();
-        debt.put("assets/stellurgy/recipes/libvulpes/inputhatch.json",
-                "file concatenates a second shapeless hatch-conversion root after the shaped root, and Forge's single-object recipe reader silently drops the second root");
-        debt.put("assets/stellurgy/recipes/libvulpes/outputhatch.json",
-                "file concatenates a second shapeless hatch-conversion root after the shaped root, and Forge's single-object recipe reader silently drops the second root");
-        debt.put("assets/stellurgy/recipes/libvulpes/fluidinputhatch.json",
-                "file concatenates a second shapeless hatch-conversion root after the shaped root, and Forge's single-object recipe reader silently drops the second root");
-        debt.put("assets/stellurgy/recipes/libvulpes/fluidoutputhatch.json",
-                "file concatenates a second shapeless hatch-conversion root after the shaped root, and Forge's single-object recipe reader silently drops the second root");
         return debt;
     }
 }

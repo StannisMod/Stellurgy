@@ -1,39 +1,18 @@
 {
     "type": "minecraft:crafting_shaped",
-    "pattern":
-    [
+    "pattern": [
         "x",
         "y"
     ],
-    "key":
-    {
-        "x":
-        {
+    "key": {
+        "x": {
             "item": "minecraft:bucket"
         },
-        "y":
-        {
+        "y": {
             "item": "libvulpes:structuremachine"
-	}
-    },
-    "result":
-    {
-        "item": "libvulpes:hatch",
-        "count": 1,
-        "data": 2
-    }
-}
-{
-    "type": "minecraft:crafting_shapeless",
-    "ingredients":
-    [
-        {
-	    "item": "libvulpes:hatch",
-	    "data": 3
         }
-    ],
-    "result":
-    {
+    },
+    "result": {
         "item": "libvulpes:hatch",
         "count": 1,
         "data": 2
