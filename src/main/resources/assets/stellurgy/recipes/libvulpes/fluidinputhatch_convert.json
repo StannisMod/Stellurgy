@@ -1,0 +1,14 @@
+{
+    "type": "minecraft:crafting_shapeless",
+    "ingredients": [
+        {
+            "item": "libvulpes:hatch",
+            "data": 3
+        }
+    ],
+    "result": {
+        "item": "libvulpes:hatch",
+        "count": 1,
+        "data": 2
+    }
+}

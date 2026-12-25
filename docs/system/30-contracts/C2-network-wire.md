@@ -56,6 +56,18 @@ plan). The plan reply decodes its machine payload into a transient compound — 
 and applied to the open release tab (C34-10); it never reaches a disk save. The satellite hatch's
 own release button rides that tile's machine id 0 with an empty payload `[V]`.
 
+The multiblock machine recipe readout rides `PacketMachine` on its libVulpes machine byte id
+`NET_RECIPE_READOUT` (`2`, S→C on `TileMultiblockMachine` subclasses; `TOGGLE` is `0` and
+`POWERERROR` is `1` in that same per-machine byte space, not the channel's discriminator). `writeDataToNetwork`
+writes one `ByteBufUtils` NBT compound (`buildRecipeReadoutTag()`) and `readDataFromNetwork` stores it
+under outer key `readout` in the machine packet's NBT; its inner keys are `active`, `itemInput`,
+`itemOutput` (each item compound written only while a non-empty stack exists), `fluidInputs`
+(`NBTTagList` of `FluidStack` compounds), `timeTicks`, `tankAmount`, `tankCapacity`
+(`TileMultiblockMachine.java:41,746-788,809-826`). Client `useNetworkData` for that machine id stores
+`readout` into the tile's transient `clientRecipeReadout` (never disk-persisted), and the base machine
+ids delegate to `TileMultiPowerConsumer`'s single-boolean payloads untouched
+(`TileMultiblockMachine.java:829-837`, `TileMultiPowerConsumer.java:344-363`) `[V]`.
+
 `PacketRegistry.registerAll` opens the channel with ONE ordered list (`PacketRegistry#declared`) during
 `Stellurgy#preInit`; the codec numbers the classes in list order — MECH-NW-01, INV-NW-01. The list
 carries three libVulpes packets (`PacketMachine`, `PacketEntity`, `PacketChangeKeyState`) at its head and
@@ -295,10 +307,18 @@ identities, another world, or pending corrections whose data has not arrived.
 
 The **server drops every `PlanetInfoField` above the asking ship's `InfoTier` BEFORE writing**, so an
 unearned field never crosses. It answers a `PacketMachine` request from `TileNavigationComputer`;
-`read`/`executeServer` are unused. The client decodes it and drops it: it has no reader.
+`read`/`executeServer` are no-ops (INV-NW-02). On the client the reply is delivered into the open
+`ContainerNavigationComputer` — and only when the reply's `PlanetInfoField.COORDINATE` equals the cell
+the container already inspected, so a reply racing a re-selection or a closed screen changes nothing
+(`PacketNavBodyInfo#executeClient`, gated in `ContainerNavigationComputer#acceptBodyInfo`).
 
-The nav computer's client→server actions ride the existing `PacketMachine` `INetworkMachine` channel
-(ids 0-5: copy · erase source · clear target · pick address · aim typed coordinate · sync channel).
+The nav computer's client→server actions ride the existing `PacketMachine` `INetworkMachine` channel,
+sent by the screen as `PacketMachine.withPayload(tile, id, bytes)` (ids 0-8: copy · erase source ·
+clear target · pick address · aim typed coordinate · sync channel · arm/disarm · sky labels · inspect
+selection; ids 0-7 are the tile's pre-existing commands, id 8 carries the inspected crystal index as a
+4-byte payload). Button tags and wire ids are two numbering families that merely overlap, so the screen
+maps one to the other through a single table, `NavWireMap`; the tile's `useNetworkData` decides what
+each id does.
 
 ## `PacketSlotDimSync` — `hyperDim`
 

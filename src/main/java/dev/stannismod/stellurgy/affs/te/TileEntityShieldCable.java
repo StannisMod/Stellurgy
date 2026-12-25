@@ -1,6 +1,11 @@
 package dev.stannismod.stellurgy.affs.te;
 
+import dev.stannismod.stellurgy.affs.block.BlockFieldGenerator;
+import dev.stannismod.stellurgy.affs.block.BlockShieldCable;
+import dev.stannismod.stellurgy.affs.config.ModConfig;
+import dev.stannismod.stellurgy.affs.world.shield.ShieldCondition;
 import dev.stannismod.stellurgy.affs.world.shield.ShieldNetworkManager;
+import net.minecraft.block.state.IBlockState;
 import dev.stannismod.stellurgy.subsystem.network.ISubsystemCable;
 import dev.stannismod.stellurgy.subsystem.network.SubsystemNetworkDomain;
 import dev.stannismod.stellurgy.subsystem.network.SubsystemNetworkManager;
@@ -101,12 +106,28 @@ public class TileEntityShieldCable extends TileEntity implements ITickable, ISub
 
     @Override
     public int getThroughputPerTick() {
-        // Config-tunable (P6): transport is meant to be the limiter of LAST resort, so this sits well
-        // above one emitter's recharge throughput and a normal build is bound by emitter placement.
-        // Scaled by this cable's own condition: a shot-up line carries less, which is what turns a hit
-        // on the plumbing into a shield that refills slowly instead of one that notices nothing.
-        return dev.stannismod.stellurgy.affs.world.shield.ShieldCondition.derate(world, pos,
-                dev.stannismod.stellurgy.affs.config.ModConfig.cableThroughputPerTick);
+        // Transport is meant to be the limiter of LAST resort: the tier-0 base sits well above one
+        // emitter's recharge base, and scaling both by the same tier step keeps that ratio at every tier
+        // while a higher-tier trunk carries more. Scaled by condition too: a shot-up line carries less.
+        return ShieldCondition.derate(world, pos, ratedThroughputPerTick());
+    }
+
+    /** Undamaged transport rating at this cable's block tier, in shield energy per tick. */
+    private int ratedThroughputPerTick() {
+        return ShieldCondition.scaledByTier(ModConfig.cableThroughputPerTick, getTier(),
+                ModConfig.emitterThroughputTierStep);
+    }
+
+    private int getTier() {
+        if (world == null) {
+            return 0;
+        }
+        IBlockState state = world.getBlockState(pos);
+        if (state.getBlock() instanceof BlockShieldCable) {
+            int tier = state.getValue(BlockShieldCable.TIER);
+            return Math.max(0, Math.min(BlockFieldGenerator.TIER_COUNT - 1, tier));
+        }
+        return 0;
     }
 
     @Override

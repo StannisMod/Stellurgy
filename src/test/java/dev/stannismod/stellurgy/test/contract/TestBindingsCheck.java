@@ -37,13 +37,10 @@ import java.util.stream.Stream;
  *       observation nor a behaviour, or both;</li>
  *   <li>a {@link Pins} or {@link Regions} anchor no doc defines, a {@link Regions} for an anchor its
  *       method does not pin;</li>
- *   <li>a {@link RedWitness} that lacks a part of the replayable form -- single-site, or {@code together}
- *       with two or more sites ({@link #eitherFormProblem})
- *       -- or whose member (any site's) is neither
- *       production code nor one of the test system's own judges; a {@link LegacyWitness} or a
- *       {@link NotYetRed} with nothing in it;</li>
- *   <li>A PROSE WITNESS NOT IN ITS DEBT LIST: a {@link LegacyWitness} on a method the committed list does
- *       not hold, and a listed method that no longer carries one (the list only shrinks);</li>
+ *   <li>a {@link RedWitness} that lacks a human or machine change description ({@code note} or {@code replacedBy}),
+ *       fails text or a full date (or an incomplete historical {@code together} record), or whose member (any site's) is neither production code nor one of
+ *       the test system's own judges; a {@link LegacyWitness} or a {@link NotYetRed} with nothing in
+ *       it;</li>
  *   <li>THE KIND OF A CLASS, which is the base it extends and never its name: a concrete class named
  *       {@code *E2ETest} that does not extend {@link AbstractPlayerE2ETest}, a class that does, outside
  *       the {@code test.milestone} package (the one tier that fails on a skipped test), and a class with
@@ -68,8 +65,9 @@ import java.util.stream.Stream;
  * that pins no anchor fails only when it is missing from the shrink-only unpinned list.</p>
  *
  * <p>It writes every record and pin, with the method and source file it belongs to, to
- * {@code build/reports/test-bindings/test-bindings.json}: the tools that resolve and replay red
- * witnesses read that, not the source.</p>
+ * {@code build/reports/test-bindings/test-bindings.json}. This check never locates witness fragments or
+ * runs any record: witness health and test-to-clause correspondence are judged by reading, and the
+ * manual diagnostic replayer reads this dump when someone explicitly runs it.</p>
  *
  * <p>Usage: {@code TestBindingsCheck [--root DIR] [--list STATE ...]} -- the root holds
  * {@code docs/system} and the git history; the classes are the ones this class was loaded beside.</p>
@@ -163,6 +161,8 @@ public final class TestBindingsCheck {
                 dev.stannismod.stellurgy.test.trace.StellurgyTestMixinPlugin.OBSERVATION));
         System.out.println(WaitLoops.check(root, classesRoot(), failures));
         System.out.println(CraftCensusConfinement.check(root, failures));
+        System.out.println(MixinTargetCheck.check(root, failures));
+        System.out.println(ProbeVerbCheck.check(root, failures));
 
         Map<String, Integer> ages = new HashMap<>();
         String gitProblem = clauseAges(root, ages);
@@ -190,11 +190,10 @@ public final class TestBindingsCheck {
                 corpus.testMethods, corpus.testMethodsWithoutPins, corpus.testMethodsRun));
         System.out.println(checkUnpinnedBaseline(root, corpus.unpinned, failures));
         System.out.println(checkOwnBootDebt(root, corpus.ownBootWithoutReason, failures));
-        System.out.println(checkLegacyWitnessDebt(root, corpus.legacyWitnessed, failures));
         System.out.println(gitProblem == null && carriedProblem == null
                 ? checkCarriedClauses(state, carried, failures)
                 : "carried clauses: NOT CHECKED, there is no state to check them against");
-        for (String debtList : new String[]{UNPINNED_BASELINE, OWN_BOOT_DEBT, LEGACY_WITNESS_DEBT, CARRIED_CLAUSES,
+        for (String debtList : new String[]{UNPINNED_BASELINE, OWN_BOOT_DEBT, CARRIED_CLAUSES,
                 WaitLoops.DEBT, WaitLoops.SPANNING_DEBT, WaitLoops.STRAIGHT_DEBT, WaitLoops.STIMULUS_DEBT}) {
             System.out.println(checkDebtGrowth(root, classesRoot(), debtList, failures));
         }
@@ -222,7 +221,6 @@ public final class TestBindingsCheck {
             new GsonBuilder().setPrettyPrinting().disableHtmlEscaping().create().toJson(corpus.dump(root), w);
         }
         System.out.println("bindings written to " + root.relativize(dump));
-        System.out.println(WitnessReplay.locateAll(root, failures));
 
         for (String f : failures) {
             System.out.println("FAIL " + f);
@@ -312,51 +310,6 @@ public final class TestBindingsCheck {
             }
         }
         return String.format("own-boot debt: %d listed, %d without a reason now", debt.size(), withoutReason.size());
-    }
-
-    /** The committed list of the methods (a class, for a record on the type) that carried a prose witness at the split. */
-    static final String LEGACY_WITNESS_DEBT = "src/test/bindings/legacy-witness-methods.txt";
-
-    /**
-     * A witness is replayable, held as a RATCHET over the older prose form: the methods that carried a
-     * {@link LegacyWitness} when it was split from {@link RedWitness} are listed in {@value #LEGACY_WITNESS_DEBT},
-     * and the list only shrinks. A {@link LegacyWitness} on a method the list does not hold fails (a new record
-     * is taken replayable; a renamed or moved method is new); a listed method that no longer carries one fails
-     * until its line is deleted. The current set is written beside the bindings report, for that deletion and
-     * nothing else. A {@link LegacyWitness} still counts as its method's witness for {@link PinMap}: dropping
-     * it would un-pin clauses whose tests were seen red, a loss of what the map shows, not a gain in what is
-     * true. Answers the line it prints.
-     */
-    static String checkLegacyWitnessDebt(Path root, Set<String> carrying, List<String> failures) throws IOException {
-        Path current = root.resolve("build").resolve("reports").resolve("test-bindings").resolve("legacy-witness-methods.txt");
-        Files.createDirectories(current.getParent());
-        Files.write(current, (String.join("\n", carrying) + "\n").getBytes(StandardCharsets.UTF_8));
-        Path debtFile = root.resolve(LEGACY_WITNESS_DEBT);
-        if (!Files.isRegularFile(debtFile)) {
-            failures.add("the prose-witness debt list " + LEGACY_WITNESS_DEBT + " is missing -- without it every"
-                    + " @LegacyWitness is new; the current set is in " + root.relativize(current));
-            return "legacy-witness debt: MISSING";
-        }
-        Set<String> debt = new TreeSet<>();
-        for (String line : Files.readAllLines(debtFile, StandardCharsets.UTF_8)) {
-            String entry = line.trim();
-            if (!entry.isEmpty() && !entry.startsWith("#") && !debt.add(entry)) {
-                failures.add(LEGACY_WITNESS_DEBT + " lists " + entry + " twice");
-            }
-        }
-        for (String where : carrying) {
-            if (!debt.contains(where)) {
-                failures.add(where + " carries a @LegacyWitness and is not in " + LEGACY_WITNESS_DEBT + " -- a new"
-                        + " record is taken in @RedWitness's replayable form; the list only shrinks");
-            }
-        }
-        for (String entry : debt) {
-            if (!carrying.contains(entry)) {
-                failures.add(LEGACY_WITNESS_DEBT + " lists " + entry + ", which carries no @LegacyWitness now (re-taken"
-                        + " replayable, renamed, or gone) -- delete the line");
-            }
-        }
-        return String.format("legacy-witness debt: %d listed, %d carrying one now", debt.size(), carrying.size());
     }
 
     /** The committed list of the [T] clauses whose missing pin the rebase carried, one anchor per line. */
@@ -576,6 +529,9 @@ public final class TestBindingsCheck {
             case "BridgeCommand":       // the client bridge's command table and the kind of each
             case "E2EConfinement":      // the build's confinement of e2e and mechanics test code
             case "PinMap":              // what pins a clause
+            case "AssetBindingsCheck":  // what static asset/model/recipe bindings accept or refuse
+            case "MixinTargetCheck":    // which mixin member selectors and @At owners exist offline
+            case "ProbeVerbCheck":      // which probe command literals name real top groups and verbs
             case "TestBindingsCheck":   // this check
             case "WitnessReplay":       // which member a red-witness record names, and its replay
             case "MemberAddress":       // where in a file that member is, or why the record names none
@@ -729,11 +685,18 @@ public final class TestBindingsCheck {
         return failures;
     }
 
-    /** What is wrong with a red-witness record's form, or null when it is the complete replayable form. */
+    /**
+     * What is wrong with a red-witness record's form, or null when it is complete. A human witness names its
+     * production member, a {@code note} telling what change was made (a machine {@code replacedBy} serves the
+     * same purpose when no {@code note} is given), its {@code fails} text and its {@code on} date; {@code at} is
+     * never required. This is a form check only: it never checks whether {@code at} still occurs in the member
+     * and never runs anything. When {@code replacedBy} is supplied, a constant condition is still refused.
+     */
     public static String recordProblem(String verdict, String member, String at, String replacedBy, String fails,
-                                String on) {
+                                String on, String note) {
+        String n = note == null ? "" : note;
         boolean structured = !member.isEmpty() || !at.isEmpty() || !RedWitness.NOT_GIVEN.equals(replacedBy)
-                || !fails.isEmpty() || !on.isEmpty() || !verdict.isEmpty();
+                || !fails.isEmpty() || !on.isEmpty() || !verdict.isEmpty() || !n.isEmpty();
         if (!structured) {
             return "an empty record";
         }
@@ -741,15 +704,14 @@ public final class TestBindingsCheck {
         if (!MEMBER.matcher(member).matches()) {
             missing.add("member as Class#member or a resource path#key");
         }
-        if (at.trim().isEmpty()) {
-            missing.add("at");
+        boolean hasReplacement = !RedWitness.NOT_GIVEN.equals(replacedBy);
+        if (n.trim().isEmpty() && !hasReplacement) {
+            missing.add("note describing what was broken (or a machine replacedBy)");
         }
-        if (RedWitness.NOT_GIVEN.equals(replacedBy)) {
-            missing.add("replacedBy (\"\" to drop the fragment)");
-        } else if (CONSTANT_CONDITION.matcher(replacedBy).find()) {
-            // javac drops the branch a constant rules out, and the code after a constant `if (true) return`: a
-            // test mixin aimed there then has no target, and the server refuses to boot instead of the verdict
-            // failing. Boolean.TRUE / Boolean.FALSE decide the same and leave the bytecode in place.
+        if (hasReplacement && CONSTANT_CONDITION.matcher(replacedBy).find()) {
+            // javac drops the branch a constant rules out, and the code after a constant `if (true) return`:
+            // a test mixin aimed there then has no target and a manual diagnostic run fails to boot instead
+            // of failing on the verdict. Boolean.TRUE / Boolean.FALSE decide the same and keep the bytecode.
             missing.add("a replacedBy whose condition is not a constant (Boolean.TRUE / Boolean.FALSE, not true / false)");
         }
         if (fails.trim().isEmpty()) {
@@ -758,21 +720,20 @@ public final class TestBindingsCheck {
         if (!DATE.matcher(on).matches()) {
             missing.add("on as yyyy-mm-dd");
         }
-        return missing.isEmpty() ? null : "a replayable record without " + String.join(", ", missing);
+        return missing.isEmpty() ? null : "a witness record without " + String.join(", ", missing);
     }
 
     /**
-     * What is wrong with a red-witness record that may name its replacements {@code together}, or null when
-     * it is a complete replayable record of either form. With no {@code together} sites it is the single-site
-     * form ({@link #recordProblem(String, String, String, String, String, String)}). With them, each site is
-     * {@code {member, at, replacedBy}} and is held to that form's rules for those three parts; there are at
+     * Historical multi-site form check ({@code together}), or single-site form with no {@code note}. Each site
+     * is {@code {member, at, replacedBy}} and is held to that form's rules for those three parts; there are at
      * least two, no two name the same fragment of the same member, and the single-site parts are left unset
-     * -- a record does not say its sites twice.
+     * -- a record does not say its sites twice. New human witnesses with a {@code note} are checked by
+     * {@link #recordProblem} directly.
      */
     public static String eitherFormProblem(String verdict, String member, String at, String replacedBy,
                                            List<String[]> together, String fails, String on) {
         if (together.isEmpty()) {
-            return recordProblem(verdict, member, at, replacedBy, fails, on);
+            return recordProblem(verdict, member, at, replacedBy, fails, on, "");
         }
         List<String> missing = new ArrayList<>();
         if (!member.isEmpty() || !at.isEmpty() || !RedWitness.NOT_GIVEN.equals(replacedBy)) {
@@ -849,8 +810,6 @@ public final class TestBindingsCheck {
         final Set<String> unpinned = new TreeSet<>();
         /** Every concrete class of an own-boot base that carries no {@link OwnBoot}, by name. */
         final Set<String> ownBootWithoutReason = new TreeSet<>();
-        /** Every method (a class, for a record on the type) that carries a {@link LegacyWitness}. */
-        final Set<String> legacyWitnessed = new TreeSet<>();
         /** Every {@link RedWitness}, as {where, member}. */
         final List<String[]> witnessMembers = new ArrayList<>();
         int classes;
@@ -999,7 +958,7 @@ public final class TestBindingsCheck {
                     witness(k, m, w, failures);
                     seen++;
                 }
-                // A prose record is still the method's witness: debt, not absence (see checkLegacyWitnessDebt).
+                // A prose witness counts as a witness for PinMap just like @RedWitness.
                 for (LegacyWitness w : m.getAnnotationsByType(LegacyWitness.class)) {
                     legacy(k, m, w, failures);
                     seen++;
@@ -1029,8 +988,9 @@ public final class TestBindingsCheck {
         private void witness(Class<?> k, Method m, RedWitness w, List<String> failures) {
             witnesses++;
             List<String[]> together = sites(w);
-            String problem = eitherFormProblem(w.verdict(), w.member(), w.at(), w.replacedBy(), together, w.fails(),
-                    w.on());
+            String problem = together.isEmpty()
+                    ? recordProblem(w.verdict(), w.member(), w.at(), w.replacedBy(), w.fails(), w.on(), w.note())
+                    : eitherFormProblem(w.verdict(), w.member(), w.at(), w.replacedBy(), together, w.fails(), w.on());
             if (problem != null) {
                 failures.add(where(k, m) + ": @RedWitness: " + problem);
             } else if (together.isEmpty()) {
@@ -1042,12 +1002,13 @@ public final class TestBindingsCheck {
             }
             Map<String, Object> row = base(k, m, "RedWitness");
             row.put("verdict", w.verdict());
+            row.put("note", w.note());
             if (together.isEmpty()) {
                 row.put("member", w.member());
                 row.put("at", w.at());
                 row.put("replacedBy", RedWitness.NOT_GIVEN.equals(w.replacedBy()) ? null : w.replacedBy());
             } else {
-                // Every site, in order: the replay applies them together and then one at a time.
+                // Every site, in order: a manual replay applies them together and then one at a time.
                 List<Map<String, String>> rows = new ArrayList<>();
                 for (String[] site : together) {
                     Map<String, String> s = new LinkedHashMap<>();
@@ -1065,7 +1026,6 @@ public final class TestBindingsCheck {
 
         private void legacy(Class<?> k, Method m, LegacyWitness w, List<String> failures) {
             legacy++;
-            legacyWitnessed.add(where(k, m));
             String problem = legacyProblem(w.prose());
             if (problem != null) {
                 failures.add(where(k, m) + ": @LegacyWitness: " + problem);

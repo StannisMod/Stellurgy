@@ -177,9 +177,16 @@ There is no download, so the only way to run Stellurgy today is to build it.
 | | |
 | --- | --- |
 | Minecraft | 1.12.2 with Forge |
-| Required at runtime | [MixinBooter](https://www.curseforge.com/minecraft/mc-mods/mixinbooter) |
+| Required at runtime | Client: [MixinBooter](https://www.curseforge.com/minecraft/mc-mods/mixinbooter) and [gext](https://github.com/StannisMod/gext) (separate jar in `mods/`, version line `1.5.x` — pinned as `[1.5,1.6)` via `client-required-after`; build `gext` `master` at `950a084` or newer so the jar carries the scissor and button fixes; Stellurgy's GUIs run on gext's screen framework). Dedicated server: MixinBooter only — `gext` is client-only and is not required on a server |
+| Minimum client display | Native **1920×1080** screen resolution with **GUI Scale `2`** (Video Settings → GUI Scale → `2`, not `Auto`) |
 | Bundled | Valkyrien Skies (vendored under `valkyrienskies/`) and LibVulpes (part of the main tree) — both compiled in, no separate install |
 | Optional | JEI · TheOneProbe / Waila · GregTech CEu · Galacticraft Legacy and Matter Overdrive compat |
+
+> [!NOTE]
+> The minimum supported display configuration is **1920×1080 native resolution with GUI Scale `2`**.
+> `GUI Scale: Auto` at 1920×1080 shrinks Minecraft's scaled space to `480×270`, which is smaller than the
+> navigation console's fixed `616×346` window, so `Auto` and lower screen resolutions are outside the
+> supported configuration for the large fixed-size GUIs.
 
 > [!IMPORTANT]
 > LibVulpes ships inside Stellurgy. Do **not** install a LibVulpes jar next to it: the same classes would then

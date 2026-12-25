@@ -470,9 +470,9 @@ public class VSJumpDriveFixtureBoardingTest extends AbstractSharedVsClientTest {
                         + " serverSideModuleBuild=" + act("stellurgytest nav modules 0 " + navSub[0] + " "
                                 + navSub[1] + " " + navSub[2]).raw()
                         + navAim.diagnosis,
-                screen.startsWith("dev.stannismod.stellurgy.libvulpes.inventory.GuiModular"));
+                screen.startsWith("dev.stannismod.stellurgy.inventory.nav.GuiNavigationComputer"));
 
-        bot().closeScreen();
+        bot().input().pressScreenKey(org.lwjgl.input.Keyboard.KEY_ESCAPE);
     }
 
     // ---- aiming ---------------------------------------------------------------------------------

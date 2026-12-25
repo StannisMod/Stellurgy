@@ -1,11 +1,14 @@
 package dev.stannismod.stellurgy.affs.te;
 
+import dev.stannismod.stellurgy.affs.block.BlockFieldGenerator;
+import dev.stannismod.stellurgy.affs.block.BlockShieldGenerator;
 import dev.stannismod.stellurgy.affs.config.ModConfig;
 import dev.stannismod.stellurgy.affs.world.shield.ShieldCondition;
 import dev.stannismod.stellurgy.affs.world.shield.ShieldNetworkManager;
 import dev.stannismod.stellurgy.subsystem.network.ISubsystemSource;
 import dev.stannismod.stellurgy.subsystem.network.SubsystemNetworkDomain;
 import dev.stannismod.stellurgy.subsystem.network.SubsystemNetworkManager;
+import net.minecraft.block.state.IBlockState;
 import net.minecraft.nbt.NBTTagCompound;
 import net.minecraft.network.NetworkManager;
 import net.minecraft.network.play.server.SPacketUpdateTileEntity;
@@ -151,11 +154,28 @@ public class TileEntityShieldGenerator extends TileEntity implements ITickable, 
 
     /**
      * How much FE this generator can turn into shield energy in one tick, in the condition it is in.
-     * A battered plant converts less: the rated figure scaled by the block's own damage stage, pulled
-     * from the world rather than pushed by whatever hit it.
+     * The undamaged rating scales with the block's tier on the shared throughput tier law; a battered
+     * plant converts less of that rating, read from the block's damage stage in the world.
      */
     public int getConversionPerTick() {
-        return ShieldCondition.derate(world, pos, CONVERSION_PER_TICK);
+        return ShieldCondition.derate(world, pos, ratedConversionPerTick());
+    }
+
+    /** Undamaged conversion rating at this generator's block tier, in FE (and shield energy) per tick. */
+    private int ratedConversionPerTick() {
+        return ShieldCondition.scaledByTier(CONVERSION_PER_TICK, getTier(), ModConfig.emitterThroughputTierStep);
+    }
+
+    private int getTier() {
+        if (world == null) {
+            return 0;
+        }
+        IBlockState state = world.getBlockState(pos);
+        if (state.getBlock() instanceof BlockShieldGenerator) {
+            int tier = state.getValue(BlockShieldGenerator.TIER);
+            return Math.max(0, Math.min(BlockFieldGenerator.TIER_COUNT - 1, tier));
+        }
+        return 0;
     }
 
     public int getShieldProductionPotential() {
@@ -289,6 +309,9 @@ public class TileEntityShieldGenerator extends TileEntity implements ITickable, 
         shieldProducedThisTick = 0;
         shieldExtractedThisTick = 0;
 
+        // Prediction only smooths between server NBT syncs, which overwrite both stores. It must not
+        // read block state (tier) or the damage store from a client lifecycle tick, which can run before
+        // a chunk is available here; authoritative conversion runs in the server's update above.
         int convertible = Math.min(CONVERSION_PER_TICK, feStorage.getEnergyStored());
         convertible = Math.min(convertible, shieldStorage.getMaxEnergyStored() - shieldStorage.getEnergyStored());
         if (convertible > 0) {
@@ -317,6 +340,9 @@ public class TileEntityShieldGenerator extends TileEntity implements ITickable, 
 
         @Override
         public int receiveEnergy(int maxReceive, boolean simulate) {
+            // The intake throttle must never be tighter than the tier's conversion rating, or a
+            // higher-tier generator starves its own converter on the input side.
+            this.maxReceive = ratedConversionPerTick();
             int accepted = super.receiveEnergy(maxReceive, simulate);
             if (accepted > 0 && !simulate) {
                 feReceivedThisTick += accepted;

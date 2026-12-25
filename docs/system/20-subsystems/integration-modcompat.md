@@ -72,22 +72,22 @@ seam-*.tsv greps for these files returned empty).
 
 - **INV-MODC-01** [V][SYS] Every foreign-mod entry point is reached only behind a
   `Loader.isModLoaded` guard at the caller, so absent mods never trigger classloading of
-  MO/GC types. `AtmosphereHazards.java:216`, `StellurgyConfiguration.java:854`,
-  `Stellurgy.java:1150`. FOR: INV-MODC-03.
+  MO/GC types. `AtmosphereHazards.java:235-237`, `StellurgyConfiguration.java:1426-1428`,
+  `Stellurgy.java:1720`. FOR: INV-MODC-03.
 - **INV-MODC-02** [V][BEH] GC suffocation is cancelled for ALL entities passed to
   `GCSuffocationEvent`, not just players — the `setCanceled(true)` is outside the
   `instanceof EntityPlayer` block; only the stats mutation is player-gated.
   `GalacticCraftHandler.java:19-25`.
 - **INV-MODC-03** [V][BEH] GC handlers are inert unless BOTH `galacticraftcore` present and
   `overrideGCAir==true`; disabling the config flag fully removes the behaviour (no
-  registration path). `Stellurgy.java:1150-1155`. The live half (mod present, flag on: GalactiCraft's
+  registration path). `Stellurgy.java:1720-1725`. The live half (mod present, flag on: GalactiCraft's
   suffocation of a player is cancelled) is pinned by
   `GalacticraftAirOverrideTest#withGalacticraftLoadedItsSuffocationOfAPlayerIsCancelled`, which runs only in
   `testServerGalacticraft` — the one task whose server carries GalactiCraft Legacy; the flag-off half is not.
 - **INV-MODC-04** — retired.
 - **INV-MODC-05** [V][BEH] MO android immunity is intended to be an early short-circuit before
   the armour checks; inferred from ordering, no test pins the MO branch (no `matteroverdrive`
-  on the test classpath). `AtmosphereHazards.java:215-217` (the armour checks follow at `:232-238`).
+  on the test classpath). `AtmosphereHazards.java:235-238` (the armour checks follow from `:239`).
 
 ## Failure modes & edge cases
 
@@ -116,9 +116,15 @@ Config: see `C4-config-surface` (`overrideGCAir` false ⇒ the GC handler is nev
 
 ## Test coverage
 
-No direct tests — `matteroverdrive`/`galacticraftcore` are not on the test classpath.
-No test pins `bypassEntity` being empty in the default (no-mod) build. INV-MODC-01 is `[V]` at source; the bypass list is
-filled at `StellurgyConfiguration.java:970,993`.
+`GalacticraftAirOverrideTest` (`src/test/java/dev/stannismod/stellurgy/test/server/galacticraft/GalacticraftAirOverrideTest.java`)
+runs only in `testServerGalacticraft`, the task that adds `galacticraftTestJar` to its own classpath and
+includes only `test/server/galacticraft/**` (`build.gradle:1088-1093`); `galacticraftcore` is not on
+the default `testUnit`/`testIntegration` runtime classpath. `INV-MODC-03` is `[V]`; its flag-on live half is
+pinned by that method, and its flag-off half has no test. `matteroverdrive` is on no test classpath: no test
+pins MO immunity (`INV-MODC-05`) or the MO bypass-list branch. On config load `bypassEntity` always gains
+`EntityArmorStand` and gains MO entity classes only when `matteroverdrive` is loaded
+(`api/StellurgyConfiguration.java:1425-1428`, `integration/MatterOvedriveIntegration.java:18-24`); neither
+bypass-list branch is test-pinned.
 
 ## Open questions
 

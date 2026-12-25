@@ -98,8 +98,11 @@ membrane. [V]
 
 **MECH-SHD-05 — An emitter regenerates at a finite, tier-scaled throughput.** Its advertised network
 demand is `min(free capacity, throughput)`, and that advertised demand is the single source of truth for
-the per-tick cap — the coil imposes no second throttle. Throughput scales with the block's tier.
-`TileEntityFieldGenerator.java:336-356` [V] [T `ShieldZoneThroughputTest`]
+the per-tick cap — the coil imposes no second throttle. Recharge throughput is rated by the shared
+per-tick tier law (`ShieldCondition.scaledByTier`, INV-SHD-27): the config base scaled by the block's
+tier with `emitterThroughputTierStep` — the same law and step that rate generator conversion and cable
+transport (`MECH-SHD-22`), so upgrading organ tiers moves them by the same multiplier.
+`TileEntityFieldGenerator.java:345-352,360-363`, `ShieldCondition.java:76-79` [V] [T `ShieldZoneThroughputTest`]
 
 **MECH-SHD-06 — Two draws.** Holding a powered field costs a small passive maintenance draw proportional
 to surface area, spread over a 20-tick cycle; refilling after damage is the larger, throughput-capped
@@ -206,9 +209,15 @@ knows nothing about shields. `ShieldCondition.java:56-79`, `TileEntityFieldGener
 **MECH-SHD-22 — A damaged scalar node delivers less of what it is for.** A generator converts less FE
 per tick, a cable carries less, an accumulator accepts up to a smaller reserve (what is already banked
 is not destroyed — it simply cannot be topped back up). One coefficient covers all three; it is the
-motor-thrust shape applied to a second subsystem. `ShieldCondition.java:68-73`,
-`TileEntityShieldGenerator.java:158-172`, `TileEntityShieldCable.java:103-112`,
-`TileEntityShieldAccumulator.java:104-107,132-143` [V] [T `ShieldDamageDegradesTest`]
+motor-thrust shape applied to a second subsystem. Before condition derating, a generator's conversion
+rating scales with its block's `TIER` (`CONVERSION_PER_TICK` base) and a cable's transport rating with
+its block's `TIER` (`cableThroughputPerTick` base), both by `ShieldCondition.scaledByTier` with
+`emitterThroughputTierStep` (INV-SHD-27, INV-SHD-28); an accumulator's reserve is not tier-scaled.
+The generator's FE intake throttle equals its undamaged tier rating (`maxReceive` and `receiveEnergy`),
+so input piping never caps a higher-tier converter below what it can convert.
+`ShieldCondition.java:82-87`, `TileEntityShieldGenerator.java:160-179,341-353`,
+`TileEntityShieldCable.java:108-119`, `TileEntityShieldAccumulator.java:104-107,132-143` [V]
+[T `ShieldDamageDegradesTest`, `ShieldZoneThroughputTest`]
 
 **MECH-SHD-23 — The hole a shrunken emitter leaves is closed by whichever neighbour still reaches.**
 Not implemented anywhere: the composite surface is a smooth union of the ACTIVE emitters' spheres
@@ -245,9 +254,11 @@ wall: a wall is a chain. `affs/block/BlockContainmentUnit`, `affs/te/TileEntityC
 - **MECH-SHD-26 — The line is survival-obtainable, and priced only where its ladder is real.**
   Every player-facing piece has a crafting recipe that registers on a real boot: the emitter's tier
   ladder is complete (tier 0 shaped from titanium-era stock, no dilithium; tiers 1-3 the family's
-  dilithium upgrade step), and the containment unit's likewise; the generator's and the cable's tier
-  variants carry none, because their tiles read no tier — a recipe selling those tiers would sell
-  nothing. The cable and the contour frame are batched, four per craft. The admin energy source has
+  dilithium upgrade step), and the containment unit's likewise; the shield generator's and the shield
+  cable's ladders are complete on that same dilithium upgrade step — tiers 1-3 shapeless from one
+  previous-tier item, two `gemDilithium` and one `plateTitaniumAluminide`, yielding one item of the next
+  tier — a ladder their tiles read in conversion and transport rate (MECH-SHD-22). The tier-0 cable and
+  the contour frame base recipes are batched, four per craft. The admin energy source has
   no recipe, ever: it pushes unlimited FE to every neighbour, so a survival recipe for it would
   collapse every mod's power economy, and its distribution stays the operator's. Every ingredient
   resolves in-tree — ore names with registered members, and the basic circuit through the
@@ -351,6 +362,25 @@ blocks each session, so nothing about topology can rot in a save [V].
   `ContainerFieldGenerator.java:22-24`, `ContainerShieldConsole.java:22-24`). Pinned by
   `ClientPacketSenderServerGroupTest#aFieldGeneratorTakesARadiusOnlyFromItsOpenScreen`,
   `…#aShieldConsoleTakesItsPacketsOnlyFromItsOpenScreen`.
+- **INV-SHD-27** [T][SYS] Every per-tick throughput tier rating on the shield line is one pure law:
+  for base `b` in the organ's per-tick unit, block tier `t` and configured step `s`, rated delivery is
+  `max(1, round(b × (1 + s × t)))`. At tier 0 it returns `b` unchanged, `s` is an input rather than a
+  constant inside the law, and for positive `s` and `b` the result never decreases as `t` rises and
+  stays `≥ 1`. `ShieldCondition.java:76-79` FOR: maintainer ruling 2026-12-22 «4. Всё принимаю»
+  (ratifying scaling shield generator conversion and shield cable throughput by the emitter throughput
+  tier law `base * (1 + emitterThroughputTierStep * tier)`). Pinned by
+  `ShieldConditionTest#perTickThroughputScalesByTierStep` — pure inputs, no world or config read.
+- **INV-SHD-28** [T][BEH] A live shield generator's FE→shield conversion cap per tick and a live shield
+  cable's transport cap per tick scale with their block's placed tier `0..3` by the shared law
+  (INV-SHD-27) on each organ's own tier-0 base with configured `emitterThroughputTierStep`, before
+  damage derating (INV-SHD-21), and the emitter's recharge cap follows the same multiplier so cable
+  and emitter stay in proportion at every tier. A generator's Forge Energy intake in one push reaches
+  at least its undamaged tier conversion rating, so a higher-tier generator is not throttled on input
+  below what it converts. Damage still derates both tier-scaled figures (`ShieldDamageDegradesTest`).
+  `TileEntityShieldGenerator.java:160-179,341-353`, `TileEntityShieldCable.java:108-119` Pinned by
+  `ShieldZoneThroughputTest#generatorConversionAndCableThroughputScaleByTheEmitterTierLaw` (cap
+  values, tier-ratio ordering and real intake acceptance per tier; does not measure multi-tick buffer
+  integration over wall-clock ticks).
 
 ## Failure modes & edge cases
 
@@ -390,7 +420,7 @@ fire-control-sensor INV-FCS-20/24/25, not to the shield's allegiance logic.
 
 All balance magnitudes are tunable and none are pinned by tests. Categories in
 `affs/config/ModConfig.java`: `impact` (per-impact energy derivations), `shield` (activation threshold,
-resistance bias, tier efficiency, emitter throughput base + tier step, maintenance coefficient, cable
+resistance bias, tier efficiency, emitter throughput base + shared throughput tier step (emitter recharge, generator conversion, cable transport), maintenance coefficient, cable
 throughput, and the two damage-consequence coefficients — `shieldNodeDamagePenaltyMax` for the scalar
 nodes, `emitterRadiusDamagePenaltyMax` for the emitter's radius; either at 0 makes battle damage free
 for that component and nothing else changes), `buffers` (generator / coil / accumulator capacities), `weapons` (strike absorption rate,
@@ -420,7 +450,5 @@ the construction-derived design intent rather than a config gap.
   (MECH-SHD-26), so the welder prices its repair out of that recipe (`structural-damage`
   MECH-DMG-16) — the earlier state, where every network block answered `NO_RECIPE` and a
   shield damaged in a fight stayed damaged, is gone. Still owed: the balance pass over the
-  prices themselves, and the generator/cable tier-upgrade recipes, which follow the fix that
-  makes those tiers mean something (their tiles read no TIER today, so an upgrade recipe
-  would sell nothing).
+  prices themselves.
 - Console **GUI** widgets for the group editor do not exist yet; the editing API and its data layer do.

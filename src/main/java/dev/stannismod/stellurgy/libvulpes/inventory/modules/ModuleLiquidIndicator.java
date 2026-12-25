@@ -1,16 +1,14 @@
 package dev.stannismod.stellurgy.libvulpes.inventory.modules;
 
-import dev.stannismod.stellurgy.api.Constants;
 import dev.stannismod.stellurgy.libvulpes.util.IFluidHandlerInternal;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.FontRenderer;
 import net.minecraft.client.gui.inventory.GuiContainer;
+import net.minecraft.client.renderer.GlStateManager;
 import net.minecraft.client.renderer.texture.TextureAtlasSprite;
 import net.minecraft.client.renderer.texture.TextureMap;
-import net.minecraft.client.resources.I18n;
 import net.minecraft.inventory.Container;
 import net.minecraft.inventory.IContainerListener;
-import net.minecraft.util.ResourceLocation;
 import net.minecraftforge.fluids.Fluid;
 import net.minecraftforge.fluids.FluidRegistry;
 import net.minecraftforge.fluids.FluidStack;
@@ -18,210 +16,220 @@ import net.minecraftforge.fluids.capability.IFluidHandler;
 import net.minecraftforge.fluids.capability.IFluidTankProperties;
 import net.minecraftforge.fml.relauncher.Side;
 import net.minecraftforge.fml.relauncher.SideOnly;
-import org.lwjgl.opengl.GL11;
 
-import java.util.LinkedList;
-import java.util.List;
+import java.util.Map;
 
 public class ModuleLiquidIndicator extends ModuleBase {
 
     IFluidHandler tile;
     IFluidHandlerInternal tile2;
 
-    // The host's texture: it lives under assets/<host>/, not assets/libvulpes/.
-    ResourceLocation fluidIcon = new ResourceLocation(Constants.modId, "textures/blocks/fluid/oxygen_flow.png");
+    private int prevAmount;
+    private int prevFluidId;
+    private int receivedLow;
+    private int receivedHigh;
+    private int receivedFluid;
+    private boolean warnedUnknownFluid;
 
-    int prevLiquidUUID;
-    int prevLiquidAmt;
     private static final int invalidFluid = -1;
 
     public ModuleLiquidIndicator(int offsetX, int offsetY, IFluidHandler progress) {
         super(offsetX, offsetY);
         this.tile = progress;
+        this.sizeX = 14;
+        this.sizeY = 54;
         if (progress instanceof IFluidHandlerInternal)
             this.tile2 = (IFluidHandlerInternal) progress;
+        int amount = currentAmount();
+        this.prevAmount = -1;
+        this.prevFluidId = invalidFluid;
+        this.receivedLow = amount & 0xFFFF;
+        this.receivedHigh = (amount >>> 16) & 0xFFFF;
+        this.receivedFluid = currentFluidId();
     }
 
-    //TODO: sync changes
     @Override
     public int numberOfChangesToSend() {
         return 3;
     }
 
-    private Fluid getFluid(int id) {
-        for (Fluid fluid : FluidRegistry.getRegisteredFluidIDs().keySet()) {
-            if (FluidRegistry.getRegisteredFluidIDs().get(fluid) == id)
-                return fluid;
+    /** Resolves a registry fluid id to its fluid, or null when the id names none; never substitutes another fluid. */
+    private Fluid findFluid(int id) {
+        if (id == invalidFluid)
+            return null;
+        for (Map.Entry<Fluid, Integer> entry : FluidRegistry.getRegisteredFluidIDs().entrySet()) {
+            if (entry.getValue() != null && entry.getValue() == id)
+                return entry.getKey();
         }
-        return FluidRegistry.WATER;
+        return null;
     }
 
-    private int getFluidID(Fluid fluid) {
-        return FluidRegistry.getRegisteredFluidIDs().get(fluid);
+    private int currentFluidId() {
+        IFluidTankProperties[] props = tile.getTankProperties();
+        if (props.length == 0 || props[0].getContents() == null)
+            return invalidFluid;
+        Integer id = FluidRegistry.getRegisteredFluidIDs().get(props[0].getContents().getFluid());
+        return id == null ? invalidFluid : id;
+    }
+
+    private int currentAmount() {
+        IFluidTankProperties[] props = tile.getTankProperties();
+        return props.length == 0 || props[0].getContents() == null ? 0 : props[0].getContents().amount;
+    }
+
+    @Override
+    public boolean isUpdateRequired(int localId) {
+        return needsUpdate(localId);
     }
 
     @Override
     public void sendChanges(Container container, IContainerListener crafter,
                             int variableId, int localId) {
-        IFluidTankProperties info = tile.getTankProperties()[0];
+        int amount = currentAmount();
+        int fluidId = currentFluidId();
 
-        if (localId == 0 && info.getContents() != null)
-            crafter.sendWindowProperty(container, variableId, info.getContents().amount & 0xFFFF);
-        else if (localId == 1 && info.getContents() != null)
-            crafter.sendWindowProperty(container, variableId, (info.getContents().amount >>> 16) & 0xFFFF);
-        else if (localId == 2)
-            if (info.getContents() == null)
-                crafter.sendWindowProperty(container, variableId, invalidFluid);
-            else
-                crafter.sendWindowProperty(container, variableId, getFluidID(info.getContents().getFluid()));
+        if (localId == 0) {
+            crafter.sendWindowProperty(container, variableId, amount & 0xFFFF);
+            prevAmount = (prevAmount & 0xFFFF0000) | (amount & 0xFFFF);
+        } else if (localId == 1) {
+            crafter.sendWindowProperty(container, variableId, (amount >>> 16) & 0xFFFF);
+            prevAmount = (prevAmount & 0xFFFF) | (amount & 0xFFFF0000);
+        } else if (localId == 2) {
+            crafter.sendWindowProperty(container, variableId, fluidId);
+            prevFluidId = fluidId;
+        }
     }
 
+    /**
+     * Applies the three stored lanes to the receiver's tank as one whole state, so arrival order never
+     * loses an amount or fills an empty tank to 1 mB, and a value already held causes no drain or fill.
+     */
     @Override
     public void onChangeRecieved(int slot, int value) {
-        IFluidTankProperties info = tile.getTankProperties()[0];
+        if (slot == 0)
+            receivedLow = value & 0xFFFF;
+        else if (slot == 1)
+            receivedHigh = value & 0xFFFF;
+        else if (slot == 2)
+            receivedFluid = value;
+        else
+            return;
 
-        if (slot == 2) {
-            if (info.getContents() == null && value != invalidFluid) {
-                if (tile2 != null)
-                    tile2.fillInternal(new FluidStack(getFluid(value), 1), true);
-                else
-                    tile.fill(new FluidStack(getFluid(value), 1), true);
-            } else if (value == invalidFluid) {
-                if (tile2 != null)
-                    tile2.drainInternal(info.getCapacity(), true);
-                else
-                    tile.drain(info.getCapacity(), true);
-            } else if (info.getContents() != null && value != getFluidID(info.getContents().getFluid())) { //Empty the tank then fill it back up with new resource
-                FluidStack stack;
-                if (tile2 != null)
-                    stack = tile2.drainInternal(info.getCapacity(), true);
-                else
-                    stack = tile.drain(info.getCapacity(), true);
+        reconcileTank();
+    }
 
-                stack = new FluidStack(stack.getFluid(), stack.amount);
+    private void reconcileTank() {
+        IFluidTankProperties[] props = tile.getTankProperties();
+        if (props.length == 0)
+            return;
+        IFluidTankProperties info = props[0];
+        FluidStack currentStack = info.getContents();
 
-                tile.fill(stack, true);
+        Fluid targetFluid = findFluid(receivedFluid);
+        int requestedAmount = (receivedHigh << 16) | receivedLow;
+        if (receivedFluid != invalidFluid && targetFluid == null) {
+            if (!warnedUnknownFluid) {
+                warnedUnknownFluid = true;
+                org.apache.logging.log4j.LogManager.getLogger("ModuleLiquidIndicator")
+                        .warn("Window property named unknown fluid id {}; tank display left empty", receivedFluid);
             }
-        } else if ((slot == 0 || slot == 1) && info.getContents() != null) {
-            int difference;
-
-            if (slot == 0) {
-                difference = (value & 0xFFFF) - (info.getContents().amount & 0xFFFF);
-            } else
-                difference = ((value << 16) & 0xFFFF0000) - (info.getContents().amount & 0xFFFF0000);
-
-            if (difference > 0) {
-                if (tile2 != null)
-                    tile2.fillInternal(new FluidStack(info.getContents().getFluid(), difference), true);
-                else
-                    tile.fill(new FluidStack(info.getContents().getFluid(), difference), true);
-            } else if (tile2 != null)
-                tile2.drainInternal(-difference, true);
-            else
-                tile.drain(-difference, true);
+            targetFluid = null;
         }
+
+        int targetAmount = targetFluid == null || requestedAmount <= 0
+                ? 0 : Math.min(requestedAmount, info.getCapacity());
+
+        if (targetAmount == 0) {
+            if (currentStack != null && currentStack.amount > 0)
+                drainMirror(currentStack.amount);
+            return;
+        }
+
+        boolean sameFluid = currentStack != null && currentStack.getFluid() == targetFluid;
+        if (!sameFluid) {
+            if (currentStack != null && currentStack.amount > 0)
+                drainMirror(info.getCapacity());
+            fillMirror(new FluidStack(targetFluid, targetAmount));
+        } else if (currentStack.amount < targetAmount) {
+            fillMirror(new FluidStack(targetFluid, targetAmount - currentStack.amount));
+        } else if (currentStack.amount > targetAmount) {
+            drainMirror(currentStack.amount - targetAmount);
+        }
+    }
+
+    private void drainMirror(int amount) {
+        if (amount <= 0)
+            return;
+        if (tile2 != null)
+            tile2.drainInternal(amount, true);
+        else
+            tile.drain(amount, true);
+    }
+
+    private void fillMirror(FluidStack stack) {
+        if (stack == null || stack.amount <= 0)
+            return;
+        if (tile2 != null)
+            tile2.fillInternal(stack, true);
+        else
+            tile.fill(stack, true);
     }
 
     @Override
     public boolean needsUpdate(int localId) {
-        IFluidTankProperties info = tile.getTankProperties()[0];
-
-        if (localId == 0 || localId == 1) {
-            return (info.getContents() != null && prevLiquidAmt != info.getContents().amount);
-        } else if (localId == 2) {
-            if (info.getContents() == null)
-                return prevLiquidUUID != invalidFluid;
-            else
-                return getFluidID(info.getContents().getFluid()) != prevLiquidUUID;
+        int amount = currentAmount();
+        if (localId == 0) {
+            return (amount & 0xFFFF) != (prevAmount & 0xFFFF);
         }
-
+        if (localId == 1) {
+            return ((amount >>> 16) & 0xFFFF) != ((prevAmount >>> 16) & 0xFFFF);
+        }
+        if (localId == 2) {
+            return currentFluidId() != prevFluidId;
+        }
         return false;
-    }
-
-    @Override
-    protected void updatePreviousState(int localId) {
-        IFluidTankProperties info = tile.getTankProperties()[0];
-        if (localId == 0 && info.getContents() != null)
-            prevLiquidAmt = info.getContents().amount;
-        else if (localId == 1)
-            if (info.getContents() == null)
-                prevLiquidUUID = invalidFluid;
-            else
-                prevLiquidUUID = getFluidID(info.getContents().getFluid());
     }
 
     protected float getProgress() {
         IFluidTankProperties[] info = tile.getTankProperties();
-
-        int capacity = 0;
-        int fillAmount = 0;
-
-        for (IFluidTankProperties fluidInfo : info) {
-            capacity += fluidInfo.getCapacity();
-            if (fluidInfo.getContents() != null)
-                fillAmount += fluidInfo.getContents().amount;
-        }
-
-        return fillAmount / (float) capacity;
+        if (info.length == 0 || info[0].getCapacity() <= 0)
+            return 0f;
+        int fillAmount = info[0].getContents() == null ? 0 : info[0].getContents().amount;
+        return Math.max(0f, Math.min(1f, fillAmount / (float) info[0].getCapacity()));
     }
 
     @SideOnly(Side.CLIENT)
     @Override
-    public void renderToolTip(int guiOffsetX, int guiOffsetY, int mouseX, int mouseY, float zLevel, GuiContainer gui, FontRenderer font) {
-        int relativeX = mouseX - offsetX;
-        int relativeY = mouseY - offsetY;
-        int ySize = 52;
-        int xSize = 12;
-
-        if (relativeX > 0 && relativeX < xSize && relativeY > 0 && relativeY < ySize) {
-            List<String> list = new LinkedList<>();
-            FluidStack fluidStack = tile.getTankProperties()[0].getContents();
-
-            if (fluidStack != null) {
-                list.add(fluidStack.getLocalizedName() + ": " + fluidStack.amount + " / " + tile.getTankProperties()[0].getCapacity() + " mB");
-            } else {
-                list.add(I18n.format("msg.libvulpes.liquid.empty"));
-            }
-
-            this.drawTooltip(gui, list, mouseX, mouseY, zLevel, font);
-        }
-
-    }
-
-    @Override
     public void renderBackground(GuiContainer gui, int x, int y, int mouseX, int mouseY,
                                  FontRenderer font) {
-
-        GL11.glColor3f(0.8f,0.8f,0.8f);
-
         super.renderBackground(gui, x, y, mouseX, mouseY, font);
+
+        GlStateManager.color(1.0F, 1.0F, 1.0F, 1.0F);
         gui.drawTexturedModalRect(x + offsetX, y + offsetY, 176, 58, 14, 54);
 
-        //Draw Fluid
-        IFluidTankProperties info = tile.getTankProperties()[0];
-
-        if (info.getContents() != null) {
-
-
-            Minecraft.getMinecraft().renderEngine.bindTexture(fluidIcon);
-
+        IFluidTankProperties[] props = tile.getTankProperties();
+        if (props.length == 0)
+            return;
+        IFluidTankProperties info = props[0];
+        FluidStack contents = info.getContents();
+        float percent = getProgress();
+        if (contents != null && percent > 0f) {
             TextureMap map = Minecraft.getMinecraft().getTextureMapBlocks();
-            TextureAtlasSprite sprite = map.getTextureExtry(info.getContents().getFluid().getStill().toString());
+            TextureAtlasSprite sprite = map.getTextureExtry(contents.getFluid().getStill().toString());
+            if (sprite == null)
+                sprite = map.getMissingSprite();
 
-            int color = info.getContents().getFluid().getColor(info.getContents());
+            Minecraft.getMinecraft().renderEngine.bindTexture(TextureMap.LOCATION_BLOCKS_TEXTURE);
+            int color = contents.getFluid().getColor(contents);
+            GlStateManager.color(((color >>> 16) & 0xFF) / 255.0F, ((color >>> 8) & 0xFF) / 255.0F,
+                    (color & 0xFF) / 255.0F, 1.0F);
 
-            GL11.glColor3b((byte) ((color >>> 16) & 127), (byte) ((color >>> 8) & 127), (byte) (color & 127));
-
-            float percent = getProgress();
             int ySize = 52;
             int xSize = 12;
-
-            if (sprite == null)
-                gui.drawTexturedModalRect(offsetX + x + 1, offsetY + y + 1 + (ySize - (int) (percent * ySize)), 0, 0, xSize, (int) (percent * ySize));
-            else {
-                Minecraft.getMinecraft().renderEngine.bindTexture(TextureMap.LOCATION_BLOCKS_TEXTURE);
-                gui.drawTexturedModalRect(offsetX + x + 1, offsetY + y + 1 + (ySize - (int) (percent * ySize)), sprite, xSize, (int) (percent * ySize));
-            }
+            int height = (int) (percent * ySize);
+            if (height > 0)
+                gui.drawTexturedModalRect(x + offsetX + 1, y + offsetY + 1 + (ySize - height), sprite, xSize, height);
+            GlStateManager.color(1.0F, 1.0F, 1.0F, 1.0F);
         }
     }
 }

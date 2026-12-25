@@ -425,13 +425,11 @@ def configureHeadlessTest = { Test t, String packageGlob ->
 tasks.register('testUnit', Test) {
     configureHeadlessTest(it, 'dev/stannismod/stellurgy/test/unit/**')
     dependsOn 'checkLangKeys', 'checkTestBindings'
-    finalizedBy 'replayFastWitnesses'
 }
 
 tasks.register('testIntegration', Test) {
     configureHeadlessTest(it, 'dev/stannismod/stellurgy/test/integration/**')
     dependsOn 'checkTestBindings'
-    finalizedBy 'replayFastWitnesses'
 }
 
 test {
@@ -469,19 +467,15 @@ tasks.named('check') {
     dependsOn 'checkTestBindings'
 }
 
-// Every replayable @RedWitness, replayed FOR REAL: the record's replacement applied to its member, the
-// record's own method run, the failure it quotes required. A witness nobody re-runs is testimony.
-//   replayFastWitnesses     the unit and integration records whose test file or member's file differs from
-//                           the merge base with origin/1.12, in process: the replaced file is compiled alone
-//                           into a scratch directory loaded first, so the tree is never written. Runs after
-//                           every fast tier run (ruling 2026-10-17: the whole set had grown to ~19 minutes).
-//   replayAllFastWitnesses  every unit and integration record, the same way; in `check`, and before a merge.
-//   replayHarnessWitnesses  the server, client and milestone records, each through its tier's own task over
-//                           the replaced file (restored after every run): minutes per record, so it runs at a
-//                           merge into the main line, by hand.
+// Manual diagnostic tools only -- NEVER wired into testUnit, testIntegration, check or build, and never a
+// merge or review gate. A witness record in human form (a note telling what was broken, with no machine at /
+// replacedBy) or a prose @LegacyWitness is judged by reading it and is skipped, never replayed. Each replay task
+// requires an explicit target (-PwitnessTest=Class#method or -PwitnessMethods=Class#method,...) so a bare command
+// cannot start a replay wave by accident; -PallRecords=true or -PwitnessChanged=true is an explicit opt-in, and
+// -PwitnessBase=<ref> chooses the --changed wave base ref (default origin/dev, never the debt-ratchet branch).
 tasks.register('replayFastWitnesses', JavaExec) {
     group = 'verification'
-    description = 'Replays every replayable red witness of the unit and integration tiers, in process.'
+    description = 'Manual diagnostic: replays named machine-replayable unit/integration witness records.'
     // In-process witness replay compiles the recorded members against this classpath; main's
     // compile-only dependencies (the APIs main compiles against but does not ship) must be on it too.
     classpath = sourceSets.test.runtimeClasspath + (sourceSets.main.compileClasspath - sourceSets.test.runtimeClasspath)
@@ -491,9 +485,16 @@ tasks.register('replayFastWitnesses', JavaExec) {
     })
     workingDir = projectDir
     systemProperty 'stellurgy.tests', 'true'
-    // Explicit method/test filters name what to replay: --changed is only the finalizer's default scope,
-    // so an explicit target is not intersected away when its files are unchanged against the merge base.
-    if (project.hasProperty('witnessMethods') || project.hasProperty('witnessTest')) {
+    doFirst {
+        def explicitTarget = project.hasProperty('witnessTest') || project.hasProperty('witnessMethods')
+        def explicitChanged = project.hasProperty('witnessChanged') && project.property('witnessChanged').toString() == 'true'
+        if (!explicitTarget && !explicitChanged) {
+            throw new GradleException(
+                'replayFastWitnesses is manual-only and never runs implicitly: pass -PwitnessTest=Class#method or ' +
+                '-PwitnessMethods=Class#method,... (or -PwitnessChanged=true for an explicit member-span selection).')
+        }
+    }
+    if (project.hasProperty('witnessTest') || project.hasProperty('witnessMethods')) {
         args '--tiers', 'unit,integration'
         if (project.hasProperty('witnessTest')) {
             args '--test', project.property('witnessTest')
@@ -501,14 +502,19 @@ tasks.register('replayFastWitnesses', JavaExec) {
         if (project.hasProperty('witnessMethods')) {
             args '--methods', project.property('witnessMethods')
         }
-    } else {
+    } else if (project.hasProperty('witnessChanged') && project.property('witnessChanged').toString() == 'true') {
         args '--tiers', 'unit,integration', '--changed'
+    }
+    // Wave base for --changed selection (default origin/dev in WitnessReplay); distinct from the debt-ratchet base.
+    if (project.hasProperty('witnessBase')) {
+        args '--base', project.property('witnessBase').toString()
     }
     dependsOn 'checkTestBindings'
 }
+
 tasks.register('replayAllFastWitnesses', JavaExec) {
     group = 'verification'
-    description = 'Replays every replayable red witness of the unit and integration tiers, in process.'
+    description = 'Manual diagnostic: replays named machine-replayable fast records (all only with -PallRecords=true).'
     classpath = sourceSets.test.runtimeClasspath + (sourceSets.main.compileClasspath - sourceSets.test.runtimeClasspath)
     mainClass = 'dev.stannismod.stellurgy.test.contract.WitnessReplay'
     javaLauncher.set(javaToolchains.launcherFor {
@@ -516,36 +522,60 @@ tasks.register('replayAllFastWitnesses', JavaExec) {
     })
     workingDir = projectDir
     systemProperty 'stellurgy.tests', 'true'
+    doFirst {
+        def explicitTarget = project.hasProperty('witnessTest') || project.hasProperty('witnessMethods')
+        def allRecords = project.hasProperty('allRecords') && project.property('allRecords').toString() == 'true'
+        if (!explicitTarget && !allRecords) {
+            throw new GradleException(
+                'replayAllFastWitnesses is manual-only and never a gate: pass -PwitnessTest=Class#method or ' +
+                '-PwitnessMethods=Class#method,... (or -PallRecords=true to replay every fast record deliberately).')
+        }
+    }
     args '--tiers', 'unit,integration'
-    // -PwitnessTest=Class#method replays that one method's records alone, through the same path.
     if (project.hasProperty('witnessTest')) {
         args '--test', project.property('witnessTest')
     }
-
-    // -PwitnessMethods=Test#method,...  replays only those methods' records, still one JVM for all of them.
     if (project.hasProperty('witnessMethods')) {
         args '--methods', project.property('witnessMethods')
     }
     dependsOn 'checkTestBindings'
 }
+
 tasks.register('replayHarnessWitnesses', JavaExec) {
     group = 'verification'
-    description = 'Replays every replayable red witness of the harness tiers, each through its tier task.'
+    description = 'Manual diagnostic: replays named machine-replayable harness records (each boots its tier).'
     classpath = sourceSets.test.runtimeClasspath
     mainClass = 'dev.stannismod.stellurgy.test.contract.WitnessReplay'
     javaLauncher.set(javaToolchains.launcherFor {
         languageVersion = JavaLanguageVersion.of(8)
     })
     workingDir = projectDir
+    doFirst {
+        def explicitTarget = project.hasProperty('witnessTest') || project.hasProperty('witnessMethods')
+        def allRecords = project.hasProperty('allRecords') && project.property('allRecords').toString() == 'true'
+        if (!explicitTarget && !allRecords) {
+            throw new GradleException(
+                'replayHarnessWitnesses boots a game per record and never runs implicitly or at a merge: pass ' +
+                '-PwitnessTest=Class#method or -PwitnessMethods=Class#method,... (or -PallRecords=true deliberately).')
+        }
+    }
     args '--tiers', 'server,client,milestone', '--gradle'
-    // -PwitnessTest=Class#method replays that one method's records alone, through the same path.
     if (project.hasProperty('witnessTest')) {
         args '--test', project.property('witnessTest')
     }
+    if (project.hasProperty('witnessMethods')) {
+        args '--methods', project.property('witnessMethods')
+    }
+    // The children this task's replay JVM spawns build their own gradle command lines, so the caller's
+    // -P pins never reach them: a window-dependent client record would replay at the child's 640x480
+    // default on cursor geometry alone. Forward the client pins to the replay JVM, which appends them
+    // to every child command it spawns.
+    ['clientWindowWidth', 'clientWindowHeight', 'clientGuiScale', 'clientFbo', 'clientLang'].each { knob ->
+        if (project.hasProperty(knob)) {
+            systemProperty 'witness.' + knob, project.property(knob).toString()
+        }
+    }
     dependsOn 'checkTestBindings'
-}
-tasks.named('check') {
-    dependsOn 'replayAllFastWitnesses'
 }
 
 // `build` produces the jars and nothing else: a build is never gated by tests. Gradle's own wiring makes it
@@ -914,6 +944,22 @@ def configureHarnessTest = { Test t, boolean enableClient ->
         // the FBO path, and as the knob that tells a timing-sensitive failure from an FBO-caused one.
         if (project.hasProperty('clientFbo')) {
             t.systemProperty 'forge.test.client.fbo', project.property('clientFbo').toString()
+        }
+        // -PclientWindowWidth/-PclientWindowHeight/-PclientGuiScale/-PclientLang pin the test
+        // client's window size, GUI scale and language (vanilla options.txt keys, forwarded to the
+        // child JVM by the harness). Unset properties leave the harness defaults untouched, so a
+        // default run is byte-identical to one without these knobs.
+        if (project.hasProperty('clientWindowWidth')) {
+            t.systemProperty 'forge.test.client.windowWidth', project.property('clientWindowWidth').toString()
+        }
+        if (project.hasProperty('clientWindowHeight')) {
+            t.systemProperty 'forge.test.client.windowHeight', project.property('clientWindowHeight').toString()
+        }
+        if (project.hasProperty('clientGuiScale')) {
+            t.systemProperty 'forge.test.client.guiScale', project.property('clientGuiScale').toString()
+        }
+        if (project.hasProperty('clientLang')) {
+            t.systemProperty 'forge.test.client.lang', project.property('clientLang').toString()
         }
         // -PmixinDebug turns on Mixin's own apply log in BOTH child JVMs (the harness forwards every
         // `mixin.*` property it is given). Off by default because it is loud; reach for it the moment

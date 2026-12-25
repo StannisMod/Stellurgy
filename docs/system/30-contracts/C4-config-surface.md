@@ -146,7 +146,7 @@ deliberately absent from this matrix: find a flag's readers with a grep for its 
 | canPlayerRespawnInSpace | boolean | allowPlanetRespawn | bed respawn on breathable planets | `false` = no | |
 | forcePlayerRespawnInSpace | boolean† | forcePlanetRespawn | bed respawn even without air | `false` = no (needs allowPlanetRespawn) | |
 | perDimWorldInfo | boolean | perDimWorldInfo | **master** for per-dim WorldInfo (weather+time mixins). `false` = mixins not woven (classic) | `false` = full un-weave; see Rule 4 / mixins-asm-coremod | |
-| enableCustomPlanetWeather | boolean | enableCustomPlanetWeather | per-planet weather; sub-toggle of perDimWorldInfo; also gates mixin weave (StellurgyMixinPlugin) + PlanetWeatherManager | `false` = weather delegates to overworld | |
+| enableCustomPlanetWeather | boolean | enableCustomPlanetWeather | per-planet weather cycle; runtime sub-toggle of perDimWorldInfo read by `PlanetWeatherManager.isWeatherManaged` and `WorldProviderPlanet.updateWeather` (does not gate mixin weave — `StellurgyMixinPlugin` gates weave on `perDimWorldInfo` and the time-skip flags) | `false` = `super.updateWeather()` (vanilla cycle) | |
 | allowTimeSkipOnPlanets | boolean | allowTimeSkipOnPlanets | whether a sleep on a planet may end the night (C16 CLOCK-7); default `true` | `false` = the night is lived through there, and in the server-wide mode a sleeper there keeps it for everybody | |
 | allowTimeSkipOnOverworld | boolean | allowTimeSkipOnOverworld | the same for the overworld; default `true` | `false` = the same | |
 | sleepSkipNeedsEveryPlayer | boolean | sleepSkipNeedsEveryPlayer | a night ends when every player on the server sleeps (default `true`) or every player of one world (`false`); the universe moves either way (C16 CLOCK-7, world-gen MECH-WGEN-32) | `false` = per-world sleep | |
@@ -460,9 +460,9 @@ MECH-SHD-25 and the energy-containment unit's C32.
 | `shieldEnergyResistanceBias` | shield | `0.5` | The network default of the energy-vs-physical resistance balance (MECH-SHD-16); a console's slider overrides and persists it per console |
 | `shieldTierEfficiencyStep` | shield | `0.2` | Energy-efficiency step per emitter tier above Tier 0 |
 | `emitterRechargeThroughputBase` | shield | `4000` | Per-tick shield-energy recharge of a Tier 0 emitter — the per-zone regeneration bottleneck no supply behind it can beat (MECH-SHD-05) |
-| `emitterThroughputTierStep` | shield | `0.5` | Fraction of the base recharge throughput each emitter tier above Tier 0 adds |
+| `emitterThroughputTierStep` | shield | `0.5` | Fraction of base throughput each tier above Tier 0 adds in the shared law `base × (1 + step × tier)` for emitter recharge, generator conversion and cable transport (MECH-SHD-05, MECH-SHD-22, INV-SHD-27), and the tier factor of the containment unit and plasma chamber |
 | `emitterMaintenanceEnergyPerSurfaceArea` | shield | `12.0` | Passive holding cost — this × π × radius² per tick, the small draw of the two (MECH-SHD-06) |
-| `cableThroughputPerTick` | shield | `20000` | One cable's per-tick transport cap — the limiter of last resort, deliberately above a single emitter's recharge (INV-SHD-12) |
+| `cableThroughputPerTick` | shield | `20000` | Tier-0 base of one cable's per-tick transport cap, scaled by tier via `emitterThroughputTierStep` and by condition before binding the network edge — the limiter of last resort, deliberately above a single emitter's recharge base (INV-SHD-12, INV-SHD-28) |
 | `generatorShieldBuffer` | buffers | `16000` | Shield-energy smoothing buffer inside a generator: a few ticks of FE→shield conversion, not a reserve |
 | `generatorFeBuffer` | buffers | `16000` | Raw-FE intake buffer inside a generator; small so a generator cannot hoard FE |
 | `emitterCoilBuffer` | buffers | `40000` | The emitter's field-hold coil; activation is a fraction of this value |

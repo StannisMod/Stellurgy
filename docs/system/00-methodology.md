@@ -191,7 +191,11 @@ Retire an anchor **in place** with one line, `- **X-N** — retired.`; the numbe
 
 **Level.** Every `MECH-`/`INV-`/contract clause carries its LEVEL beside its confidence tag:
 
-- `[BEH]` **behavioural** — what a player can see the game do; pinned by mechanics tests and e2e.
+- `[BEH]` **behavioural** — what a player can see the game do; pinned by mechanics tests and e2e by
+  default, and permitted in `testIntegration` (with `MinecraftBootstrap.ensure()` where vanilla
+  registries are read, and never by hand-arranging mod statics or singletons) when the exact production
+  method, container, recipe or serializer producing the observable runs in a plain JVM without a live
+  ticking world, network or client.
 - `[SYS]` **system** — a law of our own code that a behaviour rests on, a public API, a save or wire
   format; pinned by unit and integration tests first. A `[SYS]` clause carries a `FOR:` line naming
   the `[BEH]` clause or the design decision it serves — a clause with nothing to name is the

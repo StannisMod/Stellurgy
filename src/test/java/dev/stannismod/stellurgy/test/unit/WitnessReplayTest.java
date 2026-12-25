@@ -2,23 +2,30 @@ package dev.stannismod.stellurgy.test.unit;
 
 import dev.stannismod.stellurgy.test.contract.Pins;
 import dev.stannismod.stellurgy.test.contract.RedWitness;
+import dev.stannismod.stellurgy.test.contract.Regions;
 import dev.stannismod.stellurgy.test.contract.WitnessReplay;
 import org.junit.Rule;
 import org.junit.Test;
 import org.junit.rules.TemporaryFolder;
 
 import java.io.IOException;
+import java.lang.reflect.Field;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.util.Arrays;
+import java.util.Collections;
 
+import static org.junit.Assert.assertFalse;
 import static org.junit.Assert.assertNull;
 import static org.junit.Assert.assertTrue;
 
 /**
- * Which member a red-witness record names, decided by the build's replayer over a source tree: one member or
- * a refusal, never a pick. Each test writes a small tree of its own and asks {@link WitnessReplay#locate}
- * whether a record locates there -- null when its fragment occurs exactly once in the one member it names.
+ * Decisions of the manual witness replayer. Member lookup: which member a red-witness record names over a
+ * source tree -- one member or a refusal, never a pick ({@link WitnessReplay#locate} on a written tree).
+ * Changed-record selection: the wave base and the member/at-span change and record-selection decisions
+ * ({@link WitnessReplay#memberSpanChange}, {@link WitnessReplay#recordTouched} and
+ * {@link WitnessReplay#waveBaseRef}), called as pure functions without replaying.
  */
 public class WitnessReplayTest {
 
@@ -253,5 +260,222 @@ public class WitnessReplayTest {
         String local = WitnessReplay.locate(root, "Ring#LOCAL", "shell * 2L");
         assertTrue("a method's local variable was taken for a field: " + local,
                 local != null && local.startsWith("MISSING"));
+    }
+
+    @Test
+    @Pins("INV-TST-25")
+    @Regions(of = "INV-TST-25", value = {"wave base separation"})
+    @RedWitness(member = "WitnessReplay#waveBaseRef",
+            note = "in waveBaseRef replaced the default branch's DEFAULT_WAVE_BASE with literal \"origin/1.12\"",
+            fails = "wave base default must be origin/dev", on = "2026-12-25")
+    public void aChangedReplayUsesItsOwnWaveBaseAndLeavesTheDebtBaselineAlone() throws Exception {
+        // waveBaseRef is called, not its default constant inlined into this class by javac; field values are
+        // read via reflection Field.get, which also reads the runtime value rather than an inlined literal.
+        assertTrue("wave base default must be origin/dev",
+                "origin/dev".equals(WitnessReplay.waveBaseRef(null)));
+        assertTrue("a blank --base override must fall back to the default wave base origin/dev",
+                "origin/dev".equals(WitnessReplay.waveBaseRef("  ")));
+        assertTrue("an explicit --base override must be honoured",
+                "feature/wave-7".equals(WitnessReplay.waveBaseRef(" feature/wave-7 ")));
+        assertFalse("default wave base must differ from the debt baseline",
+                "origin/1.12".equals(WitnessReplay.waveBaseRef(null)));
+        boolean replayHasMergeTarget = false;
+        try {
+            WitnessReplay.class.getDeclaredField("MERGE_TARGET");
+            replayHasMergeTarget = true;
+        } catch (NoSuchFieldException expected) {
+            replayHasMergeTarget = false;
+        }
+        assertFalse("replay must not carry the debt baseline's MERGE_TARGET field", replayHasMergeTarget);
+        Field defaultBase = WitnessReplay.class.getDeclaredField("DEFAULT_WAVE_BASE");
+        assertTrue("declared DEFAULT_WAVE_BASE field value must be origin/dev",
+                "origin/dev".equals(defaultBase.get(null)));
+        Class<?> bindingsCheck = Class.forName("dev.stannismod.stellurgy.test.contract.TestBindingsCheck");
+        Field mergeTarget = bindingsCheck.getDeclaredField("MERGE_TARGET");
+        mergeTarget.setAccessible(true);
+        assertTrue("debt ratchet merge target must stay origin/1.12",
+                "origin/1.12".equals(mergeTarget.get(null)));
+    }
+
+    @Test
+    @Pins("INV-TST-25")
+    @Regions(of = "INV-TST-25", value = {"member body precision"})
+    @RedWitness(member = "WitnessReplay#memberSpanChange",
+            note = "in memberSpanChange replaced boolean memberSame's span equality with literal false",
+            fails = "an unchanged member must not be selected just because another member in its file changed",
+            on = "2026-12-25")
+    public void aMemberInAChangedFileMatchesOnlyWhenItsOwnSpanChanged() {
+        String base = "public class Widget {\n"
+                + "    int limit = 2;\n"
+                + "    int target() {\n"
+                + "        int value = 40;\n"
+                + "        return value + limit;\n"
+                + "    }\n"
+                + "    int neighbour() {\n"
+                + "        return 7;\n"
+                + "    }\n"
+                + "}\n";
+        String neighbourEdited = base.replace("return 7;", "return 99;");
+        WitnessReplay.SpanDecision unchanged = WitnessReplay.memberSpanChange(base, neighbourEdited,
+                "Widget#target", "return value + limit;");
+        assertFalse("an unchanged member must not be selected just because another member in its file changed",
+                unchanged.changed);
+        assertFalse("an unchanged member span in a changed file must not report a fallback", unchanged.fallback);
+
+        String targetEdited = base.replace("int value = 40;", "int value = 41;");
+        WitnessReplay.SpanDecision bodyChanged = WitnessReplay.memberSpanChange(base, targetEdited,
+                "Widget#target", "return value + limit;");
+        assertTrue("an edited member body must be selected without fallback",
+                bodyChanged.changed && !bodyChanged.fallback);
+
+        WitnessReplay.SpanDecision fieldUnchanged = WitnessReplay.memberSpanChange(base, targetEdited,
+                "Widget#limit", null);
+        assertFalse("a field declaration untouched by a method edit must not be selected", fieldUnchanged.changed);
+
+        WitnessReplay.SpanDecision crlf = WitnessReplay.memberSpanChange(base, base.replace("\n", "\r\n"),
+                "Widget#target", "return value + limit;");
+        assertFalse("CRLF line endings alone must not count as a member span change", crlf.changed);
+
+        String withAdded = base.substring(0, base.lastIndexOf('}'))
+                + "    int added() {\n        return 11;\n    }\n}\n";
+        WitnessReplay.SpanDecision added = WitnessReplay.memberSpanChange(base, withAdded,
+                "Widget#added", null);
+        assertTrue("a method added since base must be selected as changed without fallback",
+                added.changed && !added.fallback);
+
+        WitnessReplay.SpanDecision newFile = WitnessReplay.memberSpanChange(null, base,
+                "Widget#target", "return value + limit;");
+        assertTrue("a member in a file new since base must be selected without fallback",
+                newFile.changed && !newFile.fallback);
+    }
+
+    @Test
+    @Pins("INV-TST-25")
+    @Regions(of = "INV-TST-25", value = {"at fragment span precision"})
+    @RedWitness(member = "WitnessReplay#resourceSpanIn",
+            note = "in resourceSpanIn replaced a .lang value span's line end with src.length() so a key's span"
+                    + " swallowed later keys",
+            fails = "an unrelated lang key line must not select this key's witness", on = "2026-12-25")
+    public void anAtFragmentOrResourceKeyChangeIsMeasuredOnItsOwnSpan() {
+        String base = "public class Probe {\n"
+                + "    int read() {\n"
+                + "        int limit = 10;\n"
+                + "        return limit;\n"
+                + "    }\n"
+                + "}\n";
+        String atEdited = base.replace("int limit = 10;", "int limit = 20;");
+        WitnessReplay.SpanDecision atGone = WitnessReplay.memberSpanChange(base, atEdited,
+                "Probe#read", "int limit = 10;");
+        assertTrue("an edited at fragment must be selected as a non-fallback change",
+                atGone.changed && !atGone.fallback);
+        assertTrue("the reason must report that the at fragment no longer matches inside the member span",
+                atGone.reason.contains("at fragment no longer matches"));
+
+        String aroundEdited = base.replace("return limit;", "return limit + 1;");
+        WitnessReplay.SpanDecision around = WitnessReplay.memberSpanChange(base, aroundEdited,
+                "Probe#read", "int limit = 10;");
+        assertTrue("a body change around a still-matching at fragment must be selected without fallback",
+                around.changed && !around.fallback);
+        assertTrue("the reason must report a member span change around a still-present at fragment",
+                around.reason.contains("around at fragment"));
+
+        String langPath = "assets/stellurgy/lang/en_US.lang";
+        String langBase = "item.foo.name=Foo\nitem.bar.name=Bar\n";
+        WitnessReplay.SpanDecision otherKey = WitnessReplay.memberSpanChange(langBase,
+                langBase.replace("Bar", "Baz"), langPath + "#item.foo.name", "Foo");
+        assertFalse("an unrelated lang key line must not select this key's witness", otherKey.changed);
+
+        WitnessReplay.SpanDecision ownKey = WitnessReplay.memberSpanChange(langBase,
+                langBase.replace("Foo", "NewFoo"), langPath + "#item.foo.name", "Foo");
+        assertTrue("an edited lang key value must select its witness", ownKey.changed && !ownKey.fallback);
+    }
+
+    @Test
+    @Pins("INV-TST-25")
+    @Regions(of = "INV-TST-25", value = {"conservative span fallback"})
+    @RedWitness(member = "WitnessReplay#memberSpanChange",
+            note = "in memberSpanChange's current-span refusal branch replaced changed=true with changed=false,"
+                    + " silently dropping records whose member was removed",
+            fails = "a member removed on current source must be included by fallback, never dropped",
+            on = "2026-12-25")
+    public void anUnresolvableSpanFallsBackToChangedFileLoudlyNeverSilently() {
+        String base = "public class RemovedHost {\n"
+                + "    int gone() {\n"
+                + "        return 5;\n"
+                + "    }\n"
+                + "}\n";
+        String current = "public class RemovedHost {\n"
+                + "    int kept() {\n"
+                + "        return 5;\n"
+                + "    }\n"
+                + "}\n";
+        WitnessReplay.SpanDecision removed = WitnessReplay.memberSpanChange(base, current,
+                "RemovedHost#gone", "return 5;");
+        assertTrue("a member removed on current source must be included by fallback, never dropped",
+                removed.changed && removed.fallback);
+        assertTrue("a fallback decision must carry a non-empty reason", !removed.reason.trim().isEmpty());
+
+        String overBase = "public class Over {\n"
+                + "    int run(int a) { return a; }\n"
+                + "}\n";
+        String overCur = "public class Over {\n"
+                + "    int run(int a) { return a; }\n"
+                + "    int run(String s) { return 1; }\n"
+                + "}\n";
+        WitnessReplay.SpanDecision over = WitnessReplay.memberSpanChange(overBase, overCur,
+                "Over#run", "return a;");
+        assertTrue("an overloaded member without parameter types must fall back loudly",
+                over.changed && over.fallback);
+
+        WitnessReplay.SpanDecision baseOver = WitnessReplay.memberSpanChange(overCur, overBase,
+                "Over#run", null);
+        assertTrue("an ambiguous base span must fall back loudly",
+                baseOver.changed && baseOver.fallback);
+
+        WitnessReplay.SpanDecision badSpec = WitnessReplay.memberSpanChange(base, current,
+                "NoHashHere", null);
+        assertTrue("a member spec without Type#member must fall back loudly",
+                badSpec.changed && badSpec.fallback);
+
+        WitnessReplay.SpanDecision addedClean = WitnessReplay.memberSpanChange(base, current,
+                "RemovedHost#kept", null);
+        assertTrue("a cleanly added member is a resolved change, not a fallback",
+                addedClean.changed && !addedClean.fallback);
+    }
+
+    @Test
+    @Pins("INV-TST-25")
+    @Regions(of = "INV-TST-25", value = {"record selection wiring"})
+    @RedWitness(member = "WitnessReplay#recordTouched",
+            note = "in recordTouched replaced its final return false with return true so every record would be"
+                    + " selected regardless of spans",
+            fails = "an untouched record must not be selected", on = "2026-12-25")
+    public void recordSelectionCombinesTestMethodAndSiteSpansWithoutUnchangedFiles() {
+        assertFalse("an untouched record must not be selected",
+                WitnessReplay.recordTouched(false, null, Collections.<WitnessReplay.SpanDecision>emptyList()));
+
+        assertFalse("a changed test file whose test method span is unchanged must not select the record",
+                WitnessReplay.recordTouched(true,
+                        new WitnessReplay.SpanDecision(false, false, "member/at span unchanged"),
+                        Collections.<WitnessReplay.SpanDecision>emptyList()));
+
+        assertTrue("a changed test method span in a changed test file must select the record",
+                WitnessReplay.recordTouched(true,
+                        new WitnessReplay.SpanDecision(true, false, "member span text changed"),
+                        Collections.<WitnessReplay.SpanDecision>emptyList()));
+
+        assertFalse("a changed test span decision must not select the record when its test file is unchanged",
+                WitnessReplay.recordTouched(false,
+                        new WitnessReplay.SpanDecision(true, false, "member span text changed"),
+                        Collections.<WitnessReplay.SpanDecision>emptyList()));
+
+        assertTrue("one changed site span among unchanged sites, fallback included, must select the record",
+                WitnessReplay.recordTouched(false, null, Arrays.asList(
+                        new WitnessReplay.SpanDecision(false, false, "member/at span unchanged"),
+                        new WitnessReplay.SpanDecision(true, true, "current span unresolvable"))));
+
+        assertFalse("only unchanged site spans must leave a record with an untouched test file unselected",
+                WitnessReplay.recordTouched(false, null, Collections.singletonList(
+                        new WitnessReplay.SpanDecision(false, false, "member/at span unchanged"))));
     }
 }

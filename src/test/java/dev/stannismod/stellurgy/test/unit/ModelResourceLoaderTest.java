@@ -167,16 +167,17 @@ public class ModelResourceLoaderTest {
     }
 
     /**
-     * INV-CLR-27 (region: malformed OBJ, out-of-range face index). The parser resolves face indices
-     * with {@code List.get} without wrapping index failures in {@code ModelFormatException}, so this
-     * failure arrives as an unchecked {@code IndexOutOfBoundsException}; the loader's catch must
-     * cover it too, rather than letting it escape into renderer construction.
+     * INV-CLR-27 (region: malformed OBJ, out-of-range face index). Two independent defences keep this
+     * input from throwing out of {@code load}: the parser wraps face index failures in
+     * {@code ModelFormatException}, and the loader catch also covers {@code RuntimeException}.
+     * Neither defence alone reddens "must not throw from load"; the together witness removes the
+     * parser wrap and drops {@code RuntimeException} from the loader catch together.
      */
     @Pins("INV-CLR-27")
     @Regions(of = "INV-CLR-27", value = {"malformed OBJ"})
-    @RedWitness(member = "ModelResourceLoader#load",
-            at = "catch (ModelFormatException | IOException | RuntimeException e)",
-            replacedBy = "catch (ModelFormatException | IOException e)",
+    @RedWitness(together = {
+            @RedWitness.Site(member = "WavefrontObject#parseFace", at = "throw faceIndexError(line, lineCount, e);", replacedBy = "throw (RuntimeException) e;"),
+            @RedWitness.Site(member = "ModelResourceLoader#load", at = "catch (ModelFormatException | IOException | RuntimeException e)", replacedBy = "catch (ModelFormatException | IOException e)")},
             fails = "INV-CLR-27 bad face index must not throw from load", on = "2026-12-22")
     @RedWitness(member = "ModelResourceLoader#load",
             at = "LogManager.getLogger(Constants.modId).error(\"Model resource \" + resource + \" failed to load; drawing no model for it\", e);",

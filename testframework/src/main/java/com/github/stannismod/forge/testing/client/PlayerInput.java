@@ -114,6 +114,44 @@ public final class PlayerInput {
         return deliver(events);
     }
 
+    /**
+     * A double click at one point: both press/release pairs in a single device poll, so the screen's
+     * own double-click window measures them a frame apart, not however long the harness took to send
+     * them. What counts as a double click stays the screen's decision.
+     */
+    public JsonObject clickTwice(int x, int y) throws IOException {
+        JsonArray events = new JsonArray();
+        events.add(at(mouse(NO_BUTTON, false), x, y));
+        events.add(at(mouse(0, true), x, y));
+        events.add(at(mouse(0, false), x, y));
+        events.add(at(mouse(0, true), x, y));
+        events.add(at(mouse(0, false), x, y));
+        return deliver(events);
+    }
+
+    /** The cursor moved to {@code (x, y)} on the open screen, no button involved — a hover, or one pan step. */
+    public JsonObject moveMouseTo(int x, int y) throws IOException {
+        JsonArray events = new JsonArray();
+        events.add(at(mouse(NO_BUTTON, false), x, y));
+        return deliver(events);
+    }
+
+    /** A press at {@code (x, y)} without its release — the first half of a drag the caller paces himself. */
+    public JsonObject pressMouseAt(int x, int y, int button) throws IOException {
+        JsonArray events = new JsonArray();
+        events.add(at(mouse(NO_BUTTON, false), x, y));
+        events.add(at(mouse(button, true), x, y));
+        return deliver(events);
+    }
+
+    /** A release at {@code (x, y)} — the second half of a drag started with {@link #pressMouseAt}. */
+    public JsonObject releaseMouseAt(int x, int y, int button) throws IOException {
+        JsonArray events = new JsonArray();
+        events.add(at(mouse(NO_BUTTON, false), x, y));
+        events.add(at(mouse(button, false), x, y));
+        return deliver(events);
+    }
+
     /** One wheel notch at a point on the open screen; LWJGL expresses a notch as 120 units. */
     public JsonObject scrollOneNotch(int x, int y, boolean upwards) throws IOException {
         JsonArray events = new JsonArray();
@@ -192,6 +230,18 @@ public final class PlayerInput {
     public JsonObject pressScreenKey(int keyCode) throws IOException {
         JsonArray events = new JsonArray();
         events.add(key(keyCode, true, 0));
+        events.add(key(keyCode, false, 0));
+        return deliver(events);
+    }
+
+    /**
+     * A key pressed and released carrying a real character, so a screen that routes by
+     * {@code keyTyped(char, keyCode)} sees both halves of the keystroke — an inventory toggle typed
+     * into a focused text field must read as text, not as its key binding.
+     */
+    public JsonObject pressKeyWithChar(int keyCode, char character) throws IOException {
+        JsonArray events = new JsonArray();
+        events.add(key(keyCode, true, (int) character));
         events.add(key(keyCode, false, 0));
         return deliver(events);
     }

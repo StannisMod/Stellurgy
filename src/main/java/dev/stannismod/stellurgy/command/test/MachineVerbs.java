@@ -740,6 +740,135 @@ final class MachineVerbs {
             }
             return;
         }
+        if (args.length >= 5 && "recipe-readout".equalsIgnoreCase(args[0])) {
+            // recipe-readout <dim> <x> <y> <z> — one snapshot of recipeReadoutTag() on the server thread,
+            // every emitted field read off that one compound so a batch boundary cannot split the reply.
+            int dim = ProbeShared.parseIntOr(args[1], Integer.MIN_VALUE);
+            int x = ProbeShared.parseIntOr(args[2], 0), y = ProbeShared.parseIntOr(args[3], 0), z = ProbeShared.parseIntOr(args[4], 0);
+            WorldServer world = server.getWorld(dim);
+            if (world == null) {
+                ProbeShared.send(sender, "{\"error\":\"world not loaded\",\"dim\":" + dim + "}");
+                return;
+            }
+            TileEntity tile = world.getTileEntity(new BlockPos(x, y, z));
+            if (!(tile instanceof dev.stannismod.stellurgy.libvulpes.tile.multiblock.TileMultiblockMachine)) {
+                ProbeShared.send(sender, "{\"error\":\"tile is not a TileMultiblockMachine\",\"tile\":\""
+                        + (tile == null ? "null" : tile.getClass().getName()) + "\"}");
+                return;
+            }
+            net.minecraft.nbt.NBTTagCompound tag =
+                    ((dev.stannismod.stellurgy.libvulpes.tile.multiblock.TileMultiblockMachine) tile).recipeReadoutTag();
+            StringBuilder out = new StringBuilder("{\"ok\":true,\"tileClass\":\"")
+                    .append(ProbeShared.escapeJson(tile.getClass().getSimpleName()))
+                    .append("\",\"active\":").append(tag.getBoolean("active"));
+            appendReadoutItem(out, "itemInput", tag);
+            appendReadoutItem(out, "itemOutput", tag);
+            net.minecraft.nbt.NBTTagList fluids = tag.getTagList("fluidInputs", 10);
+            out.append(",\"fluidInputCount\":").append(fluids.tagCount()).append(",\"fluidInputs\":[");
+            int emitted = 0;
+            for (int i = 0; i < fluids.tagCount(); i++) {
+                net.minecraftforge.fluids.FluidStack fs = net.minecraftforge.fluids.FluidStack.loadFluidStackFromNBT(fluids.getCompoundTagAt(i));
+                if (fs == null || fs.getFluid() == null) continue;
+                if (emitted++ > 0) out.append(',');
+                out.append("{\"fluid\":\"").append(ProbeShared.escapeJson(fs.getFluid().getName()))
+                        .append("\",\"amount\":").append(fs.amount).append('}');
+            }
+            out.append("],\"timeTicks\":").append(tag.getInteger("timeTicks"))
+                    .append(",\"tankAmount\":").append(tag.getInteger("tankAmount"))
+                    .append(",\"tankCapacity\":").append(tag.getInteger("tankCapacity")).append('}');
+            ProbeShared.send(sender, out.toString());
+            return;
+        }
+        if (args.length >= 5 && "batch-nbt-codec".equalsIgnoreCase(args[0])) {
+            // batch-nbt-codec <dim> <x> <y> <z> — READ: the live tile only writes NBT and network bytes;
+            // every readFromNBT / useNetworkData runs on fresh detached peers, so the world's tile keeps its batch.
+            int dim = ProbeShared.parseIntOr(args[1], Integer.MIN_VALUE);
+            int x = ProbeShared.parseIntOr(args[2], 0), y = ProbeShared.parseIntOr(args[3], 0), z = ProbeShared.parseIntOr(args[4], 0);
+            WorldServer world = server.getWorld(dim);
+            if (world == null) {
+                ProbeShared.send(sender, "{\"error\":\"world not loaded\",\"dim\":" + dim + "}");
+                return;
+            }
+            TileEntity tile = world.getTileEntity(new BlockPos(x, y, z));
+            if (!(tile instanceof dev.stannismod.stellurgy.libvulpes.tile.multiblock.TileMultiblockMachine)) {
+                ProbeShared.send(sender, "{\"error\":\"tile is not a TileMultiblockMachine\",\"tile\":\""
+                        + (tile == null ? "null" : tile.getClass().getName()) + "\"}");
+                return;
+            }
+            dev.stannismod.stellurgy.libvulpes.tile.multiblock.TileMultiblockMachine machine =
+                    (dev.stannismod.stellurgy.libvulpes.tile.multiblock.TileMultiblockMachine) tile;
+            try {
+                net.minecraft.nbt.NBTTagCompound liveNbt = machine.writeToNBT(new net.minecraft.nbt.NBTTagCompound());
+                net.minecraft.nbt.NBTTagCompound liveReadout = machine.recipeReadoutTag();
+
+                dev.stannismod.stellurgy.libvulpes.tile.multiblock.TileMultiblockMachine peer =
+                        (dev.stannismod.stellurgy.libvulpes.tile.multiblock.TileMultiblockMachine) machine.getClass().newInstance();
+                peer.readFromNBT(liveNbt);
+                net.minecraft.nbt.NBTTagCompound peerReadout = peer.recipeReadoutTag();
+                net.minecraft.nbt.NBTTagCompound peerNbt = peer.writeToNBT(new net.minecraft.nbt.NBTTagCompound());
+
+                // Reuse a peer that already holds a batch, then load a tag with no batch-list keys at all.
+                net.minecraft.nbt.NBTTagCompound beforeClearNbt = peer.writeToNBT(new net.minecraft.nbt.NBTTagCompound());
+                dev.stannismod.stellurgy.libvulpes.tile.multiblock.TileMultiblockMachine idlePeer =
+                        (dev.stannismod.stellurgy.libvulpes.tile.multiblock.TileMultiblockMachine) machine.getClass().newInstance();
+                net.minecraft.nbt.NBTTagCompound idleNbt = idlePeer.writeToNBT(new net.minecraft.nbt.NBTTagCompound());
+                peer.readFromNBT(idleNbt);
+                net.minecraft.nbt.NBTTagCompound afterClearNbt = peer.writeToNBT(new net.minecraft.nbt.NBTTagCompound());
+                net.minecraft.nbt.NBTTagCompound afterClearReadout = peer.recipeReadoutTag();
+
+                io.netty.buffer.ByteBuf wire = io.netty.buffer.Unpooled.buffer();
+                machine.writeDataToNetwork(wire, dev.stannismod.stellurgy.libvulpes.tile.multiblock.TileMultiblockMachine.NET_RECIPE_READOUT);
+                net.minecraft.nbt.NBTTagCompound wireNbt = new net.minecraft.nbt.NBTTagCompound();
+                machine.readDataFromNetwork(wire, dev.stannismod.stellurgy.libvulpes.tile.multiblock.TileMultiblockMachine.NET_RECIPE_READOUT, wireNbt);
+
+                byte powerErrorId = (byte) dev.stannismod.stellurgy.libvulpes.tile.multiblock.TileMultiblockMachine.NetworkPackets.POWERERROR.ordinal();
+                net.minecraft.nbt.NBTTagCompound powerSet = new net.minecraft.nbt.NBTTagCompound();
+                powerSet.setBoolean("hadPowerLastTick", true);
+                idlePeer.useNetworkData(null, net.minecraftforge.fml.relauncher.Side.SERVER, powerErrorId, powerSet);
+                io.netty.buffer.ByteBuf powerWire = io.netty.buffer.Unpooled.buffer();
+                idlePeer.writeDataToNetwork(powerWire, powerErrorId);
+                net.minecraft.nbt.NBTTagCompound powerDecoded = new net.minecraft.nbt.NBTTagCompound();
+                idlePeer.readDataFromNetwork(powerWire, powerErrorId, powerDecoded);
+
+                StringBuilder out = new StringBuilder("{\"ok\":true")
+                        .append(",\"roundtripInputItemsKeyBefore\":").append(liveNbt.hasKey("inputItems"))
+                        .append(",\"roundtripInputItemsKeyAfter\":").append(peerNbt.hasKey("inputItems"))
+                        .append(",\"roundtripOutputItemsKeyBefore\":").append(liveNbt.hasKey("outputItems"))
+                        .append(",\"roundtripOutputItemsKeyAfter\":").append(peerNbt.hasKey("outputItems"))
+                        .append(",\"roundtripInputFluidsKeyBefore\":").append(liveNbt.hasKey("inputFluids"))
+                        .append(",\"roundtripInputFluidsKeyAfter\":").append(peerNbt.hasKey("inputFluids"))
+                        .append(",\"roundtripOutputFluidsKeyBefore\":").append(liveNbt.hasKey("outputFluids"))
+                        .append(",\"roundtripOutputFluidsKeyAfter\":").append(peerNbt.hasKey("outputFluids"))
+                        .append(",\"roundtripItemInputSame\":").append(readoutItemSame(liveReadout, peerReadout, "itemInput"))
+                        .append(",\"roundtripItemOutputSame\":").append(readoutItemSame(liveReadout, peerReadout, "itemOutput"))
+                        .append(",\"roundtripFluidInputsSame\":").append(liveReadout.getTagList("fluidInputs", 10).equals(peerReadout.getTagList("fluidInputs", 10)))
+                        .append(",\"roundtripActiveSame\":").append(liveReadout.getBoolean("active") == peerReadout.getBoolean("active"))
+                        .append(",\"roundtripTimeTicksSame\":").append(liveReadout.getInteger("timeTicks") == peerReadout.getInteger("timeTicks"))
+                        .append(",\"roundtripFluidCountAfter\":").append(peerReadout.getTagList("fluidInputs", 10).tagCount())
+                        .append(",\"beforeClearHadInputs\":").append(beforeClearNbt.hasKey("inputItems"))
+                        .append(",\"beforeClearHadInputFluids\":").append(beforeClearNbt.hasKey("inputFluids"))
+                        .append(",\"idleTagHasBatchKeys\":").append(idleNbt.hasKey("inputItems") || idleNbt.hasKey("outputItems") || idleNbt.hasKey("inputFluids") || idleNbt.hasKey("outputFluids"))
+                        .append(",\"inputsNullAfterClear\":").append(peer.getInputs() == null)
+                        .append(",\"outputsNullAfterClear\":").append(peer.getOutputs() == null)
+                        .append(",\"inputFluidsNullAfterClear\":").append(!afterClearNbt.hasKey("inputFluids"))
+                        .append(",\"outputFluidsNullAfterClear\":").append(!afterClearNbt.hasKey("outputFluids"))
+                        .append(",\"fluidInputsCountAfterClear\":").append(afterClearReadout.getTagList("fluidInputs", 10).tagCount())
+                        .append(",\"itemInputNonEmptyAfterClear\":").append(readoutHasNonEmptyItem(afterClearReadout, "itemInput"))
+                        .append(",\"itemOutputNonEmptyAfterClear\":").append(readoutHasNonEmptyItem(afterClearReadout, "itemOutput"))
+                        .append(",\"wireHasReadoutCompound\":").append(wireNbt.hasKey("readout", 10))
+                        .append(",\"wireReadoutEqualsLive\":").append(wireNbt.getCompoundTag("readout").equals(liveReadout))
+                        .append(",\"wireReadoutFluidCount\":").append(wireNbt.getCompoundTag("readout").getTagList("fluidInputs", 10).tagCount())
+                        .append(",\"basePowerErrorFlagKept\":").append(powerDecoded.getBoolean("hadPowerLastTick"))
+                        .append(",\"basePowerErrorHasNoReadout\":").append(!powerDecoded.hasKey("readout"))
+                        .append(",\"basePowerErrorBytesRead\":").append(powerWire.readerIndex())
+                        .append('}');
+                ProbeShared.send(sender, out.toString());
+            } catch (ReflectiveOperationException failure) {
+                ProbeShared.send(sender, "{\"error\":\"peer construction failed\",\"detail\":\""
+                        + ProbeShared.escapeJson(failure.toString()) + "\"}");
+            }
+            return;
+        }
         if (args.length >= 2 && "recipe-info".equalsIgnoreCase(args[0])) {
             // recipe-info <machineShortClassName> [recipeIndex]
             String shortName = args[1];
@@ -1262,6 +1391,33 @@ final class MachineVerbs {
         }
     }
 
+
+    /** Appends has<Key>, key (registry id or ""), keyMeta and keyCount read off one item stack compound. */
+    private static void appendReadoutItem(StringBuilder out, String prefix, net.minecraft.nbt.NBTTagCompound tag) {
+        String pascal = Character.toUpperCase(prefix.charAt(0)) + prefix.substring(1);
+        boolean present = tag.hasKey(prefix, 10);
+        net.minecraft.item.ItemStack stack = present
+                ? new net.minecraft.item.ItemStack(tag.getCompoundTag(prefix)) : net.minecraft.item.ItemStack.EMPTY;
+        boolean nonEmpty = !stack.isEmpty() && stack.getItem() != null;
+        out.append(",\"has").append(pascal).append("\"").append(':').append(nonEmpty)
+                .append(",\"").append(prefix).append("\":\"")
+                .append(nonEmpty && stack.getItem().getRegistryName() != null
+                        ? ProbeShared.escapeJson(stack.getItem().getRegistryName().toString()) : "")
+                .append("\",\"").append(prefix).append("Meta\":").append(nonEmpty ? stack.getMetadata() : -1)
+                .append(",\"").append(prefix).append("Count\":").append(nonEmpty ? stack.getCount() : 0);
+    }
+
+    private static boolean readoutHasNonEmptyItem(net.minecraft.nbt.NBTTagCompound tag, String key) {
+        if (!tag.hasKey(key, 10)) {
+            return false;
+        }
+        net.minecraft.item.ItemStack stack = new net.minecraft.item.ItemStack(tag.getCompoundTag(key));
+        return !stack.isEmpty();
+    }
+
+    private static boolean readoutItemSame(net.minecraft.nbt.NBTTagCompound a, net.minecraft.nbt.NBTTagCompound b, String key) {
+        return a.hasKey(key, 10) == b.hasKey(key, 10) && a.getCompoundTag(key).equals(b.getCompoundTag(key));
+    }
 
     /**
      * Wildcard machine configuration — hatch overrides plus the structure-

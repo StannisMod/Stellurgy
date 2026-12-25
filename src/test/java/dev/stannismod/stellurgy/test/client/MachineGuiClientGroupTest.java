@@ -9,6 +9,7 @@ import dev.stannismod.stellurgy.test.*;
 import dev.stannismod.stellurgy.test.contract.LegacyWitness;
 import dev.stannismod.stellurgy.test.contract.NotYetRed;
 import dev.stannismod.stellurgy.test.contract.Pins;
+import dev.stannismod.stellurgy.test.contract.Wait;
 import dev.stannismod.stellurgy.entity.EntityRocket;
 import dev.stannismod.stellurgy.test.contract.RedWitness;
 import net.minecraft.util.EnumFacing;
@@ -98,11 +99,15 @@ public class MachineGuiClientGroupTest extends AbstractSharedClientTest {
     private static final int STAR_ID_OFFSET = 10000;
 
 
-    // Navigation console button ids — the console's own module ids, which libVulpes puts straight
-    // on the GuiButton.
+    // Navigation console widget tags on GuiNavigationComputer (GButton.tag); clicked via
+    // PlayerInput.clickButtonAt(tag).
     private static final int BUTTON_COPY = 0;
     private static final int BUTTON_ARM = 5;
-    private static final int BUTTON_PICK_FIRST = 10;
+    /**
+     * How many steering passes the use-key open of the navigation console may take: each pass
+     * re-reads the player's position and sends a fresh look toward the console block.
+     */
+    private static final int NAV_AIM_ATTEMPTS = 12;
     /** Addresses the probe seeds into the brought crystal: sectors 100..102, named {@code probe-N}. */
     private static final int SEEDED = 3;
     private static final int FIRST_SECTOR = 100;
@@ -1117,7 +1122,7 @@ public class MachineGuiClientGroupTest extends AbstractSharedClientTest {
                 + before.raw(), before.shipCrystals == 0);
 
         emptyTheHand();
-        String screen = openMachineGui(at);
+        String screen = openNavConsoleGui(at);
         scenario().record("screen", screen);
         Events events = serverEvents();
 
@@ -1127,7 +1132,7 @@ public class MachineGuiClientGroupTest extends AbstractSharedClientTest {
         // a line already in flight, and it cannot see a reply that arrived and scrolled away.
         scenario().asserting("arming with no destination leaves the console unarmed");
         long refusalMark = events.markInstrumented();
-        bot().clickButtonById(BUTTON_ARM);
+        bot().input().clickButtonAt(BUTTON_ARM);
         // The click REACHES the console, and the console REFUSES it. The two message links that
         // stood between those — the console's own tell, matched on a key, and the resolved line
         // hunted in the client's chat — are gone: what they said is that a refusal was announced,
@@ -1158,7 +1163,7 @@ public class MachineGuiClientGroupTest extends AbstractSharedClientTest {
         // ---- 2) Copy the brought crystal into the ship's own. ---------------------------------
         scenario().asserting("COPY writes the addresses across and leaves the source holding them");
         long copyMark = events.markInstrumented();
-        bot().clickButtonById(BUTTON_COPY);
+        bot().input().clickButtonAt(BUTTON_COPY);
         events.assertChain(copyMark, "a COPY click must reach the console and the console must"
                         + " perform the copy - with no crystal in the ship slot the button is a"
                         + " silent no-op, which is the one thing polling the count could not tell"
@@ -1178,27 +1183,52 @@ public class MachineGuiClientGroupTest extends AbstractSharedClientTest {
         // the link it is — the server letting go of the container — rather than as a screen that
         // has gone blank, because a screen that only LOOKS closed re-opens on a stale list.
         long closeMark = events.mark();
-        bot().closeScreen();
+        bot().input().pressScreenKey(org.lwjgl.input.Keyboard.KEY_ESCAPE);
         events.await(closeMark, "container_closed", "closing the console must reach the SERVER: the"
                 + " address list is rebuilt when the screen is, so a re-open over a container the"
                 + " server still holds would list what the console knew before the copy", 60);
-        openMachineGui(at);
+        openNavConsoleGui(at);
 
         scenario().asserting("the console LISTS the addresses the ship now knows");
-        JsonObject buttons = bot().reportButtons();
-        int listed = countAddressButtons(buttons);
-        assertEquals("the console must LIST the addresses the ship now knows — the pilot picks a "
-                + "destination off this list, so a copy he cannot see is a copy he cannot use: "
-                + buttons, SEEDED, listed);
-        // NOT asserted here: the labels themselves. Every libVulpes module button is a
-        // GuiImageButton built with an empty displayString and draws its caption itself, so the
-        // harness's button report is structurally blind to it. What the list CONTAINS is pinned
-        // below instead, by picking off it.
+        // The star map holds the pins the ship now knows and the pins line counts them: the
+        // per-address vanilla buttons the list used to be are gone, so what a copy leaves visible
+        // is the pin universe itself and the count line beside it.
+        JsonObject rb = bot().reportButtons();
+        JsonObject navMap = rb.getAsJsonObject("navMap");
+        assertNotNull("report_buttons on the navigation console must carry its map object", navMap);
+        assertEquals("the star map must list the addresses copied into the ship's crystal — the"
+                        + " pilot picks a destination off this map, so a copy he cannot see is a copy"
+                        + " he cannot use: " + navMap, SEEDED, navMap.get("entryCount").getAsInt());
+        assertEquals("every copied entry must sit in exactly one cluster: " + navMap,
+                SEEDED, navMap.get("allClusterMembersTotal").getAsInt());
+        assertTrue("the console must run in a locale the count line below quotes",
+                navMap.get("lang").getAsString().startsWith("en"));
+        JsonObject pins = navTextBlock("crystal_pins");
+        assertEquals("the pins line must report the entry count the map holds",
+                "Crystal pins: " + SEEDED, pins.getAsJsonArray("lines").get(0).getAsString());
 
         // ---- 4) Pick one: the ship is aimed at THAT address. ------------------------------------
         scenario().asserting("picking the first listed address aims the ship at that address");
+        // The entry the pick lands on is found by name, not by list position: the pick sends the
+        // SELECTED crystal index, so the test selects the entry it means through the search box
+        // and only then clicks Set target. Selection sends nothing but NET_INSPECT, so the first
+        // nav_target_picked after the mark below is still the Set target click's own.
+        JsonObject navMapPick = bot().reportButtons().getAsJsonObject("navMap");
+        JsonArray entries = navMapPick.getAsJsonArray("entries");
+        int crystalIndex = -1;
+        for (JsonElement element : entries) {
+            JsonObject entry = element.getAsJsonObject();
+            if (("probe-" + FIRST_SECTOR).equals(entry.get("name").getAsString())
+                    && (FIRST_SECTOR + "_0_0").equals(entry.get("cell").getAsString())) {
+                crystalIndex = entry.get("crystalIndex").getAsInt();
+                break;
+            }
+        }
+        assertTrue("the copied probe-" + FIRST_SECTOR + " entry must be on the map to pick",
+                crystalIndex >= 0);
         long pickMark = events.markInstrumented();
-        bot().clickButtonById(BUTTON_PICK_FIRST);
+        selectCrystalIndex(crystalIndex, at);
+        bot().input().clickButtonAt(25);
         events.assertChain(pickMark, "a PICK click must reach the console and the console must AIM:"
                         + " an index it cannot resolve is a silent no-op, and a target that stays"
                         + " null looks the same as a slow round trip", 150,
@@ -1214,7 +1244,7 @@ public class MachineGuiClientGroupTest extends AbstractSharedClientTest {
         // ---- 5) Arm, and stand down again. Both answered. ---------------------------------------
         scenario().asserting("arming a chosen destination is accepted, confirmed, and real");
         long armMark = events.markInstrumented();
-        bot().clickButtonById(BUTTON_ARM);
+        bot().input().clickButtonAt(BUTTON_ARM);
         // The click reaches the console; the console then COMMITS. Two links stood between those —
         // `nav_console_told` matched on the message key, and the resolved line hunted in the
         // client's own chat — and both were about the ANSWER rather than about the act. What
@@ -1233,7 +1263,7 @@ public class MachineGuiClientGroupTest extends AbstractSharedClientTest {
 
         scenario().asserting("pressing the same button again stands the jump down, and says so");
         long disarmMark = events.markInstrumented();
-        bot().clickButtonById(BUTTON_ARM);
+        bot().input().clickButtonAt(BUTTON_ARM);
         events.assertChain(disarmMark, "a second ARM click must reach the console and STAND IT"
                         + " DOWN", 150, "nav_command_received", "nav_arm_decided");
         String disarms = events.since(disarmMark, "nav_arm_decided");
@@ -1249,26 +1279,161 @@ public class MachineGuiClientGroupTest extends AbstractSharedClientTest {
         assertFalse("a disarmed console must not stay armed: " + disarmedStatus.raw(),
                 disarmedStatus.armed);
 
-        bot().closeScreen();
-    }
-
-    /** How many address-pick buttons the open console shows. */
-    private static int countAddressButtons(JsonObject reportButtons) {
-        JsonArray list = reportButtons.getAsJsonArray("buttons");
-        int found = 0;
-        for (JsonElement element : list) {
-            JsonObject button = element.getAsJsonObject();
-            if (button.get("id").getAsInt() >= BUTTON_PICK_FIRST
-                    && button.get("visible").getAsBoolean()) {
-                found++;
-            }
-        }
-        return found;
+        bot().input().pressScreenKey(org.lwjgl.input.Keyboard.KEY_ESCAPE);
     }
 
     /** Server-side clear + client-observed empty hand (a held stack can eat the right-click). */
     private void emptyTheHand() throws Exception {
         emptyTheHandOnClient("the bot's hand must be observably empty");
+    }
+
+    /**
+     * Open the navigation console's own screen the way a pilot does: aim at the block from where
+     * the player actually stands, confirm the crosshair's own pick names it, press the use key
+     * through the input pipeline, and read the client's own naming of what opened.
+     *
+     * <p>Never {@link #openMachineGui} for this screen: that helper's right-click stimulus and
+     * its libVulpes screen check are the bypass pair the console's own screen must not ride, and
+     * its failure path falls back to a direct block interaction no player performs.</p>
+     */
+    @Wait(shape = Wait.Shape.STIMULUS,
+            at = "for (int attempt = 0; attempt < NAV_AIM_ATTEMPTS; attempt++) {",
+            why = "Each pass sends a setLook input computed from freshly read player position toward"
+                    + " the console block until the vanilla ray-trace reportMouseOver confirms the"
+                    + " crosshair is on it; the inputs steer from readings and every pass sends"
+                    + " input before the goal check.")
+    private String openNavConsoleGui(int[] at) throws Exception {
+        String expectedBlockId = bot().blockState(at[0], at[1], at[2]).get("block").getAsString();
+        boolean aimed = false;
+        String lastPick = "never read";
+        for (int attempt = 0; attempt < NAV_AIM_ATTEMPTS; attempt++) {
+            JsonObject st = bot().reportState();
+            double dx = at[0] + 0.5D - st.get("playerX").getAsDouble();
+            double dy = at[1] + 0.5D - (st.get("playerY").getAsDouble() + 1.62D);
+            double dz = at[2] + 0.5D - st.get("playerZ").getAsDouble();
+            bot().input().setLook(
+                    (float) Math.toDegrees(Math.atan2(-dx, dz)),
+                    (float) -Math.toDegrees(Math.atan2(dy, Math.sqrt(dx * dx + dz * dz))));
+            bot().waitWorldTicks(4);
+            JsonObject pick = bot().reportMouseOver();
+            lastPick = String.valueOf(pick);
+            if (pick != null && pick.has("typeOfHit") && "BLOCK".equals(pick.get("typeOfHit").getAsString())
+                    && pick.has("block") && expectedBlockId.equals(pick.get("block").getAsString())
+                    && pick.has("blockX") && pick.get("blockX").getAsInt() == at[0]
+                    && pick.has("blockY") && pick.get("blockY").getAsInt() == at[1]
+                    && pick.has("blockZ") && pick.get("blockZ").getAsInt() == at[2]) {
+                aimed = true;
+                break;
+            }
+        }
+        assertTrue("the crosshair must be confirmed on the navigation console before the use-key"
+                + " press: " + lastPick, aimed);
+        long openMark = clientEvents().mark();
+        bot().input().setKey(-99, true);
+        bot().input().setKey(-99, false);
+        clientEvents().await(openMark, "client_gui_opened",
+                "the use key on the navigation console must open its screen on THIS client",
+                GUI_LINK_BUDGET_TICKS);
+        String screen = screenOf(bot().reportState());
+        assertEquals("opening the navigation console must show its own screen, not the modular"
+                + " family: " + screen,
+                "dev.stannismod.stellurgy.inventory.nav.GuiNavigationComputer", screen);
+        return screen;
+    }
+
+    /** The text widget the console's button report carries under {@code id}. */
+    private JsonObject navTextBlock(String id) throws Exception {
+        JsonObject found = null;
+        for (JsonElement element : bot().reportButtons().getAsJsonArray("textBlocks")) {
+            JsonObject block = element.getAsJsonObject();
+            if (id.equals(block.get("id").getAsString())) {
+                found = block;
+                break;
+            }
+        }
+        assertNotNull("textBlocks must contain widget " + id, found);
+        return found;
+    }
+
+    /**
+     * Select the entry at {@code targetIndex} with nothing but a player's own typing and Find
+     * clicks: type the entry's own name into the search box (capped to the box's width), compute
+     * the entry's rank among its own matches with the search contract's own rule, click Find once
+     * per match ahead of it, and link on the one NET_INSPECT the final click sends for the target
+     * index — the ordered packet stream means that record implies every click ahead of it was
+     * served too.
+     */
+    private void selectCrystalIndex(int targetIndex, int[] at) throws Exception {
+        Events events = serverEvents();
+        JsonObject navMap = bot().reportButtons().getAsJsonObject("navMap");
+        JsonArray entries = navMap.getAsJsonArray("entries");
+        int total = entries.size();
+        assertTrue("targetIndex in bounds: 0 <= " + targetIndex + " < " + total,
+                targetIndex >= 0 && targetIndex < total);
+        String name = entries.get(targetIndex).getAsJsonObject().get("name").getAsString();
+        assertFalse("crystal entry must carry non-empty name for search selection",
+                name.trim().isEmpty());
+        String q = name.length() > 60 ? name.substring(0, 60).trim() : name.trim();
+        String needle = q.toLowerCase(java.util.Locale.ROOT);
+        int matchCount = 0;
+        int rank = -1;
+        for (int i = 0; i < total; i++) {
+            String entryName = entries.get(i).getAsJsonObject().get("name").getAsString();
+            if (entryName.toLowerCase(java.util.Locale.ROOT).contains(needle)) {
+                if (i == targetIndex) {
+                    rank = matchCount;
+                }
+                matchCount++;
+            }
+        }
+        assertTrue("target entry must be among its own search matches", rank >= 0 && rank < matchCount);
+
+        JsonObject box = navTextBlock("box_search");
+        bot().input().click(box.get("x").getAsInt() + box.get("width").getAsInt() / 2,
+                box.get("y").getAsInt() + box.get("height").getAsInt() / 2, 0);
+        String cur = box.getAsJsonArray("lines").get(0).getAsString();
+        int n = Math.max(12, cur.length() + 4);
+        for (int i = 0; i < n; i++) {
+            bot().input().pressScreenKey(org.lwjgl.input.Keyboard.KEY_BACK);
+        }
+        for (int i = 0; i < n; i++) {
+            bot().input().pressScreenKey(org.lwjgl.input.Keyboard.KEY_DELETE);
+        }
+        assertEquals("clearing the search box must leave it empty", "",
+                navTextBlock("box_search").getAsJsonArray("lines").get(0).getAsString());
+        StringBuilder chunk = new StringBuilder();
+        for (int i = 0; i < q.length(); i++) {
+            char c = q.charAt(i);
+            int seen = 0;
+            for (int j = 0; j < chunk.length(); j++) {
+                if (chunk.charAt(j) == c) {
+                    seen++;
+                }
+            }
+            if (chunk.length() >= 32 || seen >= 2) {
+                bot().input().typeText(chunk.toString());
+                chunk.setLength(0);
+            }
+            chunk.append(c);
+        }
+        if (chunk.length() > 0) {
+            bot().input().typeText(chunk.toString());
+        }
+        assertEquals("typed text must appear in the search box", q,
+                navTextBlock("box_search").getAsJsonArray("lines").get(0).getAsString());
+
+        int clicksToDo = rank + 1;
+        long m = events.mark();
+        for (int c = 0; c < clicksToDo; c++) {
+            bot().input().clickButtonAt(24);
+        }
+        events.awaitRecordWithFields(m, "nav_command_received",
+                "last Find cycle click delivers NET_INSPECT for target crystal index to server",
+                120, "pos", at[0] + "," + at[1] + "," + at[2], "id", "8",
+                "inspect", Integer.toString(targetIndex));
+        assertEquals("selection after exact Find cycle must equal target crystal index",
+                targetIndex, bot().reportButtons().getAsJsonObject("navMap")
+                        .get("selectedCrystalIndex").getAsInt());
     }
 
     // ── inventory-bypass mixin ────────────────────────────────────────────────

@@ -52,7 +52,7 @@ client `preinit`. Effect: each tile/entity class gets its Stellurgy renderer. `C
 **MECH-CLR-02 — Item / block / fluid model registration.** `preInitBlocks` + `preInitItems`
 map each item meta to a `ModelResourceLocation` via Forge `ModelLoader.setCustomModelResourceLocation`;
 fluids get a `FluidStateMapper` + `FluidItemMeshDefinition` so every fluid block/item resolves to
-`stellurgy:fluid#<fluidName>`. `ClientProxy.java:168-312`. Contract C7 (asset names).
+`stellurgy:fluid#<fluidName>`. `ClientProxy.java:155-261`. Contract C7 (asset names).
 
 **MECH-CLR-03 — Colorizer registration.** `init()` registers `CrystalColorizer` as block+item
 colour handler for `blockCrystal`, and an inline `IItemColor` giving the four space-suit armour
@@ -112,6 +112,48 @@ panels are placed by `client/HudLayout`, a pure function of the screen size each
   These mechanics tests observe the sound's public completion and volume after its native update;
   they do not judge audibility or the audio mixer's output.
 - **INV-CLR-06** — retired.
+- **INV-CLR-45 [T][SYS]** Item model binding coverage on holder items and literal model targets. Every
+  `StellurgyItems` field registered by `setRegistryName(...)` in `Stellurgy.registerItems`
+  (`Stellurgy.java:842,919-973`) and every `LibVulpesItems` field passed to `LibVulpesBlocks.registerItem`
+  in `LibVulpes.registerItems` (`libvulpes/LibVulpes.java:164-170`) is named in the first argument of a
+  `ModelLoader.setCustomModelResourceLocation` or `ModelLoader.setCustomMeshDefinition` call across
+  production Java source (`ClientProxy.java:181-260`, `libvulpes/client/ClientProxy.java:55-58`): Forge's
+  item mesher maps only the model locations and mesh definitions handed to it and answers its missing
+  model for an unmapped item even when a `models/item` JSON exists. Every literal
+  `new ModelResourceLocation("<path>")` inside `setCustomModelResourceLocation` also resolves after
+  `#variant` stripping and lowercasing to an exact-case packaged `models/item/<path>.json`
+  (`test/contract/AssetBindingsCheck.java:879-962`). The holder-binding corpus check passes an empty debt
+  map to `applyDebt` (`test/unit/AssetBindingsContractTest.java:94`), so every registered holder field
+  must be bound; `applyDebt` refuses unlisted violations and clean-listed or blank-reason debt entries
+  (`test/contract/AssetBindingsCheck.java:451-476,921-932`), pinned by synthetic ratchet checks
+  (`test/unit/AssetBindingsContractTest.java:133-149`).
+  REGIONS: `clean bound items`, `unbound registered item`, `missing or case-mismatched model file`, `debt ratchet`.
+  FOR: maintainer ruling 2026-12-25 «принимаю» on the Part B proposal block whose header he quoted verbatim, covering the static item-binding and model-binding cross-checkers, and maintainer ruling 2026-12-24 «при правках моделей и прочих ресурсов НЕ требуется запускать клиентские тесты, достаточно чекера корректности формата» (gloss: resource deltas are verified by static format and binding checkers, never by client or server boots).
+  Pinned by `unit/AssetBindingsContractTest#registeredHolderItemsHaveModelBindings`
+  and `unit/AssetBindingsContractTest#itemModelBindingCheckerRefusesUnboundAndBadPaths`.
+- **INV-CLR-46 [T][SYS]** Model JSON, blockstate and texture format/binding law. Every repo model JSON
+  under `src/main/resources/assets/*/models/` is one strict JSON object with no trailing content, its
+  non-`builtin/` `parent` resolves by lowercased `ResourceLocation` rules (default domain `minecraft`)
+  through an acyclic chain of packaged model JSONs, every direct non-`#` `textures` value resolves to
+  a packaged `textures/<path>.png`, every face/particle `#key` texture reference resolves under
+  `ModelBlock`'s `missingno` semantics to either `missingno` (an allowed template placeholder, not a
+  file) or a packaged `.png`, and every `overrides[].model` resolves to a packaged model JSON
+  (`test/contract/AssetBindingsCheck.java:111-141,355-434`). Every `blockstates/*.json` under
+  `src/main/resources/assets/` is one strict JSON object and its `model` strings (outside `textures`
+  maps) resolve under Forge's `block/` + `models/` path rule to a packaged block model JSON, a `.obj`
+  in an `OBJLoader.addDomain` domain, or `forge:fluid`; blockstate `textures` maps feed custom OBJ
+  loaders and are outside this check (`test/contract/AssetBindingsCheck.java:478-541`). Explicit-domain
+  `domain:textures/...` `.png`/`.jpg` string literals in Java source resolve to exact-case packaged
+  files (`test/contract/AssetBindingsCheck.java:858-876`). Asset lookups compare lowercased
+  `ResourceLocation` paths against exact-case packaged relative paths, so a case-mismatched filename
+  fails as a jar lookup fails. Nonconforming model files sit only in a reasoned debt map while blockstates
+  and Java texture literals pass empty debt maps (`test/unit/AssetBindingsContractTest.java:235,256-257,263-264`);
+  `applyDebt` refuses new violations, clean listed entries and stale entries
+  (`test/contract/AssetBindingsCheck.java:451-476`). This pins format and binding existence only,
+  never visual appearance. REGIONS: `clean corpus`, `bad model parent or texture`, `bad blockstate model`, `case mismatch`, `debt ratchet`.
+  FOR: maintainer ruling 2026-12-25 «принимаю» on the Part B proposal block whose header he quoted verbatim, covering static model, texture and blockstate format/binding checkers, and maintainer ruling 2026-12-24 «при правках моделей и прочих ресурсов НЕ требуется запускать клиентские тесты, достаточно чекера корректности формата» (gloss: resource deltas are verified by static format and binding checkers, never by client or server boots).
+  Pinned by `unit/AssetBindingsContractTest#packagedModelsBlockstatesAndTexturesBind` and
+  `unit/AssetBindingsContractTest#modelAndBlockstateCheckerRefusesPlantedDefects`.
 
 ## Failure modes & edge cases
 
@@ -129,6 +171,8 @@ panels are placed by `client/HudLayout`, a pure function of the screen size each
 
 ## Test coverage
 
-No direct unit test for `ClientProxy`; the test-client bridge (`bootstrapTestClientBridge`) is what
-lets the e2e harness drive a real client. Proxy behaviour is exercised indirectly by
-`FreeFlightModeTest`.
+- `INV-CLR-45`, `INV-CLR-46` → `unit/AssetBindingsContractTest` (`testUnit`, plain JVM reading source
+  and resource files from disk; no client boot).
+- Runtime `ClientProxy` verbs have no unit test: the test-client bridge (`bootstrapTestClientBridge`)
+  is what lets the harness drive a real client, and proxy behaviour is exercised indirectly by
+  `FreeFlightModeTest`.

@@ -63,6 +63,21 @@ public final class ShieldCondition {
         return scale(DamageState.getDamageFraction(world, pos), ModConfig.shieldNodeDamagePenaltyMax);
     }
 
+    /**
+     * The rated per-tick throughput a shield organ delivers at a block tier, before any damage derate:
+     * {@code base * (1 + tierStep * tier)}, rounded to the nearest integer and never below 1 so a
+     * positive-throughput organ keeps a non-zero per-tick figure. Shared by emitter recharge,
+     * generator conversion and cable transport so one step coefficient moves them together.
+     *
+     * @param base     tier-0 rated per-tick throughput, in the caller's per-tick unit
+     * @param tier     block tier ({@code 0} is base rate)
+     * @param tierStep fractional throughput added per tier above tier 0
+     */
+    public static int scaledByTier(int base, int tier, double tierStep) {
+        double scaled = base * (1.0D + tierStep * tier);
+        return Math.max(1, (int) Math.round(scaled));
+    }
+
     /** Scale a scalar node's rated per-tick figure by the condition of the block at {@code pos}. */
     public static int derate(World world, BlockPos pos, int rated) {
         if (rated <= 0) {

@@ -257,12 +257,11 @@ public class ShieldDamageDegradesTest extends AbstractSharedServerTest {
      */
     @Pins("INV-SHD-21")
     @RedWitness(verdict = "generator", member = "TileEntityShieldGenerator#getConversionPerTick",
-            at = "return ShieldCondition.derate(world, pos, CONVERSION_PER_TICK);", replacedBy = "return CONVERSION_PER_TICK;",
+            at = "return ShieldCondition.derate(world, pos, ratedConversionPerTick());", replacedBy = "return ratedConversionPerTick();",
             fails = "a damaged shield generator must convert less than an intact one", on = "2026-10-18")
     @RedWitness(verdict = "cable", member = "TileEntityShieldCable#getThroughputPerTick",
-            at = "return dev.stannismod.stellurgy.affs.world.shield.ShieldCondition.derate(world, pos,"
-                    + " dev.stannismod.stellurgy.affs.config.ModConfig.cableThroughputPerTick);",
-            replacedBy = "return dev.stannismod.stellurgy.affs.config.ModConfig.cableThroughputPerTick;",
+            at = "return ShieldCondition.derate(world, pos, ratedThroughputPerTick());",
+            replacedBy = "return ratedThroughputPerTick();",
             fails = "a damaged cable must carry less than an intact one", on = "2026-10-18")
     @RedWitness(verdict = "accumulator", member = "TileEntityShieldAccumulator#getEffectiveMaxShieldStored",
             at = "return dev.stannismod.stellurgy.affs.world.shield.ShieldCondition.derate(world, pos,"

@@ -40,6 +40,8 @@ public class StellurgyTestMixinPlugin implements IMixinConfigPlugin {
      * backing set nothing else references.
      */
     public static final Set<String> OBSERVATION = Collections.unmodifiableSet(new HashSet<>(Arrays.asList(
+            "M2PowerBeaconModelCensusEvents",
+            "M2BeaconSpinRotationEvents",
             "MixinGasPadDecisionEvents",
             "MixinAtmosphereReadoutEvents", "MixinSuitProtectionDecisionEvents",
             "MixinAtmosphereTickCompletionEvents", "MixinOxygenDispatchEvents", "MixinAtmosphereDamageApplicationEvents",
@@ -50,6 +52,7 @@ public class StellurgyTestMixinPlugin implements IMixinConfigPlugin {
             "MixinPrimerMaterialWrites",
             "MixinSavedGalaxyBiomeLoad",
             "MixinBlackHoleGeneratorTickEvents",
+            "M4CrystallizerChemBModelCensusEvents",
             "MixinCrystallizerAccrualEvents",
             "MixinTerraformerCompletionEvents",
             "MixinRocketLoaderTransferEvents",
@@ -78,6 +81,7 @@ public class StellurgyTestMixinPlugin implements IMixinConfigPlugin {
             "MixinDeckMovementBoundInputs", "MixinFlightComputerMotionSample",
             "MixinPhysicsCalculationsMotionSample", "MixinPlayerPacketRubberBand", "MixinShipTransformUpdateDiag",
             "MixinJeiRegistrationReading", "MixinJeiRegistryAccess",
+            "M8OrbitalDrillModelCensusEvents",
             "MixinWindowPropertyEvents",
             "MixinTilePilotSeatDiag", "MixinWorldServerShipManagerDiag", "MixinShipTransitManagerEvents",
             "MixinVSShipCrosserEvents", "MixinLoginRestoreEvents",
@@ -161,8 +165,14 @@ public class StellurgyTestMixinPlugin implements IMixinConfigPlugin {
             "MixinServiceStationGateEvents", "MixinProbeFallEvents",
             "MixinProbeImpactEvents",
             "MixinTacticalPictureDisplayEvents", "MixinModuleTextBoxReadAccess",
-            "MixinComparatorWindowDecision", "MixinComparatorStatusEdge", "MixinComparatorRecordHandoff",
-            "MixinDataNetworkRecordCopy", "MixinComparatorPlayerUse")));
+            "CuttingModelAccessor", "RollingModelAccessor", "M9AstrobodyModelCensusEvents",
+            "MixinCuttingWorkpieceDraw", "MixinRollingWorkpieceDraw", "MixinRecipeStatusRender",
+            "ModuleRecipeStatusTileAccess", "ModuleBaseSlotsAccess", "MixinModuleTooltipObserve",
+            "MixinGuiScreenTooltipObserve", "M1ObservatoryCensusEvents", "M1BiomeScannerCensusEvents",
+            "M3ChemAModelCensusEvents", "M5FocalModelCensusEvents", "M6SpaceElevatorModelCensusEvents",
+            "M6SpaceElevatorCapsuleDrawEvents", "M7RailgunModelCensusEvents",
+            "M10EtcherGravityModelCensusEvents", "MixinComparatorWindowDecision", "MixinComparatorStatusEdge",
+            "MixinComparatorRecordHandoff", "MixinDataNetworkRecordCopy", "MixinComparatorPlayerUse")));
 
     /**
      * Mixins that change what the game does — the declared ENVIRONMENT of a mechanics child, each with the
@@ -183,6 +193,10 @@ public class StellurgyTestMixinPlugin implements IMixinConfigPlugin {
         rows.put("MixinRocketRenderSnapshots", "applies explicit streaming, flight and attitude snapshots for one actual client draw, then restores them");
         rows.put("MixinLathePoseEvents", "applies one armed work-progress snapshot through the tile's client setters"
                 + " for its actual render, then restores that tile's original progress and outputs");
+        rows.put("MixinCuttingMachinePoseEvents", "applies one armed work-progress snapshot through the cutting tile's client progress setters"
+                + " for each render while its window is open and restores them at return, forwarding GL calls unchanged");
+        rows.put("MixinRollingMachinePoseEvents", "applies one armed work-progress snapshot through the rolling tile's client progress setters"
+                + " for each render while its window is open and restores them at return, forwarding GL calls unchanged");
         rows.put("MixinGravitySampleInput", "opens the armed body's field-read scope and records its actual result");
         rows.put("MixinGravitySampleFrameInput", "withholds only the armed craft identity or pose during the named body's field read");
         rows.put("MixinCraftCandidateReadInput", "faults only explicitly armed candidate reads or the named remote body's field-host decision; other backend calls remain genuine");

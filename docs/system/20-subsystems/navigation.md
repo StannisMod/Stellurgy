@@ -45,6 +45,11 @@ and shares nothing with this package.
 | `NavInfoRedaction` | `tierFor(...)` and `redact(map, tier)` |
 | `NavBodyView` | `of(SystemBody, CrystalEntry)` → ordered `PlanetInfoField → String` |
 | `ShipNavigation` | `JumpGate.ShipContext` for one ship: nav-computer lookup, ledger position, drive answers, planned transit |
+| `NavInputValidation`, `NavWireMap` | the console's strict typed-input law; the one button-tag → wire-id table, inspect id outside it |
+| `NavMapProjection`, `NavMapClusters`, `NavLabelPlacement` | the star map's camera/projection algebra and its exact inverse; pin clustering; label placement |
+| `NavClickLogic`, `NavSearch`, `NavTextFit` | the map's click-gesture decision; name search and the find cycle; code-point-safe width trim |
+| `NavLineSpec`, `NavForecastLines`, `NavDossierLines`, `NavCardFormat` | the right panel's pure line decisions: forecast, dossier, card — each a key, a mode, pre-formatted args |
+| `NavScrollModel`, `NavScaleFormat`, `NavPhase` | the panel's bottom-pinned scroll law; the scale readout's formatting; the position-derived work-smear phase |
 
 ## Mechanics
 
@@ -70,14 +75,14 @@ fresher record of each shared body. Returns the number of entries changed (0 = a
 ### MECH-NVG-04 — Unlimited capacity, wholesale blanking only
 No size cap. In production a crystal is emptied only by the console's "erase source" writing a fresh
 `CrystalMemory` onto the source slot; the ship slot is never touched by it. `erase(coord)`, `eraseAll`,
-`knows` and `forBody` have no production caller (tests only). [V] `CrystalMemory.java:32-34`,
-`TileNavigationComputer.java:449-455`; callers by Grep over `src/main` (2026-10-06).
+`knows` and `forBody` have no production caller (tests only). [V] `CrystalMemory.java:34-35,79-87,103-109`,
+`TileNavigationComputer.java:409-416`; callers by Grep over `src/main` (2026-10-06).
 
 ### MECH-NVG-05 — Seeded once, on first use, server side
 `ItemMemoryCrystal.ensureSeeded` sets `navSeeded` BEFORE seeding and merges `starterFor` into whatever the
 stack already holds; a flagged crystal is never re-seeded, so a blanked one stays blank. Skipped on the
 client and with no world. The console calls it when a crystal is inserted. [V]
-`ItemMemoryCrystal.java:29,65-78`, `TileNavigationComputer.java:418-423` (`setInventorySlotContents`).
+`ItemMemoryCrystal.java:29,65-78`, `TileNavigationComputer.java:379-384` (`setInventorySlotContents`).
 
 ### MECH-NVG-06 — What the starter set contains
 Empty if there is no world, no server or no `UniverseRegistry`. Otherwise: the home world (dim 0) when the
@@ -86,8 +91,8 @@ config default) → every registered dimension; ON → only `knownPlanets`. Dim 
 the home body's cell or inside its zone (moons) are skipped; a body the registry cannot name is skipped.
 Everything is stamped `InfoTier.TELESCOPE` and with the SPACE clock, with `dimId` as identity. [V]
 `CrystalSeeding.java:42-103` (flag `:73-76`, skips `:81-96`, clock `:58`, zone test `:109-113`),
-`StellurgyConfiguration.java:998`. [T] only at milestone level, not pinned per clause: the moon-skip
-and home-record are red-witnessed in `M1PlanetToPlanetMilestoneE2ETest.java:357-365` (a witness recorded
+`StellurgyConfiguration.java:1114`. [T] only at milestone level, not pinned per clause: the moon-skip
+and home-record are red-witnessed in `M1PlanetToPlanetMilestoneE2ETest.java:296-302` (a witness recorded
 in a javadoc, not an assertion this author located and read).
 
 ### MECH-NVG-07 — Aim at where the body will be when the flight ends
@@ -104,7 +109,7 @@ the body's durable name at every tick; only the in-cell point leads. [V] `Target
 `aimAt` a STRICT dimension lookup (unknown dim → no answer, never the overworld), the body's full address
 (not just its cell), `JumpSpeed.transitTicks` at the ship's planned speed, and the registry as frames.
 Unlocatable → the last known target is kept and `targetResolved` goes false (the gate then refuses). [V]
-`TileNavigationComputer.java:234-297` (clock `:252`, strict `:258-264`, keep-last `:286-294`). Owned
+`TileNavigationComputer.java:207-258` (clock `:213`, strict `:221-225`, keep-last `:247-250`). Owned
 by hyperdrive; recorded here because it is `TargetPrediction`'s only production caller.
 
 ### MECH-NVG-09 — Information is earned by proximity; memory counts too
@@ -121,9 +126,26 @@ On a pick the console aims at the entry's body, finds the `SystemBody` (by `dimI
 address when the entry names a body; by shared cell for a bare coordinate), computes the tier from the
 ship's ledger coordinate, the measured registry distance at the space clock and the entry's detail, then
 sends `PacketNavBodyInfo` of `redact(NavBodyView.of(body, entry), tier)` to that player only. No body at
-the address → silence. The client decodes and drops the packet today ([C2](../30-contracts/C2-network-wire.md)
-row `PacketNavBodyInfo`), so the channel has no visible effect yet. [V]
-`TileNavigationComputer.java:851-860,978-1011`.
+the address → silence. On the client the reply is delivered into the player's open
+`ContainerNavigationComputer`, and only when the reply's `PlanetInfoField.COORDINATE` equals the cell the
+container already inspected, so a reply racing a re-selection or a closed screen changes nothing ([C2](../30-contracts/C2-network-wire.md)
+row `PacketNavBodyInfo`). An inspect whose payload names an index outside the ship's crystal list is
+refused the same silent way — no packet, no state change — and a payload too short to carry the index
+never reaches the console at all: the machine packet's decode step refuses it before the command branch
+runs. [V]
+`TileNavigationComputer.java:63,633-635,689-695,818`, `ContainerNavigationComputer.java:125-135`, `PacketMachine.java:176-185`.
+The inspect answer and its refusals on the real server: [T]
+`NavigationComputerTest#inspectPacketAnswersPinANotTargetAndKeepsCommitment`,
+`NavigationComputerTest#inspectPacketOutOfRangeAndShortPayloadAreRefusedSafely`,
+`NavigationComputerTest#acceptBodyInfoAcceptsOnlyMatchingCoordinateAndNeverMutatesOnStale`.
+The aiming path a pilot walks — search, select, Set target on the chosen body — reaches the same answer
+through the player's own input: [T] `NavStarMapPilotE2ETest#navStarMapPilotInspectNeverDisarmsAndSetTargetAims`.
+The reply's fields become dossier lines by a pure law on the displaying side: pressure, temperature,
+mass, biomes — each only when the reply carries it AND the tier ladder shows it at the reply's tier (a
+forged reply smuggles nothing past a telescope-tier selection), each skipped cleanly when its value does
+not parse, at most four lines with no holes between them; pressure is stored in hundredths of an
+atmosphere and shown in atmospheres. [V] `NavDossierLines.java:38-81`. [T]
+`NavForecastAndCardUnitTest#dossierLinesRespectTheTierLadderAndSkipMalformedValues`.
 
 ### MECH-NVG-11 — The unredacted readout
 `NavBodyView.of` always carries COORDINATE (the body's durable name cell key, never an offset), NAME
@@ -140,16 +162,17 @@ flight-computer link equals this ship's flight-computer block (no region/positio
 unmeasured hull raises no coverage objection (0). The in-flight energy cost is draw × planned transit
 ticks (0 with no drive); the "direct crossing?" answer is delegated to
 `ShipTransitManager.jumpsDirect` (short enough AND the target cell can get a slot), the predicate departure
-itself reads; `plannedJumpIsDirect` has no caller today. [V]
+itself reads; `plannedJumpIsDirect` is read by the console's forecast snapshot (`directCrossing`), so the
+pilot's "direct crossing" line is the same predicate the jump gate would apply. [V]
 `ShipNavigation.java:51-54,109-115,128-139,149-158,168-178,181-188,194-212`;
-`ShipTransitManager.java:1030`. [T] the lookup's per-ship identity under two craft:
+`ShipTransitManager.java:1055-1057`; `TileNavigationComputer.java:515`. [T] the lookup's per-ship identity under two craft:
 `NavLookupNamesItsOwnShipTest`, methods named at INV-NVG-09.
 
 ### MECH-NVG-13 — Sync across consoles is opt-in by channel, server-only
 `syncOnChannel` does nothing on the client or at channel 0; otherwise it syncs this console's ship crystal
 with every other loaded console (all dimensions) on the same channel that holds a crystal, writing back
 only the sides that changed. Copy-source-into-ship is likewise server-side. [V]
-`TileNavigationComputer.java:929-969` (channel-0 guard `:930`), `:434-446`, `:841-844`.
+`TileNavigationComputer.java:727-767` (channel-0 guard `:728`), `:640-644`, `:395-407`.
 
 ## State & persistence
 
@@ -212,10 +235,103 @@ a rolled-back clock.
   changing a console's link makes it unavailable to its former flight computer and usable by the
   new one, even while the console remains physically on its former ship. The latter method reads
   the chosen console's link and has independent refusal and successful-lookup witnesses.
-- **INV-NVG-10** `[V][SYS]` Crystal mutation requests are honoured on the server only. `TileNavigationComputer.java:841-844`. FOR: INV-NVG-02.
+- **INV-NVG-10** `[V][SYS]` Crystal mutation requests are honoured on the server only. `TileNavigationComputer.java:639-648`. FOR: INV-NVG-02.
 - **INV-NVG-11** `[T][BEH]` The readout's MASS line carries the body's mass in Earth masses, never its surface
   gravity, and a body nobody stated a mass for has no MASS line (`NavBodyView.java:47-52`; MECH-NVG-11). Pinned by
   `NavigationReadoutServerTest#theMassLineCarriesTheBodysMassNotItsGravity`.
+- **INV-NVG-12** `[T][V]` `NavInputValidation.parseLongStrict`/`parseChannelStrict` return present exact
+  Java `Long.parseLong`/`Integer.parseInt` trimmed values or `OptionalLong.empty()`/`OptionalInt.empty()` —
+  never a `0` stand-in — and `sectorErrorMask` sets exactly the offending coordinate bits.
+  `NavInputValidation.java:26-52,59-71`. Pinned by `NavWireAndInputUnitTest#strictSectorParserNeverFallsBackToZero`
+  and `NavWireAndInputUnitTest#strictChannelParserNeverFallsBackToZero` (each `@Pins` + `@RedWitness`, run by
+  `testUnit`). The same refusal through the real screen: invalid sector or channel text sends zero wire packets,
+  shows the red hint (`Invalid integer` / `Invalid channel: integer needed`) and leaves the server's target and
+  channel untouched, while valid text up to the full negative int range parses and sends. [T]
+  `NavigationComputerGuiClientGroupTest#strictSectorAndChannelValidationZeroPacketsAndRedHints`.
+- **INV-NVG-13** `[T][V]` `NavWireMap.wireIdForButtonTag` maps widget tags to machine packet ids
+  (`0→0, 1→1, 2→2, 3→4, 4→5, 5→6, 6→7, 25→3`, `OptionalInt.empty()` for local-only tags `20..24` and unknown
+  tags), keeping tag `6` (`sky_labels` → wire `7`) and tag `25` (`Set target` → wire `3`) from colliding with
+  `NET_ARM` (`6`), and `NET_INSPECT` uses wire id `8` distinct from all button wire ids.
+  `NavWireMap.java:31-48,55-57`. [T] `NavWireAndInputUnitTest#wireIdMappingSeparatesGuiTagsFromWireIds`.
+- **INV-NVG-14** `[T][V]` A `NET_INSPECT` (`8`) inspection answers the selected crystal entry's body
+  info without changing the server target and without disarming an armed console
+  (`answerSelectedBodyInfo` reads the entry's own coordinate, never the console's `target`, and never
+  calls `disarm()`); aiming happens only through `NET_PICK` (`3`, `Set target` or double-click) via
+  `setTargetBody` and its re-aim-disarms rule. `TileNavigationComputer.java:151-168,649-658,689-695,818-845`. [T]
+  `NavigationComputerTest#inspectPacketAnswersPinANotTargetAndKeepsCommitment`. On the armed console through
+  the real screen — a single click on a map pin inspects while the armed flag and the aim survive it, and the
+  `Set target` press re-aims: [T] `NavigationComputerGuiClientGroupTest#mapInspectNeverDisarmsDoubleClickAndSetTargetAim`
+  (`@Pins` + `@RedWitness` on the inspect's server branch). The pilot's whole walk — crystal in by his own
+  slot clicks, aim by Set target, arm, inspect the pin again, re-aim at a typed coordinate, close — holds
+  the same rule: [T]
+  `NavStarMapPilotE2ETest#navStarMapPilotInspectNeverDisarmsAndSetTargetAims` (`@Pins` + `@RedWitness`).
+- **INV-NVG-15** `[T][V]` `ContainerNavigationComputer.acceptBodyInfo` stores incoming body-info fields
+  only when `fields.get(PlanetInfoField.COORDINATE)` equals the currently inspected entry's
+  `entry.coord().cellKey()` — on mismatch `navInfoFields` is left untouched, whether previously empty
+  or holding the last accepted dossier — and it stores a defensive copy
+  (`new java.util.LinkedHashMap<>(fields)`), while `selectForInspection` clears
+  `navInfoFields`/`navInfoTier` only when the selected crystal index actually changes.
+  `ContainerNavigationComputer.java:110-135`. [T]
+  `NavigationComputerTest#acceptBodyInfoAcceptsOnlyMatchingCoordinateAndNeverMutatesOnStale`.
+- **INV-NVG-16** `[T][V]` The map's release decision (`NavClickLogic.decideOnRelease`) returns `ACTION_NONE`
+  keeping prior selection and resetting click memory when `!clickEligible` (pan drag or release outside plot),
+  returns `ACTION_INSPECT` recording release time and entry index for an ordinary click, and returns
+  `ACTION_PICK` (resetting click memory to `-1/-1` so a third click starts a fresh cycle) only when the
+  release-time delta `nowMs - lastClickReleaseMs` is in `0L..250L` inclusive AND
+  `lastClickIndex == hitLabelIndex == selectedBefore`. `NavClickLogic.java:22,39-41,50-63`. [T]
+  `NavStarMapMathUnitTest#clickDecisionSeparatesInspectPanAndDoubleClick`. Feeding the real screen's mouse
+  gestures: [T] `NavigationComputerGuiClientGroupTest#mapInspectNeverDisarmsDoubleClickAndSetTargetAim`.
+- **INV-NVG-17** `[T][V]` The star map's projection is exact linear algebra over a fractional-sector camera that
+  is never rounded: a plotted coordinate named in any zone lattice is first mapped through its static cell
+  frame into fractional galactic sectors, the camera and the pan and zoom deltas are galactic sectors
+  already, and the screen's camera setters — a fresh open, the ship button and Find — all set it from a
+  coordinate's fractional galactic sectors; the flat planes centre at (194, 98) and D3 at (200, 94), XY and
+  YZ draw up as up, XZ draws south as down, and pan and zoom are built on one shared exact inverse so the
+  point under the cursor stays under it through both. `NavMapProjection.java:69-90,100-113,120-127,136-146,149-161,163-174`;
+  `GuiNavigationComputer.java:186-188,482-484,578-580`. [T]
+  `NavStarMapMathUnitTest#projectionGoldenCentresAndCursorAnchoredZoom`,
+  `NavStarMapMathUnitTest#projectionPlotsZonedPinsThroughTheirStaticCellFrame`.
+- **INV-NVG-18** `[T][V]` Pins whose projected points fall within six pixels of a cluster's anchor merge into it,
+  and a release hits an inside-plot anchor within eight; a primary star (or rogue planet) joining later takes
+  the cluster's label and anchor; every entry is in exactly one cluster, and a cluster whose anchor left the
+  plot is not drawn, placed or hit but still exists, so a pan back needs no re-clustering. A companion named
+  in its star's zone lattice plots through that frame a few pixels from the star and merges under the star's
+  label. `NavMapClusters.java:67-112,119-138,144-148`. [T]
+  `NavStarMapMathUnitTest#clustersMergeAtSixPixelsAndNameByPrimaryStar`,
+  `NavStarMapMathUnitTest#projectionPlotsZonedPinsThroughTheirStaticCellFrame`.
+- **INV-NVG-19** `[T][V]` A map label takes the first of its eight candidate offsets that lies inside the safe
+  rect, overlaps no placed or declared rectangle, and keeps three pixels clear of every pin; a job with no
+  such candidate is culled — its pin stays drawn and hit-testable — and placement never mutates what it is
+  given. `NavLabelPlacement.java:29-32,128-183`. [T]
+  `NavStarMapMathUnitTest#labelPlacementSkipsUnsafeAndOccupiedCandidates`.
+- **INV-NVG-20** `[T][V]` Name search matches recorded names case-folded with `Locale.ROOT` whatever the
+  machine's locale, trims the query's edges and preserves its interior, and matches nothing for a blank
+  query; the find cycle wraps, resets on a changed query or match set, and a no-match carries
+  `selectedIndex` -1 so it can never pose as match zero. `NavSearch.java:27-40,50-89`. [T]
+  `NavStarMapMathUnitTest#searchMatchesTrimmedQueriesAndCyclesMatches`.
+- **INV-NVG-21** `[T][V]` A panel line that already fits its pixel width is unchanged; one that does not is cut
+  by whole code points — a surrogate pair is never split — and marked with an ellipsis; a box too narrow for
+  the marker alone carries the empty string. `NavTextFit.java:17,30-54`. [T]
+  `NavStarMapMathUnitTest#textFitCutsWholeCodePointsAndMarksTheCut`.
+- **INV-NVG-22** `[T][V]` The selection card's distance line switches to light-years at exactly one light-year
+  of separation, so the AU form never rounds to zero; without a ship coordinate it says unknown, never zero;
+  the separation is the static-frame distance through both cells' frames (`CellFrames.STATIC`), so a galactic
+  ship coordinate and a zoned body entry always yield a number that counts the entry's zone width and local
+  offset; the kind and tier keys cover every body kind and tier, and the numbers are formatted under
+  `Locale.ROOT` by the line's law, not the machine's locale. `NavCardFormat.java:28-42,48-58,67-79`. [T]
+  `NavForecastAndCardUnitTest#cardDistanceSwitchesToLightYearsAtOneLy`,
+  `NavForecastAndCardUnitTest#cardDistanceMeasuresCrossLatticePairsThroughCellFrames`.
+- **INV-NVG-23** `[T][V]` A console's periodic server work fires at a phase fixed by its block position —
+  `floorMod(31x + 17y + 13z, period)`, always inside `[0, period)` — so neighbouring consoles do not fire on
+  the same tick of a cycle and a console's rhythm survives a restart unchanged. `NavPhase.java:24-26`. [T]
+  `NavForecastAndCardUnitTest#phaseSmearKeepsNeighbouringConsolesOffTheSameTick`.
+- **INV-NVG-24** `[T][V]` `btn_system` (`tag 21`) sets `ScaleMode.SYSTEM` and keeps `systemPxPerAu`; when
+  the map's `plane` is `D3` it also switches `plane` to `XZ` so AU scale sits on an orthographic plane,
+  while an already flat plane (`XZ`, `XY` or `YZ`) is kept unchanged, and it marks `btn_system` `SELECTED`
+  (`btn_chart` not `SELECTED`) with the `plane` button caption matching the resulting plane. Like
+  `btn_chart` (`tag 20`, which sets `ScaleMode.CHART` keeping `chartPxPerLy`), it is local-only and sends
+  zero machine packets. `GuiNavigationComputer.java:475,328-330`; `NavWireMap.java:31-48`. [T]
+  `NavigationComputerGuiClientGroupTest#geometryWidgetsSlotsAt1280Scale2`.
 
 ## Failure modes & edge cases
 
@@ -227,7 +343,7 @@ a rolled-back clock.
   `sync` swaps the two records instead of converging (`CrystalEntry.java:138`, `CrystalSync.java:29-31`);
   repeated syncs flip them each time. Rare (needs identical stamps). [V] reasoned from the code; not tested.
 - **Aim target vanishes**: `targetResolved=false`, last coordinate kept; the jump gate refuses. [V]
-- **Typed coordinate**: aimed without vetting, by design; not a body, so not followed. `TileNavigationComputer.java:865-869`. [V]
+- **Typed coordinate**: aimed without vetting, by design; not a body, so not followed. `TileNavigationComputer.java:663-667`. [V]
 - **Body lookup at pick** uses the console's current target address as the search point; correct only
   because the pick sets the target immediately before (`:858` before `:859`). [V]
 

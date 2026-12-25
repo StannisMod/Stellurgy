@@ -2,6 +2,7 @@ package dev.stannismod.stellurgy.tile.multiblock.machine;
 
 import dev.stannismod.stellurgy.api.StellurgyBlocks;
 import dev.stannismod.stellurgy.inventory.TextureResources;
+import dev.stannismod.stellurgy.inventory.modules.ModuleRecipeStatus;
 import dev.stannismod.stellurgy.libvulpes.api.LibVulpesBlocks;
 import dev.stannismod.stellurgy.libvulpes.block.RotatableBlock;
 import dev.stannismod.stellurgy.libvulpes.inventory.modules.IModularInventory;
@@ -74,6 +75,8 @@ public class TileCuttingMachine extends TileWasteHeatMachine implements IModular
     public List<ModuleBase> getModules(int ID, EntityPlayer player) {
         List<ModuleBase> modules = super.getModules(ID, player);
         modules.add(new ModuleProgress(80, 20, 0, TextureResources.cuttingMachineProgressBar, this));
+        // The saw bench's structure has no 'L' liquid hatch and its recipes take no fluid.
+        modules.add(new ModuleRecipeStatus(178, 0, this, false));
 
         return modules;
     }

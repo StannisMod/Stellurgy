@@ -11,23 +11,35 @@ Each bench machine is a thin subclass. It supplies:
 - `getMachineName()` — the block's localized name,
 - `getSound()` / `getSoundDuration()` — `AudioRegistry` entry,
 - `getRenderBoundingBox()`, `shouldHideBlock()`,
-- `getModules()` — usually just adds a `ModuleProgress` bar.
+- `getModules()` — usually just adds a `ModuleProgress` bar; cutting and rolling also add a
+  `ModuleRecipeStatus` side panel at local `(178,0)` (`showFluidTank` false on cutting, true on
+  rolling) and rolling also adds a `ModuleLiquidIndicator` tank column at `(188,92)` over the
+  first input fluid hatch on the server and a per-screen mirror tank of capacity
+  `16000 × TileFluidHatch.capacityMultiplier` on the client [V] `TileCuttingMachine.java:75-82`,
+  `TileRollingMachine.java:44-61`.
 
 Everything else — recipe matching against `RecipesMachine.getRecipes(<TileClass>.class)`,
 ingredient consumption from `itemInPorts`, output to `itemOutPorts`, power draw, and the
 `completionTime` countdown to `processComplete()` — is inherited from `TileMultiblockMachine`.
-Recipes are keyed by the concrete tile class and are loaded from JSON by the dataloaders
-subsystem; only `TileCentrifuge` and `TileChemicalReactor` override `registerRecipes()` to add
-code-generated recipes.
+Recipes are keyed by the concrete tile class: `RecipesMachine` is filled by JSON recipe files
+(dataloaders subsystem) and by `RecipeHandler` code registration — rolling `ingot*` → plate and
+`plate*` → sheet recipes with water `100` mB, `300` ticks, `20`/`200` FE/t (`util/RecipeHandler.java:104-123,200-202`),
+and sawmill `LOG`/`LOG2` (meta 0..3 logs and meta 0..1 `LOG2`) → 6 matching `PLANKS` in `80` ticks at
+`10` FE/t, 0 fluid, gated by `allowSawmillVanillaWood` (`util/RecipeHandler.java:173-183`). Only
+`TileCentrifuge` and `TileChemicalReactor` override `registerRecipes()` to add code-generated recipes.
 
 ### MECH-MBM-15 — Recipe → power → completion cycle (shared)
 `onInventoryUpdated` finds a matching recipe, sets `powerPerTick`/`completionTime`, flips the
-machine running; the libVulpes running-powered tick draws power and increments `currentTime`
-until `completionTime`, then `processComplete()` emits outputs. Machines are pure functions of
-their hatch contents; they persist no bespoke gameplay NBT beyond libVulpes base state — the one
-exception is the precision assembler's evidence-gate refusals (`gateEvidenceRefusals`, C36), the
-synced state its screen reads. [V]
-`TileChemicalReactor.java:122-148`, `TileCentrifuge.java:63-66`.
+machine running and captures its declared item/fluid inputs into `inputItemStacks`/`inputFluidStacks`;
+the libVulpes running-powered tick draws power and increments `currentTime`
+until `completionTime`, then `processComplete()` emits outputs, nulls all four batch lists and calls
+`onInventoryUpdated` again. Machines are pure functions of
+their hatch contents; they persist no bespoke gameplay NBT beyond libVulpes base state (which carries
+the batch lists and `recipeReadoutTag()` — live on the server, last pushed `clientRecipeReadout` on the
+client; live readout values are pinned by libvulpes `INV-LVP-42`), the one further exception being the
+precision assembler's evidence-gate refusals (`gateEvidenceRefusals`, C36), the synced state its screen reads [V]
+`TileChemicalReactor.java:122-148`, `TileCentrifuge.java:63-66`,
+`TileMultiblockMachine.java:191-206,593-629,752-756`.
 
 ## Catalogue
 
@@ -53,13 +65,13 @@ Pinned by `ProbeManufacturingGroupTest#nativeMachinesProduceTheDosimeterAndShiel
 | `TileCentrifuge` | 134 | blockCentrifuge | electrolyser | `registerRecipes` builds a lava→nugget recipe from `lavaCentrifugeOutputs` (ore-dict:chance), fixed `lavaCentrifugeTime`/`Power`, enriched-lava→lava fluid |
 | `TileChemicalReactor` | 239 | blockChemicalReactor | rollingMachine | MECH-MBM-16 suit-seal recipe generation; ungated |
 | `TileCrystallizer` | 84 | blockCrystallizer | crystallizer | MECH-MBM-17 gravity gate |
-| `TileCuttingMachine` | 80 | blockCuttingMachine | — | plain bench |
+| `TileCuttingMachine` | 65 | blockCuttingMachine | cuttingMachine | plain bench + recipe status panel (no fluid tank); saw cuts entity above back face (`update` 41–49) |
 | `TileElectricArcFurnace` | 98 | blockArcFurnace | — | plain bench |
 | `TileElectrolyser` | 64 | blockElectrolyser | — | plain bench |
 | `TileLathe` | 66 | blockLathe | — | plain bench |
 | `TilePrecisionAssembler` | 136 | blockPrecisionAssembler | - | `IProgressBar`; adds progress module; overrides the machine's `evidenceAdmitted` seam — the first drive's construction gates here (C36) |
 | `TilePrecisionLaserEtcher` | 120 | blockPrecisionLaserEngraver | — | plain bench |
-| `TileRollingMachine` | 72 | blockRollingMachine | rollingMachine | plain bench |
+| `TileRollingMachine` | 71 | blockRollingMachine | rollingMachine | recipe status panel with tank mB text + liquid indicator on first input fluid hatch (`liquidTankForGui`) |
 
 ### MECH-MBM-16 — Chemical reactor suit-seal recipes
 `registerRecipes` (unconditional) scans the whole item registry and, for every `ItemArmor`
@@ -80,14 +92,16 @@ line. [V] `TileCrystallizer.java:54-78`.
 
 ## State & persistence
 
-None bespoke — recipe progress lives in libVulpes base NBT. The `Lore`/`display` NBT keys the
+None bespoke — recipe progress and the batch input/output lists (`inputFluids` among them, see
+[libVulpes](../libvulpes.md)) live in libVulpes base NBT. The `Lore`/`display` NBT keys the
 seam attributes to `TileChemicalReactor` come from a **commented-out** lore block and are inert;
 they are not written at runtime. [V] `TileChemicalReactor.java:84-106`.
 
 ## Integration seams
 
 - **Recipes**: `RecipesMachine` keyed by tile class; JSON recipes loaded by
-  `integration-dataloaders`. No test pins the class↔name mapping.
+  `integration-dataloaders` plus code-registered ore/sawmill recipes in `util/RecipeHandler.java:104-123,173-183,200-202`.
+  No test pins the class↔name mapping.
 - **→ atmosphere-oxygen**: chemical reactor outputs the `enchantmentSpaceProtection` enchant; no
   flag gates its suit recipes.
 - **→ dimension-planets**: crystallizer reads `gravitationalMultiplier`.
@@ -115,7 +129,10 @@ Config: see `C4-config-surface`.
 ## Test coverage
 
 `CentrifugeRecipeEndToEndTest`, `CrystallizerRecipeEndToEndTest`, `MachineRecipeEndToEndKit`,
-`MachineDomainSmokeTest`, `TileMachineDepthRound2Test`
+`MachineDomainSmokeTest`, `TileMachineDepthRound2Test`. Live cutting and rolling readout values and
+single-batch return to idle are pinned under libvulpes `INV-LVP-42` (`MachineLibraryGroupTest`), and
+the client side panel and world workpieces under `INV-IVC-09` and `INV-CLR-28`
+(`MachineRecipeGuiClientGroupTest`).
 
 ## Failure modes & edge cases
 

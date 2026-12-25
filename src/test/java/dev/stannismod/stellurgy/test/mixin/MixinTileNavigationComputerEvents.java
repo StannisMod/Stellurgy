@@ -146,6 +146,7 @@ public abstract class MixinTileNavigationComputerEvents {
                 + "\",\"id\":" + id
                 + ",\"who\":\"" + TestTrace.json(player == null ? "null" : player.getName())
                 + "\",\"pick\":" + pick
+                + ",\"inspect\":" + (nbt != null && nbt.hasKey("inspect") ? nbt.getInteger("inspect") : -1)
                 + ",\"known\":" + self.shipCrystal().size());
     }
 

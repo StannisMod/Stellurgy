@@ -34,8 +34,9 @@ fed through `PacketSystemBodiesSync`'s writer and decoder. Its constructor invok
 redirect are classified as behaviour mixins and are excluded from player-path boots. An unarmed
 renderer still reads the ordinary connection. This fixture isolates pass ordering and empty updates;
 `BoundarySkyRendersInSlotCellTest` separately links a real generated cell's producer, received packet
-and completed frame. `SkyLabelsStartupGroupTest` owns its boot because opposite startup flags require
-fresh clients; its console packet, encoded NBT and client application are observed at native returns.
+and completed frame. `SkyLabelsStartupGroupTest` runs its sky-label startup configurations on fresh client
+instances and observes its console packet, encoded NBT and client application at native returns. Pure
+weave-gate flag decisions are pinned separately in `testUnit` (`INV-MIX-01`, `test/unit/StellurgyMixinPluginTest.java:48`).
 
 The parked-viewer method advances the owned server's orbital clock, observes a changed body frame,
 then compares submitted body identities across native frames after separate packet fences. The
@@ -49,8 +50,8 @@ The sky-owner group arranges standing, crouching and vanilla-boat riding; this i
 mechanics test; it does not exercise ship/deck physics or jump entry.
 
 `GasHarvestClientGroupTest` observes a native station-rocket departure and the resulting mission
-packet with real fluid hatches. Its inherited matrix also runs in `GasHarvestInfiniteBudgetClientTest`:
-opposite startup budget flags need separate server/client pairs. The source hold distinguishes
+packet with real fluid hatches. Its inherited matrix also runs in `GasHarvestInfiniteBudgetClientTest`
+under that class's infinite-budget startup configuration. The source hold distinguishes
 compatible free space, full tanks, an incompatible gas and space beyond the finite budget. Planning
 must leave those contents untouched. The timing-law input/output is compared with the constructor
 and decoded client mission; the pure pressure curve remains in `GasHarvestTest`. This covers the
@@ -75,7 +76,7 @@ Does NOT own: the `/stellurgytest` verb *catalogue* (that is `stellurgytest-prob
 
 | type | file | role |
 |------|------|------|
-| `MinecraftBootstrap` | `test/MinecraftBootstrap.java:33` | idempotent pure-JVM bootstrap: vanilla `Bootstrap.register()`, injects `CommonProxy` into `Stellurgy.proxy` + `LibVulpes.proxy`, registers deterministic star Sol id=0 |
+| `MinecraftBootstrap` | `test/MinecraftBootstrap.java:26` | idempotent pure-JVM bootstrap: calls vanilla `Bootstrap.register()` only, synchronised on the class; no proxy, no galaxy, no mod state |
 | `StellurgyTestConstants` | `test/StellurgyTestConstants.java:10` | stable seeds/dim-ids: `stellurgy.tests` gate, seed `0x4151544553544C`, dims 9001-9004 |
 | `AbstractSharedServerTest` | `test/server/AbstractSharedServerTest.java:67` | class-scoped single dedicated-server JVM (`@BeforeClass`/`@AfterClass`); 172 subclasses |
 | `AbstractHeadlessServerTest` | ext `com.github.stannismod.forge.testing.junit` | per-`@Test` fresh dedicated-server JVM; 26 direct subclasses (restart/isolation tests) |
@@ -83,7 +84,10 @@ Does NOT own: the `/stellurgytest` verb *catalogue* (that is `stellurgytest-prob
 | `RealDedicatedServerHarness` / `TestClient` | ext lib | server process + `/stellurgytest` command client (`client().execute(...)`) |
 | `Events` | `test/Events.java` | waits for an EVENT instead of sampling a value: `mark()` before the action, then `await(type)` / `assertChain(A,B,C)` over the side's ordered log — the server's is `test/trace/ServerEventLog`, an instance field of that server's `SideTrace` (a test mixin puts the `SideTrace` on the `MinecraftServer`), fed by the stateless `ServerEventRecorder` and read through the probe's `invoke-static` (`ServerEventLog.markReply` / `sinceReply`); it replaced the production `command/test/TestEventLog`, now deleted, so a shipped game carries no log. `markInstrumented()` additionally asserts the test-only mixins were installed, without which a mixin-sourced absence means nothing |
 | `TestTrace` / `test/mixin/` | `test/trace/TestTrace.java`, `test/mixin/*` | the test-only mixin tree and its side router. Queued in a harness-launched JVM only (`mixins.stellurgy.test.json`, named in the harness coremod's own code, `ForgeTestCoreMod.CONSUMER_CONFIG`), so an observation a test needs never becomes a line a shipped game runs |
-| `TestBindingsCheck` | `test/contract/TestBindingsCheck.java:551` | reads clause introductions in topological Git order, including per-parent merge diffs, so a definition committed only by a merge still supplies an older `FOR:` source; unread history remains a failure [V] |
+| `TestBindingsCheck` | `test/contract/TestBindingsCheck.java:639` | reads clause introductions in topological Git order, including per-parent merge diffs, so a definition committed only by a merge still supplies an older `FOR:` source; unread history remains a failure [V] |
+| `AssetBindingsCheck` | `test/contract/AssetBindingsCheck.java:52` | pure static judge of model/parent/texture/`missingno` resolution, blockstate model refs, exact-case packaged asset paths under `ResourceLocation` lowercasing, `.obj` literal paths and `renderOnly`/`renderPart` groups of the bound model, holder item model bindings, recipe JSON `type`/shape/`_factories` bindings and the two-sided reasoned debt ratchet (`applyDebt`); exercised by `test/unit/AssetBindingsContractTest.java:52` in `testUnit` (no boot), pinning `INV-CLR-45`, `INV-CLR-46`, `INV-BCMP-11`, `INV-RCP-07` [T] |
+| `MixinTargetCheck` | `test/contract/MixinTargetCheck.java:162` | offline ASM judge of mixin `method` selectors, `@Overwrite`, `@Shadow` and member-referencing `@At` targets on classpath bytecode, listing absent targets/owners separately from member mismatches; pinning `INV-TST-24` [T] |
+| `ProbeVerbCheck` | `test/contract/ProbeVerbCheck.java:182` | offline judge of `stellurgytest` command literals in probe-executing call positions against `TestProbeCommand` top-level groups and `ProbeVerbKind.of`; pinning `INV-TST-24` [T] |
 | `MachineRecipeEndToEndKit` | `test/server/MachineRecipeEndToEndKit.java:44` | generic recipe-pipeline fixture driver; parses `/stellurgytest` JSON hatch positions, no hardcoded item/fluid identities |
 | `WorldCommandFixtures` | `test/server/WorldCommandFixtures.java` | shared `/stellurgytest world`/`dim` command fixtures (no `@Test`) |
 | `ClientGuiTestSupport` | `test/client/ClientGuiTestSupport.java` | client GUI helper (no `@Test`) |
@@ -159,9 +163,9 @@ id, and equal text on a different mount is a new observation (`MixinRocketEventH
 
 | tier (dir) | harness | boots | side | typical role |
 |------------|---------|-------|------|--------------|
-| `unit/` | none / `MinecraftBootstrap` | JVM only | common | pure math, NBT round-trip, contract pins, no world |
-| `integration/` | `MinecraftBootstrap` | static registries | common | packet wire round-trip, XML loader, atmosphere/dim logic |
-| `server/` | `AbstractSharedServerTest` / `AbstractHeadlessServerTest` | real dedicated server | server | probe-driven world scenarios, persistence-restart |
+| `unit/` | none / `MinecraftBootstrap` | JVM only | common | pure math, NBT round-trip, contract pins, static asset/model/recipe format-binding pins, no world |
+| `integration/` | `MinecraftBootstrap` | static registries | common | packet wire round-trip, XML loader, atmosphere/dim logic; `[BEH]` pins whose exact production method/container/recipe/serializer runs on vanilla registries without a live ticking world or mod statics; soft-dependency adapter arms run in headless JUnit with the library on only the dedicated task's classpath (`integration/softdep/<mod>/` excluded from `testIntegration`/`test`), never global `testRuntimeOnly` (`build.gradle:399-433`) |
+| `server/` | `AbstractSharedServerTest` / `AbstractHeadlessServerTest` | real dedicated server | server | probe-driven world scenarios, persistence-restart; `server/galacticraft/` runs only in `testServerGalacticraft` on its own `galacticraftTestJar` classpath (`build.gradle:1063,1088-1093`) |
 | `client/` | `AbstractSharedClientTest` / `AbstractOwnBootClientTest` + helpers | server + client bot | both | cross-side replication, GUI, item right-click, keybind→packet |
 
 The compiled bindings report is the source for current test methods and their contract associations;
@@ -195,9 +199,10 @@ implementations `[V]`.
   the receiving side through its event log. For local server lifetimes within the same client,
   use the lifecycle operations and classifications described in
   [the probe catalog](stellurgytest-probe-catalog.md#integrated-server-lifecycle-observations).
-- **MECH-TST-04 — pure-unit bootstrap.** `MinecraftBootstrap.ensure()` wires just enough
-  static state (proxies, Sol) for common-side NBT/packet round-trips without a server;
-  idempotent double-checked lock. `test/MinecraftBootstrap.java:39`.
+- **MECH-TST-04 — pure-unit bootstrap.** `MinecraftBootstrap.ensure()` calls vanilla
+  `Bootstrap.register()` inside a class-monitor `synchronized` block — nothing else (no mod proxy, no
+  Sol, no server, no FML launch) — so unit and integration tests read vanilla static registries without
+  a game boot. `test/MinecraftBootstrap.java:22-30`.
 - **MECH-TST-05 — probe as sole world-mutation surface.** Server/client tiers mutate world
   state only through `/stellurgytest` (`client().execute(...)`), parsing JSON responses with regex;
   never via reflected Forge APIs. `test/server/AbstractSharedServerTest.java:71-72` .
@@ -218,33 +223,56 @@ implementations `[V]`.
   build (`TestBindingsCheck#checkBootDeclaration`) classes a concrete class of an own-boot base
   (`AbstractMechanicsTest`, `AbstractOwnBootClientTest`, `AbstractHeadlessServerTest`) as taking a boot
   of its own, owed an `@OwnBoot` reason; a class on a shared base declares nothing. A class of an
-  own-boot base that declares `@RunWith(ClassScopeRunner.class)` and its own `@ClassScope` shares one
-  pair across its scenarios and is judged as a group (maintainer ruling 2026-10-16) [V]
-  [T `BootDeclarationTest#aClassThatSharesItsOwnPairIsAGroupAndOneThatDoesNotOwesAReason`].
+  own-boot base declaring `@RunWith(ClassScopeRunner.class)` and its own `@ClassScope` is judged as a group
+  and must NOT carry `@OwnBoot` (`TestBindingsCheck.java:1125-1147`); declaring those two annotations is the
+  group's declaration, while holding one pair for the class run is the scope's and its lifecycle hooks' job
+  [V] [T `BootDeclarationTest#aClassThatSharesItsOwnPairIsAGroupAndOneThatDoesNotOwesAReason`].
 - **MECH-TST-10 — what a red-witness record may name beyond a Java member, and what it may not
   replace with.** How a record addresses a Java member is INV-TST-11…14. Beyond that, `path#key` names
   a resource under `src/main/resources`: in a `.lang`/`.cfg`/`.properties` file the value of that key's
   line and no other line, in any other file the whole file, which must contain the key
   (`test/contract/WitnessReplay.java`, `resourceSpan`). A type whose file name more than one file bears
   is named led by its package (`dev.x.ClientProxy#m`), which keeps only the file in that package
-  (`test/contract/WitnessReplay.java`, `typeFile`). A replacement whose condition is the constant
-  `true`/`false` is refused: javac drops the code it rules out, and a test mixin aimed there leaves the
-  server unable to boot (`TestBindingsCheck#recordProblem`) [V]
+  (`test/contract/WitnessReplay.java`, `typeFile`). A supplied `replacedBy` whose condition is the
+  constant `true`/`false` is refused: javac drops the code it rules out (`TestBindingsCheck#recordProblem`,
+  `test/contract/TestBindingsCheck.java:711-716`) [V]
   [T `RedWitnessRecordFormTest#aLangKeyIsItsOwnLinesValue`, `#aPackageLedTypeNamesTheOneInItsPackage`,
   `#aConstantConditionIsRefusedAndTheSameDecisionThroughBooleanTrueIsNot`].
-- **MECH-TST-11 — how a red-witness record's health is judged, and what each gate cannot see.**
-  Three gates, none complete. `checkTestBindings` is FORM-fresh: it rewrites the bindings dump
-  and proves every record's member and `at` fragment locate in the compiled tree
-  (`test/contract/TestBindingsCheck.java:203-214`; `WitnessReplay.locateAll`,
-  `test/contract/WitnessReplay.java:221-235`) — it says nothing about whether the record's
-  sabotage still reddens its method, and a dead record passes it green (INV-TST-21). A REPLAY
-  is RUN-fresh: the record's replacement applied, its method run, its quoted failure required
-  (`build.gradle:472-479`, `replayHarnessWitnesses`) — the only gate that measures the record's
-  truth, at a booted tier per shard. Between them a REVIEW reads the record against the current
-  code — the quoted assert's order in the method, the sabotage against the scenario's
-  preconditions, the anchor against the mixin config — and is the default gate; a replay is
-  spent on an edited record, a sampled audit of a merge wave, or a structurally changed member.
-  [V]
+- **MECH-TST-11 — what binds a witness record to a clause, what no gate proves, and where replays live.**
+  A `[T]` clause is PINNED by `PinMap` when a named method carries `@Pins(anchor)` and at least one witness
+  (`@RedWitness` or `@LegacyWitness`) and runs in a test task (`test/contract/PinMap.java:465`); neither
+  witness type is debt and neither owes re-take when code moves (`test/contract/TestBindingsCheck.java:988-992`,
+  `test/contract/TestBindingsCheck.java:1022-1024`). A `@RedWitness` in human form names its `member`, `note`
+  (what change was made), `fails` and `on`; `at` is never required
+  (`test/contract/TestBindingsCheck.java:695`). **On witness records**, `checkTestBindings` proves
+  **binding and non-empty form only**: it checks pins and anchors, required form parts and the member's
+  declaring type in production or a named judge (`test/contract/TestBindingsCheck.java:568-580`,
+  `test/contract/TestBindingsCheck.java:525-538`), and writes the bindings dump
+  (`test/contract/TestBindingsCheck.java:218-222`) — it does **not** locate witness `at` fragments or resolve
+  overloads and never executes a record (INV-TST-21). Outside witness records `checkTestBindings` also
+  checks confinement, wait-loop and offline mixin/probe-verb rules (INV-TST-24). No gate replays witnesses: `testUnit` and
+  `testIntegration` have no replay finalizer and `check` runs none (`build.gradle:425-433`,
+  `build.gradle:470-475`). `WitnessReplay` (`test/contract/WitnessReplay.java:37-42`) is a **manual
+  diagnostic tool only**, invoked explicitly by task with a named target (`-PwitnessTest` or
+  `-PwitnessMethods`), `-PallRecords=true` on the all-record tasks, or the explicit changed-records opt-in
+  `-PwitnessChanged=true` on `replayFastWitnesses` (bare invocation refuses, `build.gradle:476-513`,
+  `build.gradle:515-542`, `build.gradle:544-579`); it replays only records carrying a machine `at` and
+  `replacedBy` (or historical `together` sites) and skips human `note` records
+  (`test/contract/WitnessReplay.java:880-886`). In its manual in-process mode the replaced file compiles
+  alone into a scratch class loader; in `--gradle` mode it writes files, runs the tier task and restores
+  bytes (`test/contract/WitnessReplay.java:47-53`, `throughGradle` at
+  `test/contract/WitnessReplay.java:1095`), forwarding client window/scale/FBO/language pins via
+  `witness.*` properties (`test/contract/WitnessReplay.java:1122-1128`, `build.gradle:571-576`).
+  Under `--changed` the wave base is `git merge-base HEAD <ref>` where `<ref>` is `--base` (default
+  `origin/dev` in `WitnessReplay.DEFAULT_WAVE_BASE`, distinct from the debt ratchets' `origin/1.12`
+  `TestBindingsCheck.MERGE_TARGET`, which replay never reads), overridable from Gradle with
+  `-PwitnessBase=<ref>` (`test/contract/WitnessReplay.java:86-92`, `:638-643`, `:747-749`,
+  `test/contract/TestBindingsCheck.java:368`, `build.gradle:505-511`) [V]. A record in scope is selected
+  when its own test-method body span or a site `MemberAddress` span on a changed file changed between
+  that merge base and the working tree; a span that cannot be resolved on a changed file falls back to
+  conservative inclusion with counted and printed reasons (`test/contract/WitnessReplay.java:478`,
+  `:504`, `:637-732`, `:814-827`) [V]. Whether a record describes a break that reaches this verdict first is
+  judged by reading in review, never by a replay gate [V].
 
 ## Subsystem → test coverage map
 
@@ -365,8 +393,9 @@ nothing about whether it triggers.
   there; maintainer ruling 2026-10-17, *"да"* on widening it. Pinned by
   `PinMapTest#anAnchorWithALetterBeforeOrAfterItsDigitsIsAClause`.
 - **INV-TST-11 [T][SYS]** A red-witness record whose `member` is an overloaded method name with no
-  parameter list names no member: the build refuses it, and the refusal lists every overload's
-  parameter types. The judge never picks one (`test/contract/MemberAddress.java`, `resolve`). Pinned by
+  parameter list names no overload: the member locator refuses it and lists every overload's parameter
+  types, never picking the first, while `checkTestBindings` checks only the member's shape and declaring
+  type (`test/contract/MemberAddress.java`, `resolve`; `test/contract/TestBindingsCheck.java:568-585`). Pinned by
   `WitnessReplayTest#anOverloadedNameWithoutParametersIsRefusedNamingEachOverload`. FOR: maintainer ruling
   2026-10-19, *"оформляй"* (gloss: "file it" — said of the report that the replayer resolved an
   overloaded name to its first declaration without saying so, could not address a nested type's member and
@@ -440,24 +469,29 @@ nothing about whether it triggers.
   FOR: the refusal is loud by design — measured 2026-10-16, a payload `"type"` silently retyped every
   record it touched — but it read the payload as a flat substring, and measured 2026-12-16 a survey
   dump's nested `entities[].type` refused every crewed preflight record and aborted its build.
-- **INV-TST-20 [V][SYS]** A replay reads the bindings dump as it stands on disk, never the
-  source tree: `replayHarnessWitnesses` resolves `build/reports/test-bindings/test-bindings.json`
-  (`test/contract/WitnessReplay.java:563`, stated at `:53-54`) and only `checkTestBindings`
-  rewrites that dump (`test/contract/TestBindingsCheck.java:203-208`). A record edited after the
-  last checker run is replayed in its OLD form — a healthy re-take reads NOT-RED, a removed
-  record matches nothing and reads `0 record(s)` — and nothing in the replay output names the
-  staleness. Regenerate the dump after any record edit, then replay.
-  FOR: the replay is the record's only run-fresh gate; a stale dump makes it measure a record
-  that no longer exists.
-- **INV-TST-21 [V][SYS]** `checkTestBindings` proves form-freshness only: every record's member
-  exists and its `at` fragment occurs exactly once in it (`WitnessReplay.locateAll`,
-  `test/contract/WitnessReplay.java:221-235`, run from `test/contract/TestBindingsCheck.java:209`).
-  It cannot see whether a record's sabotage still reddens its method — a record whose scenario
-  neutralizes the replacement, or whose member's decision moved to a second mechanism, passes
-  the checker green and is dead testimony until a replay or a review of the scenario catches it.
-  A green checker run is never record health.
-  FOR: a record-health claim must name the gate that produced it; the checker's green is
-  citable as form-fresh only.
+- **INV-TST-20 [V][SYS]** A manual replay reads the bindings dump on disk as it stands, never the
+  annotations: `WitnessReplay` reads `build/reports/test-bindings/test-bindings.json`
+  (`test/contract/WitnessReplay.java:855`) and only `checkTestBindings` rewrites that dump
+  (`test/contract/TestBindingsCheck.java:218-222`). The Gradle replay tasks all declare `dependsOn
+  'checkTestBindings'` (`build.gradle:512, 541, 578`), so invoking them through Gradle refreshes the
+  dump first; invoking `WitnessReplay`'s `main` directly without Gradle replays whatever dump was last
+  written — an edited record replays in its old form and a removed one matches nothing, without the
+  output naming the staleness. This matters only when someone deliberately runs the manual diagnostic
+  tool; no gate or review step runs it.
+  FOR: a manual replay measures records from a dump file, and a caller who bypasses Gradle's dependency
+  on the writer can be measuring an older dump than the source they edited.
+- **INV-TST-21 [V][SYS]** As to witness records, `checkTestBindings` proves binding and non-empty form only,
+  never witness health or test sensitivity: it checks that a named pin method carries the anchor and a witness
+  (`test/contract/PinMap.java:465`), that the record's required human or machine fields are non-empty
+  (`test/contract/TestBindingsCheck.java:695-724`) and that its member's declaring type is production code or a
+  named judge (`test/contract/TestBindingsCheck.java:568-580`, `:525`), and never locates a witness `at` or
+  executes a record (`test/contract/TestBindingsCheck.java:218-222`). A record whose member has no
+  live callers, or whose described break a scenario neutralizes, passes the checker green
+  (`test bindings: OK`); a historical `at` fragment that no longer matches the source also passes
+  green. Only reading the test and production path together in review judges whether the verdict
+  guards the clause, and a green checker run is never cited as evidence that a test can fail.
+  FOR: a green checker result is citable only for the property it measured — binding and form presence —
+  never for sensitivity of a test to a broken decision.
 
 - **INV-TST-22 [T][SYS]** A clause defined as a heading is a clause of the map: a markdown heading of
   any level whose text opens with the anchor followed by whitespace or the end of the line. The shape
@@ -484,6 +518,65 @@ nothing about whether it triggers.
   FOR: the same ruling's seeding clause — the extension that taught the map a definition form made a
   pre-existing gap honest at the cost of a one-time accounting, which the rebase carries so the growth
   gates read carried, not grown. Pinned by `PinMapTest#aCarriedClauseIsReportedDebtNotABrokenOne`.
+- **INV-TST-24 [T][SYS]** `checkTestBindings` runs two offline checks beside its record checks, with zero game
+  boots and zero class initialisation of mixin targets (`test/contract/TestBindingsCheck.java:164-165`).
+  **Mixin members** (`test/contract/MixinTargetCheck.java:305` `inspect`, `:252` `methodSpecMatchesTarget`,
+  `:281` `shadowMemberExists`): every `@Mixin` source in `src/main/java` and `src/test/java` is read from its
+  `.class` resource via ASM (`:162`). Each handler `method` entry (string or array on an injection annotation)
+  matches at least one present target, and each present target matches at least one entry of that handler;
+  `name(desc)` validates the full descriptor and `<init>` matches only own constructors, never inherited ones.
+  On every present target an `@Overwrite` name is a target method and each `@Shadow` method or field resolves
+  against method names or field names respectively (`prefix` stripped, or an `aliases` entry), including
+  members added by sibling mixins across the hierarchy (`:586-620`). Member-referencing `@At` (`INVOKE`/`FIELD`
+  variants/`NEW` constructor descriptors), including `@At` arrays and `slice` endpoints (`:1068`), names a
+  member on its `owner`. **Probe verbs** (`test/contract/ProbeVerbCheck.java:68` `topLevelCases`, `:103`
+  `inspectSource`): top-level groups are the lowercased depth-1 `case "..."` labels of `TestProbeCommand`'s
+  `switch (args[0].toLowerCase())` (token kinds separated from string literals of punctuation). `stellurgytest`
+  concatenations directly in probe-executing call arguments must open with a top-level group; a pure literal
+  command must classify via `ProbeVerbKind.of` to other than `UNCLASSIFIED`, and a dynamic-tail command is
+  judged on its leading complete words. Skipped and counted honestly, never counted as passes of the skipped
+  property: annotations/comments, non-command labels (`Reply.of` labels, assigned strings),
+  `expectServerRefusal` arguments, absent target classes (listed by name), absent `@At` owners, positional
+  `@At` kinds (`HEAD`/`RETURN`/`TAIL`/`CONSTANT`/`LOAD`) and unparseable `@At` syntax (`atUnparsed`). Commands in
+  local variables and runtime-built verbs are not followed; neither check proves weave order, in-body
+  instruction or local-variable matching, obfuscated remapping or other transformers.
+  REGIONS: `method selector resolution`, `absent target accounting`, `shadow and overwrite members`, `at member targets`, `probe verb references`.
+  FOR: maintainer ruling 2026-12-25, verbatim «принимаю» (gloss: accepted) on the harness and gate proposals
+  block containing this check — offline member existence needs no game boot, while weave properties stay at
+  the wave boundary. Pinned by `MixinTargetAndVerbCheckTest#aMethodSelectorMatchesOnlyItsTargetsMembers`,
+  `…#aShadowOrOverwriteMemberMustExistOnItsTarget`, `…#anAtTargetMustNameAMemberOnItsOwner` and
+  `…#probeCommandLiteralsMustNameRealGroupsAndVerbs`.
+- **INV-TST-25 [T][SYS]** Manual `--changed` witness replay measures its own wave base and selects by member
+  span, never by the debt ratchets' baseline. The wave base ref defaults to `origin/dev`
+  (`test/contract/WitnessReplay.java:86-92`) and is distinct from `TestBindingsCheck`'s debt-ratchet merge
+  target `origin/1.12` (`test/contract/TestBindingsCheck.java:368`), which replay never reads. `--base <ref>`
+  overrides it through `waveBaseRef` (`test/contract/WitnessReplay.java:747-749`), reached from `--base`
+  (`test/contract/WitnessReplay.java:172-173`) via `changeBase` at `:751`, with the ref passed to whole and
+  slice runs at `:195` and `:200`; Gradle's `replayFastWitnesses` forwards `-PwitnessBase` only when the property is
+  set (`build.gradle:509-511`). Selection computes `git merge-base HEAD <base>` and takes committed,
+  working-tree and untracked changed files against that merge base (`test/contract/WitnessReplay.java:638-643`,
+  `:814-827`); if the merge base or diff cannot be read it prints why and keeps every record in scope rather
+  than selecting none (`:645-654`). A record is selected by `recordTouched` (`:478`, called at `:690`) iff
+  `testFileChanged && testSpan.changed` or some site decision passed for a changed site file has `changed`;
+  sites on unchanged files are skipped without a span decision (`:680-681`). `memberSpanChange` (`:504`)
+  resolves a Java member span via `MemberAddress.resolve` (`:430`) or a resource key's span (the value line
+  in `.lang`/`.cfg`/`.properties`, whole file otherwise, `:434-441`) and compares line-ending-normalised span
+  text: equal span is `changed=false, fallback=false`; different span is `changed=true, fallback=false`; a
+  new file (`baseSource == null`) or a member absent on base (`no ...` refusal on base) is `changed=true,
+  fallback=false`; an unresolvable span on current source (removed member, overload named without parameter
+  types), a non-`no ` refusal on base (ambiguous base span) or a malformed `memberSpec` is `changed=true,
+  fallback=true` with a non-empty reason — a fallback never returns `changed=false`. Slice-0 runs print the
+  base ref, merge base, changed-file count, records in scope, file-level match count, member-span selected
+  count, narrowed-out count, conservative fallback record/span counts and up to 40 fallback reasons with any
+  remainder counted (`:712-728`). REGIONS: `wave base separation`, `member body precision`, `at fragment span precision`, `conservative span fallback`, `record selection wiring`.
+  FOR: maintainer ruling 2026-12-25, verbatim «принимаю» (gloss: accepted) on the wave-base and
+  member-precision proposal for manual changed-record replay — a wave's replay scope is its own merge
+  base's changed member spans, while debt ratchets keep their own baseline. Pinned by
+  `WitnessReplayTest#aChangedReplayUsesItsOwnWaveBaseAndLeavesTheDebtBaselineAlone`,
+  `…#aMemberInAChangedFileMatchesOnlyWhenItsOwnSpanChanged`,
+  `…#anAtFragmentOrResourceKeyChangeIsMeasuredOnItsOwnSpan`,
+  `…#anUnresolvableSpanFallsBackToChangedFileLoudlyNeverSilently` and
+  `…#recordSelectionCombinesTestMethodAndSiteSpansWithoutUnchangedFiles`.
 
 ## Failure modes & edge cases
 

@@ -480,13 +480,16 @@ has a second shape there — each entry carries a `Slot` byte and the size rides
 same name, different compound, different shape; a reader that expects one shape silently
 mishandles the other (`EmbeddedInventory.java:57` write, `:83` read) `[V]`.
 `TileMultiblockMachine` (each machine's own compound): `inputItems`, `outputItems`,
-`outputFluids` — the mid-process buffers, `NBTTagList`s of vanilla `ItemStack`/`FluidStack`
-compounds, written only when the collection exists and read behind `hasKey`, so a reload neither
-loses a partly-produced batch nor invents one (`TileMultiblockMachine.java:629,642,654` write,
-`:664-696` read) `[V]`; and `hadPowerLastTick` — the power gate's client-visible half, added
+`inputFluids`, `outputFluids` — the mid-process batch buffers, `NBTTagList`s of vanilla `ItemStack`/`FluidStack`
+compounds, each written only when its collection is non-null (`outputItems` `:641`, `inputItems` `:654`,
+`outputFluids` `:666`, `inputFluids` `:678`); `readFromNBT` first sets all four collections to null and
+then loads each key behind `hasKey` (`:688-736`), so an absent key always means no held list — a reload
+neither loses a partly-produced batch nor invents one, and a tag without batch keys clears lists the
+reader tile previously held. The client tile update packet and update tag are built from `writeToNBT`
+and applied through `readFromNBT` (`TileMultiblockMachine.java:76-108,628-737`) `[V]`; `hadPowerLastTick` — the power gate's client-visible half, added
 beside the built flag to the update tag and the update packet and read back on both client paths,
 so a client keeps advancing a machine's progress only while the machine still had power at the
-last sync (`TileMultiblockMachine.java:69-100`); never disk-persisted — the server re-derives it
+last sync (`TileMultiblockMachine.java:76-108`); never disk-persisted — the server re-derives it
 every tick, and it also crosses the GUI `POWERERROR` `PacketMachine` channel as the NBT half of
 its boolean payload (`TileMultiPowerConsumer.java:345-379`) `[V]`. The shared `UniversalBattery`
 writes `energy` and `maxEnergy` (the buffer's capacity) into every compound its owner saves — a
@@ -590,8 +593,8 @@ All in private compounds — no collision with the tables above.
 | `navTarget` / `navHasTarget` | `TileNavigationComputer` | the coordinate the ship is aimed at (absent flag = no target) |
 | `afcOffset` | `TileNavigationComputer` | RELATIVE offset to the ship's flight computer (a long-packed `BlockPos`); relative because a ship's blocks move as a body |
 | `syncChannel` | `TileNavigationComputer` | which channel this computer syncs its crystal on; 0 = none |
-| `navSkyLabels` | `TileNavigationComputer` | whether this console's sky shows the body labels; an ABSENT key reads as ON — the label is a diagnostic before it is a player affordance (`TileNavigationComputer.java:1037` write, `:1059` read; rides the update tag, which is the whole wire for the toggle) `[V]` |
-| `navForecast` | `TileNavigationComputer` | the console's forecast text, recomputed about once a second; persisted and synced to the client through the same update tag (`TileNavigationComputer.java:1038` write, `:1065` read) `[V]` |
+| `navSkyLabels` | `TileNavigationComputer` | whether this console's sky shows the body labels; an ABSENT key reads as ON — the label is a diagnostic before it is a player affordance (`TileNavigationComputer.java:898` write, `:920` read; rides the update tag, which is the whole wire for the toggle) `[V]` |
+| `navForecastData` | `TileNavigationComputer` | the forecast SNAPSHOT — one compound the console's server tick rebuilds (`TileNavigationComputer#computeForecastSnapshot`, `TileNavigationComputer.java:480`), persisted (`:899` write, `:926` read) and synced to the client through the same update tag. Sub-keys: `hasShipCoord` + `shipCoord` (the ship's own coordinate; `syncedShipCoord` reads them at `:868`), `linked`; when linked, the machine's own numbers — `drivePower`, `capCharge`, `burstCost`, `capCount`, `capCapacity`, `hasCooldown` + `cooldownSec`, `hasTarget`, `directCrossing`, `hasEta` + `etaSec`, `hasFlightCost` + `storedEnergy` + `flightCost`, `hasHullExposed` + `uncoveredBlocks` — and the verdict `verdictKey` (a lang key, never a formed string: the client localises) + `verdictTone` (0 ready / 1 advisory / 2 hard). Every number rides behind its own has-key, so an absent key IS the fact that the number does not exist — never a silent zero `[V]` |
 
 ## Held-measurement keys
 
