@@ -1,14 +1,11 @@
 {
-    "forge_marker": 1,
-    "defaults": {
-        "transform": "forge:default-block",
-        "model": "minecraft:cube_all",
-        "textures": {
-            "all": "stellurgy:blocks/machinescrubber"
-        }
+  "forge_marker": 1,
+  "variants": {
+    "normal": {
+      "model": "stellurgy:heatintakeduct"
     },
-    "variants": {
-        "normal": [{}],
-        "inventory": [{}]
+    "inventory": {
+      "model": "stellurgy:heatintakeduct"
     }
+  }
 }

@@ -1,23 +1,53 @@
 {
-    "forge_marker": 1,
-    "defaults": {
-        "transform": "forge:default-block",
-        "model": "minecraft:orientable",
-        "textures": {
-            "top":  "libvulpes:blocks/machinegeneric",
-            "front":"libvulpes:blocks/machinegeneric",
-            "side": "libvulpes:blocks/machinegeneric"
-        }
+  "forge_marker": 1,
+  "variants": {
+    "facing=north,state=false": {
+      "model": "stellurgy:repairbay"
     },
-    "variants": {
-        "facing=north,state=false": [{}],
-        "facing=south,state=false": { "model": "minecraft:orientable", "y": 180 },
-        "facing=west,state=false":  { "model": "minecraft:orientable", "y": 270 },
-        "facing=east,state=false":  { "model": "minecraft:orientable", "y": 90 },
-        "facing=north,state=true": [{}],
-        "facing=south,state=true": { "model": "minecraft:orientable", "y": 180 },
-        "facing=west,state=true":  { "model": "minecraft:orientable", "y": 270 },
-        "facing=east,state=true":  { "model": "minecraft:orientable", "y": 90 },
-        "inventory": [{}]
+    "facing=north,state=true": {
+      "model": "stellurgy:repairbay",
+      "textures": {
+        "common_status_red": "stellurgy:blocks/repairbay/common_status_green"
+      }
+    },
+    "facing=south,state=false": {
+      "model": "stellurgy:repairbay",
+      "y": 180
+    },
+    "facing=south,state=true": {
+      "model": "stellurgy:repairbay",
+      "y": 180,
+      "textures": {
+        "common_status_red": "stellurgy:blocks/repairbay/common_status_green"
+      }
+    },
+    "facing=west,state=false": {
+      "model": "stellurgy:repairbay",
+      "y": 270
+    },
+    "facing=west,state=true": {
+      "model": "stellurgy:repairbay",
+      "y": 270,
+      "textures": {
+        "common_status_red": "stellurgy:blocks/repairbay/common_status_green"
+      }
+    },
+    "facing=east,state=false": {
+      "model": "stellurgy:repairbay",
+      "y": 90
+    },
+    "facing=east,state=true": {
+      "model": "stellurgy:repairbay",
+      "y": 90,
+      "textures": {
+        "common_status_red": "stellurgy:blocks/repairbay/common_status_green"
+      }
+    },
+    "inventory": {
+      "model": "stellurgy:repairbay",
+      "textures": {
+        "common_status_red": "stellurgy:blocks/repairbay/common_status_green"
+      }
     }
+  }
 }
