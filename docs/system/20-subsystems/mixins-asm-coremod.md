@@ -47,10 +47,10 @@ per-dim weather/time (`world/weather/*`, `dimension/`), FF camera
 >
 > **Valkyrien Skies statics (vendored tree, `valkyrienskies/`).** `ShipSpawnDetector.blacklist` and `BlockPhysicsDetails.blockToMass`
 > are `volatile` IMMUTABLE collections, built whole by `syncWithConfig()` and swapped in — at the mod's `init` once every block is
-> registered (`ValkyrienSkiesMod.java:197` → `VSConfig.rederive()`), and again on a config reload (`VSConfig.java:212-226`) — never
+> registered (`ValkyrienSkiesMod.java:172` → `VSConfig.rederive()`), and again on a config reload (`VSConfig.java:212-226`) — never
 > edited in place, so an assembly or a physics step reads either the old table or the new, never a half-built one; a read before init
 > throws (`ShipSpawnDetector.java:54-57`). `ValkyrienSkiesMod`'s pre-init and init throw on a SECOND run
-> (`ValkyrienSkiesMod.java:140,192-194`) and `isSpongePresent()` throws before init rather than answering a default (`:278-285`).
+> (`ValkyrienSkiesMod.java:129-131,167-169`) and `isSpongePresent()` throws before init rather than answering a default (`ValkyrienSkiesMod.java:254-259`).
 >
 > `mixins.stellurgy.json` owns the complete weaving list and side selection; C6 maps the injection
 > contracts. The examples below explain seams rather than enumerate that configuration.

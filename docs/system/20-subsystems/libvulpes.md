@@ -350,15 +350,17 @@ acceptance rule belongs to its `Slot` subclass: `ModuleSlotArray` builds plain `
 
 `AllowedProducts.registerProduct` hands out one bit per product (13 are registered; `ordinal()` is the registration index) [V]
 `api/material/AllowedProducts.java:15-42,74-78`. A `MaterialRegistry` is created per domain (libVulpes' and Stellurgy's own — 11 + 2
-materials) and **registers itself in a process-wide list at construction** [V] `api/material/MaterialRegistry.java:65`,
-`H:Stellurgy.java:311`. `registerMaterial` assigns the material's `index` = its position in that registry; `registerOres` then creates,
+materials) and **registers itself in a process-wide list at construction** [V] `api/material/MaterialRegistry.java:64`,
+`H:Stellurgy.java:304`. `registerMaterial` assigns the material's `index` = its position in that registry; `registerOres` then creates,
 per group of 16 materials, an `ore<i>`, `metal<i>` and `coil<i>` `BlockOre` (block meta = material slot) and one `product<name>` item
 per non-block product (item damage = material index), all under the registry's own domain, and registers the ore-dictionary names
-`ore/block/coil<Name>` [V] `api/material/MaterialRegistry.java:68-72,105-229`. Lookups by name or stack search **every** registry in
+`ore/block/coil<Name>` [V] `api/material/MaterialRegistry.java:67-71,104-228`. On the client it also binds each generated
+block item's first ore-dictionary-name `ore`/`block`/`coil<name>` model MRL under that same `registryDomain`
+(`INV-LVP-43`) [V] `api/material/MaterialRegistry.java:187-218`. Lookups by name or stack search **every** registry in
 construction order (`getMaterialFromName`, `getItemStackFromMaterialAndType`); `getMaterialFromItemStack` additionally matches by
-**substring** of the ore-dictionary name [V] `api/material/MaterialRegistry.java:250-302,374-383`. The one remap shipped: `libvulpes:productcrystal` → Dilithium gem
+**substring** of the ore-dictionary name [V] `api/material/MaterialRegistry.java:249-301,373-382`. The one remap shipped: `libvulpes:productcrystal` → Dilithium gem
 [V] `LibVulpes.java:284-293`. Mixed (alloy) materials are a static map keyed by input stack or string
-[V] `MaterialRegistry.java:308-330`.
+[V] `MaterialRegistry.java:307-329`.
 
 ### MECH-LVP-15 — machine recipes
 
@@ -618,13 +620,35 @@ Assumptions: one of 24 (`[A]` on the tile-id domain above) — within the 10 % b
 - **INV-LVP-41 [T][SYS]** `TileMultiblockMachine` batch-list NBT and readout wire codecs round-trip and clear symmetrically, without touching base machine codecs. `writeToNBT` writes `outputItems`, `inputItems`, `outputFluids` and `inputFluids` as `NBTTagList` compounds only when the corresponding list field is non-null, and `readFromNBT` first sets all four list fields to null and then loads only keys present via `hasKey` (`TileMultiblockMachine.java:628-737`). Consequently a live batch on a rolling machine with water serializes its list keys, its item input and output stacks, its `fluidInputs` list, `active` flag and `timeTicks` (`recipeReadoutTag`/`buildRecipeReadoutTag` `:740-788`) identically after `readFromNBT` into a fresh detached peer and `writeToNBT` again (with `inputFluids` key present on that live batch and `fluidInputs` count equal to the recipe's fluid ingredient count); and loading a batchless tag (from a fresh instance holding none of the four keys) into a peer that held a batch nulls all four list fields — `getInputs()` and `getOutputs()` null, neither `inputFluids` nor `outputFluids` re-serialized, readout `fluidInputs` count 0 and neither item compound holding a non-empty stack (`:690-691,694-736,750-773,790-798`). On `PacketMachine`, machine byte id `NET_RECIPE_READOUT` (`2`, `TileMultiblockMachine.java:41`) writes `buildRecipeReadoutTag()` as one `ByteBufUtils` NBT and decodes it into outer `readout` compound equal to the live server `recipeReadoutTag()` (`:809-826`), while base machine id `POWERERROR` (`1`) still writes and reads its single boolean (`hadPowerLastTick`) on a detached peer — byte count read `1`, flag preserved, no `readout` key (`TileMultiPowerConsumer.java:344-363`). The test observation verb runs `readFromNBT`/`useNetworkData` on detached peers so the world's live batch is never consumed by a read (`INV-LVP-41` codec checks are peer-local). Pinned by `MachineLibraryGroupTest#aBatchlessLoadClearsHeldListsAndBatchNbtRoundTrips` and `MachineLibraryGroupTest#recipeReadoutWireCodecCarriesSnapshotAndBaseIdsSurvive` (server). FOR: maintainer ruling 2026-12-23, *"ну так пофикси"* (ordered repair of the machine readout and NBT persistence bugs).
 - **INV-LVP-42 [T][BEH]** A formed, powered, enabled recipe machine's `recipeReadoutTag()` on the server describes the batch actually executing, and returns to idle after that single batch finishes. While running (`isRunning()` and `outputItemStacks != null`), `active` is true (`TileMultiblockMachine.java:748`), `itemInput` and `itemOutput` name the first non-empty stack of `inputItemStacks` and `outputItemStacks` (matching the executing recipe's declared item input and output ids, metadata and counts for item input and count for item output), `timeTicks` equals `completionTime` — the batch cycle length in ticks, equal to the recipe's declared time at unit time multiplier and equal to the machine's `totalProgress` (`TileMultiblockMachine.java:591`, `TileMultiPowerConsumer.java:72-79`); `fluidInputs` lists `inputFluidStacks` (`:594,763-773`) — empty (`count` 0) for a fluidless sawmill recipe (`LOG` meta 0 to 6 `PLANKS`) and holding water `100` mB (`fluid` water, `amount` 100, list length 1) for a rolling recipe taking one item input and `100` mB water — and `tankAmount` equals the mB actually remaining in the input fluid hatches after the once-per-batch start drain (`:392-414,778-786`), i.e. injected water minus recipe water (`900` from `1000` mB), cross-checked against `fluid stored` on the liquid hatch. After exactly one batch (exact declared item count placed into slot 0 of the input hatch, so none remains to re-trigger) completes (`completionTime` ticks plus slack), `processComplete` dumps the output count to the output hatch, nulls all four batch lists and `onInventoryUpdated` finds nothing further to run (`:191-206,582-617`), so readout `active` is false, `fluidInputCount` is 0, sawmill `itemInput` is empty and `machine info` `isRunning` is false, with the output hatch holding `outCount` of the recipe's output item. Pinned by `MachineLibraryGroupTest#serverRecipeReadoutTracksRunningBatchAndReturnsToIdle` (server, real `cutting` and `rolling-machine-passive` fixtures, ordinary `energy inject`, `fluid inject` and hatch item fill; multi-recipe chaining, `PowerMultiplier` other than 1 and mid-batch reload are not walked by that method). FOR: maintainer ruling 2026-12-23, *"ну так пофикси"* and the item-3 requirement to see recipes executing on the machines.
 
+- **INV-LVP-43 [T][SYS]** `MaterialRegistry` binds every generated block's model MRL in that registry's own domain.
+  The constructor stores its `registryDomain` argument in the instance field `registryDomain`
+  (`api/material/MaterialRegistry.java:51,62-63`), and `registerOres` registers `product*` items and
+  `ore`/`metal`/`coil` blocks under that same domain (`setRegistryName(registryDomain, ...)`,
+  `api/material/MaterialRegistry.java:119,158-160`). For each material slot on the client it takes
+  `str = ore.getOreDictNames()[g]` on the first alias (`g == 0`, `api/material/MaterialRegistry.java:188,193`)
+  and builds `ore`/`block`/`coil` + `str`
+  model names prefixed by `registryDomain + ":"`, passing `new ModelResourceLocation(oreName, "inventory")` to
+  `ModelLoader.setCustomModelResourceLocation(itemBlock, j, ...)` — three call sites, all prefixed by
+  `registryDomain`, and `MaterialRegistry` contains no `activeModContainer` lookup, which would resolve to the
+  host `stellurgy` container during registration even for libVulpes' registry
+  (`api/material/MaterialRegistry.java:187-218`). Thus libVulpes' instance `new MaterialRegistry(REGISTRY_DOMAIN)`
+  (`REGISTRY_DOMAIN = "libvulpes"`, `LibVulpes.java:84,120`) binds `libvulpes:orealuminum#inventory`-style MRLs
+  whose item model JSONs exist under `assets/libvulpes/models/item/` (non-empty `ore*`, `block*` and `coil*` sets
+  plus `orealuminum.json`, `blockaluminum.json`, `coilaluminum.json`), and Stellurgy's instance
+  `new MaterialRegistry(Constants.modId)` with `Constants.modId = "stellurgy"` (`Stellurgy.java:304`,
+  `src/pure/java/dev/stannismod/stellurgy/api/Constants.java:4`) binds `stellurgy:...` MRLs whose block metal
+  item models include `assets/stellurgy/models/item/blocktitaniumaluminide.json` and `blocktitaniumiridium.json`.
+  REGIONS: `material mrl domain field`, `registry domain consistency`.
+  FOR: maintainer ruling 2026-12-24 «при правках моделей и прочих ресурсов НЕ требуется запускать клиентские тесты, достаточно чекера корректности формата» (gloss: model and resource edits are verified by format and binding checkers without client or server boots).
+  Pinned by `unit/AssetBindingsContractTest#materialRegistryModelMrlsUseTheirRegistryDomain`.
+
 ## Failure modes & edge cases
 
 - **Tearing a machine down loads its unloaded chunks, by design** — `deconstructMultiBlock` reads every cell; the formation walk
   does not (MECH-LVP-03). Ruled 2026-10-07: those chunks existed at formation, so this loads and never generates,
   on a rare player act, while skipping a cell would leave its parts formed with nothing to undo them.
 - **Mid-recipe teardown** loses the batch: inputs were taken at start (INV-LVP-10).
-- **Material block groups.** `registerOres` fills each group of 16 with that group's own block count (`MaterialRegistry.java:170`);
+- **Material block groups.** `registerOres` fills each group of 16 with that group's own block count (`MaterialRegistry.java:169`);
   the group count is `(len + 15) / 16`, and ≥ 16 materials is unpinned — no registry that large exists, and building one
   writes Forge registries.
 - **`HashedBlockPosition.y` is a `short`** (`util/HashedBlockPosition.java:11,16,22`); heights beyond ±32767 wrap silently.
@@ -684,8 +708,9 @@ The file is libVulpes' own (`<REGISTRY_DOMAIN>.cfg`, not the host's) and is read
 | INV-LVP-40 | `ModuleLiquidIndicatorTest` (unit) |
 | INV-LVP-41 | `MachineLibraryGroupTest#aBatchlessLoadClearsHeldListsAndBatchNbtRoundTrips`, `MachineLibraryGroupTest#recipeReadoutWireCodecCarriesSnapshotAndBaseIdsSurvive` (server) |
 | INV-LVP-42 | `MachineLibraryGroupTest#serverRecipeReadoutTracksRunningBatchAndReturnsToIdle` (server) |
+| INV-LVP-43 | `test/unit/AssetBindingsContractTest.java:1294` (`AssetBindingsContractTest#materialRegistryModelMrlsUseTheirRegistryDomain`) |
 
-No test located for: the restoration of a replaced block's tile, `ModuleBase` sync cadence, the material registry, the linker's unbound/other-dimension
+No test located for: the restoration of a replaced block's tile, `ModuleBase` sync cadence, the material registry's lookups and metadata round-trips (only its model MRL domain is pinned, `INV-LVP-43`), the linker's unbound/other-dimension
 replies, a `PowerMultiplier` ≠ 1 (INV-LVP-14). (Searched `src/test/**` for
 `TilePlaceholder|MaterialRegistry|ModulePower|EmbeddedInventory|InputSyncHandler`.)
 

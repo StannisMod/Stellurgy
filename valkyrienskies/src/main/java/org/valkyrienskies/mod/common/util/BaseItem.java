@@ -8,7 +8,7 @@ import org.valkyrienskies.mod.common.ValkyrienSkiesMod;
 public class BaseItem extends Item implements BaseModel {
     public BaseItem(String name, boolean creativeTab) {
         this.setUnlocalizedName(name);
-        this.setRegistryName(name);
+        this.setRegistryName(ValkyrienSkiesMod.MOD_ID, name);
 
         if (creativeTab) {
             // No need to change this for addons

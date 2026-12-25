@@ -136,18 +136,18 @@ but that logic lives in util-core, not here.)
   non-empty string `type` that resolves (lowercased, `<folder domain>:` prepended when it has no colon)
   to one of Forge's four built-in recipe factory ids (`minecraft:crafting_shaped`,
   `minecraft:crafting_shapeless`, `forge:ore_shaped`, `forge:ore_shapeless`) or to a `recipes` key of
-  that domain's `_factories.json` (`test/contract/AssetBindingsCheck.java:102-104,973-1075`). Each
+  that domain's `_factories.json` (`test/contract/AssetBindingsCheck.java:104-106,975-1077`). Each
   `recipes` entry in `_factories.json` names a non-empty class whose production `.java` file exists and
-  names `RecipeMachineFactory` or `IRecipeFactory` (`test/contract/AssetBindingsCheck.java:1091-1128`).
+  names `RecipeMachineFactory` or `IRecipeFactory` (`test/contract/AssetBindingsCheck.java:1093-1130`).
   A `crafting_shaped` recipe has `1..3` pattern rows of uniform width `1..3`, single-character non-space
   `key` symbols equal to the non-space pattern symbols in both directions, and `result.item` as a
   non-empty string; a `crafting_shapeless` recipe has `1..9` `ingredients` and `result.item`; a custom
   machine factory recipe carries numeric `time` and `energy`
-  (`test/contract/AssetBindingsCheck.java:973-1075`). This law does not claim that OreDictionary names
+  (`test/contract/AssetBindingsCheck.java:975-1077`). This law does not claim that OreDictionary names
   resolve, item ids exist, or FML-time recipe execution succeeds. Multi-root recipe files are refused:
   the corpus check passes an empty debt map to `applyDebt` (`test/unit/AssetBindingsContractTest.java:600`),
   which fails on any violation, a clean-listed entry or a blank reason
-  (`test/contract/AssetBindingsCheck.java:451-476`), pinned by synthetic ratchet checks
+  (`test/contract/AssetBindingsCheck.java:453-478`), pinned by synthetic ratchet checks
   (`test/unit/AssetBindingsContractTest.java:712-718`).
   REGIONS: `clean corpus`, `bad syntax or trailing root`, `bad shaped or shapeless shape`, `unregistered type or factory`, `debt ratchet`.
   FOR: maintainer ruling 2026-12-25 «принимаю» on the Part B proposal block whose header he quoted verbatim, covering static recipe JSON format and factory-binding checkers, and maintainer ruling 2026-12-24 «при правках моделей и прочих ресурсов НЕ требуется запускать клиентские тесты, достаточно чекера корректности формата» (gloss: resource deltas are verified by static format and binding checkers, never by client or server boots).

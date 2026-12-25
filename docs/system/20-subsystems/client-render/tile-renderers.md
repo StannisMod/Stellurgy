@@ -213,9 +213,9 @@ throwing. That unit pin does not see OpenGL calls, real display-list compilation
 `AssetBindingsContractTest` (`testUnit`, plain JVM reading resource files and Java source, no client
 boot) checks every literal `new ResourceLocation` `.obj` path and every literal `renderOnly`/`renderPart`
 group argument against the groups of its single bound `.obj` (`INV-BCMP-11`, `backward-compat.md`;
-`test/contract/AssetBindingsCheck.java:805-850`), and checks static model JSON `parent`/texture/override
+`test/contract/AssetBindingsCheck.java:807-852`), and checks static model JSON `parent`/texture/override
 and blockstate `model` bindings plus explicit-domain Java texture literals (`INV-CLR-46`,
-`proxy-lifecycle.md`; `test/contract/AssetBindingsCheck.java:355-434,504-541,858-876`). Those are format
+`proxy-lifecycle.md`; `test/contract/AssetBindingsCheck.java:357-436,506-543,860-878`). Those are format
 and binding pins only. They do not pin `INV-CLR-29` through `INV-CLR-44`, whose `[T][BEH]` capture pins
 above remain with their existing `testClient` capture methods; those capture methods are not disabled
 and run when a client capture pass is requested rather than on every model or texture edit.

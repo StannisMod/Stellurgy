@@ -890,7 +890,7 @@ ordinary intent. A recycled dimension slot does not make a measurement valid in 
 
 The vendored physics tree ships its own seat family beside Stellurgy's pilot seat: a passenger-chair
 tile that spawns a mountable chair entity for its rider, and plain mountables that glue a body to a
-ship. Both are registered and player-reachable (`ValkyrienSkiesMod.java:225,232` registers the chair
+ship. Both are registered and player-reachable (`ValkyrienSkiesMod.java:216,223` registers the chair
 tile and block; `RegisterEvents.java:86,92` the entities), so their save keys are contractual here.
 
 | Key | Where | What |

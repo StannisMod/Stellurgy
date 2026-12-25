@@ -122,10 +122,10 @@ panels are placed by `client/HudLayout`, a pure function of the screen size each
   model for an unmapped item even when a `models/item` JSON exists. Every literal
   `new ModelResourceLocation("<path>")` inside `setCustomModelResourceLocation` also resolves after
   `#variant` stripping and lowercasing to an exact-case packaged `models/item/<path>.json`
-  (`test/contract/AssetBindingsCheck.java:879-962`). The holder-binding corpus check passes an empty debt
+  (`test/contract/AssetBindingsCheck.java:881-964`). The holder-binding corpus check passes an empty debt
   map to `applyDebt` (`test/unit/AssetBindingsContractTest.java:94`), so every registered holder field
   must be bound; `applyDebt` refuses unlisted violations and clean-listed or blank-reason debt entries
-  (`test/contract/AssetBindingsCheck.java:451-476,921-932`), pinned by synthetic ratchet checks
+  (`test/contract/AssetBindingsCheck.java:453-478,923-934`), pinned by synthetic ratchet checks
   (`test/unit/AssetBindingsContractTest.java:133-149`).
   REGIONS: `clean bound items`, `unbound registered item`, `missing or case-mismatched model file`, `debt ratchet`.
   FOR: maintainer ruling 2026-12-25 «принимаю» on the Part B proposal block whose header he quoted verbatim, covering the static item-binding and model-binding cross-checkers, and maintainer ruling 2026-12-24 «при правках моделей и прочих ресурсов НЕ требуется запускать клиентские тесты, достаточно чекера корректности формата» (gloss: resource deltas are verified by static format and binding checkers, never by client or server boots).
@@ -138,22 +138,62 @@ panels are placed by `client/HudLayout`, a pure function of the screen size each
   a packaged `textures/<path>.png`, every face/particle `#key` texture reference resolves under
   `ModelBlock`'s `missingno` semantics to either `missingno` (an allowed template placeholder, not a
   file) or a packaged `.png`, and every `overrides[].model` resolves to a packaged model JSON
-  (`test/contract/AssetBindingsCheck.java:111-141,355-434`). Every `blockstates/*.json` under
+  (`test/contract/AssetBindingsCheck.java:119-143,357-436`). Every `blockstates/*.json` under
   `src/main/resources/assets/` is one strict JSON object and its `model` strings (outside `textures`
   maps) resolve under Forge's `block/` + `models/` path rule to a packaged block model JSON, a `.obj`
-  in an `OBJLoader.addDomain` domain, or `forge:fluid`; blockstate `textures` maps feed custom OBJ
-  loaders and are outside this check (`test/contract/AssetBindingsCheck.java:478-541`). Explicit-domain
+  in an `OBJLoader.addDomain` domain, or `forge:fluid` (`test/contract/AssetBindingsCheck.java:480-543`);
+  blockstate variant keys and resolved variant texture sprites, including OBJ material replacements,
+  are judged under `INV-CLR-47`. Explicit-domain
   `domain:textures/...` `.png`/`.jpg` string literals in Java source resolve to exact-case packaged
-  files (`test/contract/AssetBindingsCheck.java:858-876`). Asset lookups compare lowercased
+  files (`test/contract/AssetBindingsCheck.java:860-878`). Asset lookups compare lowercased
   `ResourceLocation` paths against exact-case packaged relative paths, so a case-mismatched filename
   fails as a jar lookup fails. Nonconforming model files sit only in a reasoned debt map while blockstates
   and Java texture literals pass empty debt maps (`test/unit/AssetBindingsContractTest.java:235,256-257,263-264`);
   `applyDebt` refuses new violations, clean listed entries and stale entries
-  (`test/contract/AssetBindingsCheck.java:451-476`). This pins format and binding existence only,
+  (`test/contract/AssetBindingsCheck.java:453-478`). This pins format and binding existence only,
   never visual appearance. REGIONS: `clean corpus`, `bad model parent or texture`, `bad blockstate model`, `case mismatch`, `debt ratchet`.
   FOR: maintainer ruling 2026-12-25 «принимаю» on the Part B proposal block whose header he quoted verbatim, covering static model, texture and blockstate format/binding checkers, and maintainer ruling 2026-12-24 «при правках моделей и прочих ресурсов НЕ требуется запускать клиентские тесты, достаточно чекера корректности формата» (gloss: resource deltas are verified by static format and binding checkers, never by client or server boots).
   Pinned by `unit/AssetBindingsContractTest#packagedModelsBlockstatesAndTexturesBind` and
   `unit/AssetBindingsContractTest#modelAndBlockstateCheckerRefusesPlantedDefects`.
+- **INV-CLR-47 [T][SYS]** Blockstate variant expansion, variant texture sprite and required-variant law.
+  Every blockstate JSON under `src/main/resources/assets/` and
+  `valkyrienskies/src/main/resources/assets/` is one strict JSON object and expands into its Forge
+  `mapVariants` table without format errors (`test/contract/AssetBindingsCheck.java:1185-1203,1579-1747`).
+  In a Forge-1 file (`forge_marker` 1) `defaults` syncs into every variant; an array value lists
+  fully-defined variants (`[{}]` inherits `defaults` and an empty array `[]` is refused); an object
+  value whose first inner value is a JSON object is a condensed `property -> value -> variant` map
+  expanding to sorted, comma-joined `property=value` keys (nesting `down: [{}]` directly under a
+  top-level property name instead of `facing=down` produces one literal key `facing` and no `facing=...`
+  keys); an empty object `{}` in a `variants` value is refused because Forge's deserializer reads its
+  first entry unconditionally; a variant with no `model` after `defaults` sync (and no submodel parts)
+  is refused (`test/contract/AssetBindingsCheck.java:1204-1212,1469-1675`). Vanilla-format files expand
+  `variants` entries and refuse a file with neither `variants` entries nor non-empty `multipart`
+  (`test/contract/AssetBindingsCheck.java:1706-1746`). Each non-fluid variant `model` resolves to a
+  packaged `models/.../*.json` (or `.obj` below) after Forge's `block/` prefix; for a JSON model the
+  variant `textures` overrides merge over the model's own `textures`, and every non-`#` texture entry
+  key set by the variant names an exact-case packaged `textures/<path>.png`; a `forge:fluid` model takes
+  its textures from the `Fluid` and is exempt (`test/contract/AssetBindingsCheck.java:1213-1223,1228-1283`).
+  Forge-1 variant `textures` values starting with `#` must resolve one hop inside the synced variant
+  `textures` map (`test/contract/AssetBindingsCheck.java:1683-1698`). For a `.obj` child model its domain
+  is in `OBJLoader.addDomain` (literal `addDomain("...")` domains plus `valkyrienskies` from
+  `ValkyrienSkiesMod.MOD_ID`, `valkyrienskies/src/main/java/org/valkyrienskies/mod/proxy/ClientProxy.java:36`),
+  the `.obj` and its `mtllib` `.mtl` exist and parse, and every non-white material texture after Forge's
+  `makeLibWithReplacements` semantics — replaced only by a matching `#<material>` or `#<map_Kd path>`
+  (the `map_Kd` path without its `.png` suffix) key, never by an unrelated key — names an exact-case
+  packaged `.png`
+  (`test/contract/AssetBindingsCheck.java:1225-1227,1749-1885`). Required variant keys derived from code
+  bindings exist in the expanded table of a non-multipart blockstate
+  (`test/contract/AssetBindingsCheck.java:1295-1319`): every `registerFluidModel` target's
+  `ModelResourceLocation` variant (`stellurgy:fluid#<fluid name lowercased>` resolved from
+  `StellurgyBlocks` assignment → `StellurgyFluids` field → `new Fluid("<name>", ...)` constructor,
+  `test/contract/AssetBindingsCheck.java:1329-1382`) and the six `BlockHeatRadiator` `facing=...` states
+  plus `inventory` (`FACING` is its only blockstate property,
+  `src/main/java/dev/stannismod/stellurgy/block/BlockHeatRadiator.java:28,43-45`). Corpus checks pass
+  empty debt maps (`test/contract/AssetBindingsCheck.java:453-478`). Visual appearance is outside this law.
+  REGIONS: `clean variant corpus`, `variant format and model resolution`, `variant texture sprites`, `required state variants`.
+  FOR: maintainer ruling 2026-12-24 «при правках моделей и прочих ресурсов НЕ требуется запускать клиентские тесты, достаточно чекера корректности формата» (gloss: model and resource edits are verified by format and binding checkers without client or server boots).
+  Pinned by `unit/AssetBindingsContractTest#blockstateVariantsAndTexturesBind` and
+  `unit/AssetBindingsContractTest#blockstateVariantCheckerRefusesPlantedDefects`.
 
 ## Failure modes & edge cases
 
@@ -171,7 +211,7 @@ panels are placed by `client/HudLayout`, a pure function of the screen size each
 
 ## Test coverage
 
-- `INV-CLR-45`, `INV-CLR-46` → `unit/AssetBindingsContractTest` (`testUnit`, plain JVM reading source
+- `INV-CLR-45`, `INV-CLR-46`, `INV-CLR-47` → `unit/AssetBindingsContractTest` (`testUnit`, plain JVM reading source
   and resource files from disk; no client boot).
 - Runtime `ClientProxy` verbs have no unit test: the test-client bridge (`bootstrapTestClientBridge`)
   is what lets the harness drive a real client, and proxy behaviour is exercised indirectly by

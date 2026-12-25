@@ -65,24 +65,15 @@ public class ValkyrienSkiesMod {
 	/** @see #blocks */
 	public final List<Item> items = new ArrayList<>();
 	// MOD INFO CONSTANTS
-	// MOD_ID is "valkyrienskies". HOST_MOD_ID is the modid of the mod that actually owns VS's
-	// lifecycle and event-bus subscriptions now — Stellurgy.
-	//
-	// THIS COMMENT USED TO SAY MOD_ID WAS "the registry DOMAIN for VS blocks/items/entities and the
-	// assets path". IT IS NOT, AND MEASURING IT IS HOW A LIVE BUG WAS FOUND (2026-09-22). The domain
-	// is whatever each registration ASKS for, and the registrations here do not agree:
-	//   - TILE ENTITIES pass `new ResourceLocation(MOD_ID, …)` explicitly  -> valkyrienskies:…
-	//   - BLOCKS and ITEMS reach the registry through BaseBlock/BaseItem, which call
-	//     `setRegistryName(name)` with a BARE string -> Forge resolves it against the ACTIVE mod
-	//     container, which for a vendored mod is the HOST: stellurgy:…
-	//   - ASSETS sit under assets/valkyrienskies/, which is where neither of the above looks for a
-	//     block model.
-	// The client says both halves out loud on every boot: "Potentially Dangerous alternative prefix
-	// `valkyrienskies` for name `tile_captains_chair`, expected `stellurgy`" for the first,
-	// and "FileNotFoundException: stellurgy:models/item/vs_ship_tracker.json" for the second.
-	// Every block registered through BaseBlock therefore draws as the missing model. Not fixed here:
-	// the fix is an explicit domain or a moved asset root, and which one is a decision about where a
-	// vendored mod's assets live. `VendoredAssetDomainTest` pins the state until it is taken.
+	// MOD_ID is "valkyrienskies" - the registry domain for VS's blocks, items, tile entities and
+	// assets. HOST_MOD_ID is the modid of the host that owns VS's lifecycle and event-bus
+	// subscriptions (Stellurgy). BaseBlock and BaseItem pass MOD_ID explicitly to
+	// setRegistryName(MOD_ID, name) because a bare setRegistryName(name) resolves against the
+	// ACTIVE mod container (the host, Stellurgy), which would point blockstates and item models at
+	// assets/stellurgy/ while they sit in assets/valkyrienskies/. Registering under domain
+	// "valkyrienskies" inside Stellurgy's container makes Forge log "Potentially Dangerous
+	// alternative prefix `valkyrienskies` ... expected `stellurgy`" WARN lines; that is expected
+	// for a vendored domain and does not reject the registration.
 	public static final String MOD_ID = "valkyrienskies";
 	public static final String HOST_MOD_ID = Constants.modId;
 	static final String MOD_FINGERPRINT = "b308676914a5e7d99459c1d2fb298744387899a7";

@@ -934,4 +934,410 @@ public class AssetBindingsContractTest {
                 "pre-existing model texture stellurgy:items/combustionEngine names no packaged PNG; inventory rendering is supplied by blockstates/rocketmotor.json");
         return debt;
     }
+
+    @Test
+    @Pins("INV-CLR-47")
+    @Regions(of = "INV-CLR-47", value = {"clean variant corpus", "required state variants"})
+    @RedWitness(
+            member = "AssetBindingsCheck#blockstateVariantProblems",
+            note = "inverted the model JSON membership check in blockstateVariantProblems from !availableAssets.contains(modelAsset) to availableAssets.contains(modelAsset) so existing block model JSONs were reported missing",
+            fails = "java.lang.AssertionError: blockstate variant/texture violations: [blockstate variant violation: " +
+                "assets/affs/blockstates/admin_energy_source.json -- assets/affs/blockstates/admin_energy_source.json: " +
+                "variant 'inventory' model JSON missing: affs:block/admin_energy_source ...",
+            on = "2026-12-25")
+    public void blockstateVariantsAndTexturesBind() throws Exception {
+        File root = repoRoot();
+        Set<String> availableAssets = new TreeSet<>();
+        Map<String, String> referenceModels = new TreeMap<>();
+        loadVanillaAssets(availableAssets, referenceModels);
+        addModResourceAssets(root, availableAssets);
+
+        Map<String, String> javaSources = productionJavaSources(root);
+        Set<String> objDomains = objEnabledDomains(javaSources);
+        assertTrue("OBJ domains from literal addDomain calls include stellurgy and libvulpes",
+                objDomains.contains("stellurgy") && objDomains.contains("libvulpes"));
+        // Valkyrien Skies passes ValkyrienSkiesMod.MOD_ID.toLowerCase() rather than a string literal.
+        Path vsProxy = new File(root, "valkyrienskies/src/main/java/org/valkyrienskies/mod/proxy/ClientProxy.java").toPath();
+        assertTrue("VS ClientProxy source present", Files.isRegularFile(vsProxy));
+        assertTrue("VS ClientProxy registers OBJLoader domain from ValkyrienSkiesMod.MOD_ID",
+                AssetBindingsCheck.stripJavaComments(readUtf8(vsProxy)).contains("addDomain(ValkyrienSkiesMod.MOD_ID"));
+        objDomains.add("valkyrienskies");
+
+        final Map<String, String> diskModelTexts = new TreeMap<>();
+        for (String resRel : new String[]{"src/main/resources", "valkyrienskies/src/main/resources"}) {
+            Path assets = new File(root, resRel).toPath().resolve("assets");
+            if (!Files.isDirectory(assets)) {
+                continue;
+            }
+            for (Path domainDir : listSubdirectories(assets)) {
+                Path modelsDir = domainDir.resolve("models");
+                if (!Files.isDirectory(modelsDir)) {
+                    continue;
+                }
+                for (String suffix : new String[]{".json", ".obj", ".mtl"}) {
+                    for (Path f : listFiles(modelsDir, suffix)) {
+                        String rel = "assets/" + domainDir.getFileName().toString() + "/"
+                                + slash(domainDir.relativize(f).toString());
+                        diskModelTexts.put(rel, readUtf8(f));
+                    }
+                }
+            }
+        }
+        final Map<String, String> refModelsFinal = referenceModels;
+        AssetBindingsCheck.AssetTextSource texts = rel -> {
+            String s = diskModelTexts.get(rel);
+            if (s != null) {
+                return s;
+            }
+            if (rel.startsWith("assets/") && rel.endsWith(".json") && rel.contains("/models/")) {
+                String sub = rel.substring("assets/".length());
+                String dom = sub.substring(0, sub.indexOf('/'));
+                s = refModelsFinal.get(AssetBindingsCheck.modelKey(dom, sub.substring(dom.length() + 1)));
+                if (s != null) {
+                    return s;
+                }
+            }
+            try (InputStream in = AssetBindingsContractTest.class.getClassLoader().getResourceAsStream(rel)) {
+                return in == null ? null : readStreamUtf8(in);
+            } catch (IOException e) {
+                return null;
+            }
+        };
+
+        Map<String, String> bsJsonByRel = new TreeMap<>();
+        for (String resRel : new String[]{"src/main/resources", "valkyrienskies/src/main/resources"}) {
+            Path assets = new File(root, resRel).toPath().resolve("assets");
+            if (!Files.isDirectory(assets)) {
+                continue;
+            }
+            for (Path domainDir : listSubdirectories(assets)) {
+                Path bsDir = domainDir.resolve("blockstates");
+                if (!Files.isDirectory(bsDir)) {
+                    continue;
+                }
+                for (Path f : listFiles(bsDir, ".json")) {
+                    if (!f.getParent().equals(bsDir)) {
+                        continue; // Forge reads assets/<domain>/blockstates/<name>.json directly
+                    }
+                    String rel = slash(new File(root, resRel).toPath().relativize(f).toString());
+                    bsJsonByRel.put(rel, readUtf8(f));
+                }
+            }
+        }
+        assertTrue("blockstate corpus loaded from host and vendored asset roots (at least 150 files), was "
+                        + bsJsonByRel.size(), bsJsonByRel.size() >= 150);
+        for (String keyFile : new String[]{
+                "assets/stellurgy/blockstates/fluid.json",
+                "assets/stellurgy/blockstates/heatradiator.json",
+                "assets/valkyrienskies/blockstates/passenger_chair.json"}) {
+            assertTrue("expected blockstate in corpus: " + keyFile, bsJsonByRel.containsKey(keyFile));
+        }
+
+        Map<String, TreeSet<String>> merged = new TreeMap<>();
+        for (Map.Entry<String, String> e : bsJsonByRel.entrySet()) {
+            for (String p : AssetBindingsCheck.blockstateVariantProblems(e.getKey(), e.getValue(), availableAssets,
+                    objDomains, texts)) {
+                merged.computeIfAbsent(e.getKey(), k -> new TreeSet<>()).add(p);
+            }
+        }
+
+        // Vendored VS blockstate model strings and model JSONs also bind under OBJLoader's VS domain.
+        Path vsAssetsRoot = new File(root, "valkyrienskies/src/main/resources/assets/valkyrienskies").toPath();
+        Map<String, String> vsModels = new TreeMap<>();
+        for (Path f : listFiles(vsAssetsRoot.resolve("models"), ".json")) {
+            String relAfterDomain = slash(vsAssetsRoot.relativize(f).toString());
+            vsModels.put(AssetBindingsCheck.modelKey("valkyrienskies", relAfterDomain), readUtf8(f));
+        }
+        assertFalse("VS model JSONs found", vsModels.isEmpty());
+        AssetBindingsCheck.ModelIndex vsIndex = new AssetBindingsCheck.ModelIndex(vsModels, referenceModels, availableAssets);
+        Map<String, List<String>> vsModelProbs = AssetBindingsCheck.modelProblemsByLabel(vsIndex);
+        List<String> vsModelFailures = AssetBindingsCheck.applyDebt(vsModelProbs,
+                Collections.<String, String>emptyMap(), "VS model");
+        assertTrue("VS model JSON format violations: " + vsModelFailures, vsModelFailures.isEmpty());
+
+        // Required variant keys: FluidStateMapper fluids from production Java bindings, and BlockHeatRadiator FACING states.
+        String clientProxySrc = javaSources.get("dev/stannismod/stellurgy/client/ClientProxy.java");
+        String stellurgySrc = javaSources.get("dev/stannismod/stellurgy/Stellurgy.java");
+        assertNotNull(clientProxySrc);
+        assertNotNull(stellurgySrc);
+        Map<String, Set<String>> fluidReq = AssetBindingsCheck.fluidModelRequiredVariants(clientProxySrc, stellurgySrc);
+        Set<String> fluidVariants = fluidReq.get("stellurgy:fluid");
+        assertNotNull("fluid model required variants resolved for stellurgy:fluid", fluidVariants);
+        assertTrue("all six known fluid variants expected in required set, got " + fluidVariants,
+                fluidVariants.containsAll(Arrays.asList("carbon_dioxide", "enrichedlava", "hydrazine",
+                        "hydrogen", "nitrogen", "oxygen")));
+        for (Map.Entry<String, Set<String>> en : fluidReq.entrySet()) {
+            String bsLoc = en.getKey();
+            String dom = bsLoc.substring(0, bsLoc.indexOf(':'));
+            String path = bsLoc.substring(bsLoc.indexOf(':') + 1);
+            String rel = "assets/" + dom + "/blockstates/" + path + ".json";
+            String json = bsJsonByRel.get(rel);
+            assertNotNull("blockstate file for fluid state mapper: " + rel, json);
+            for (String p : AssetBindingsCheck.missingVariantKeysProblems(rel, json, en.getValue(), false)) {
+                merged.computeIfAbsent(rel, k -> new TreeSet<>()).add(p);
+            }
+        }
+
+        String radiatorJava = AssetBindingsCheck.stripJavaComments(javaSources.get(
+                "dev/stannismod/stellurgy/block/BlockHeatRadiator.java") == null ? "" :
+                javaSources.get("dev/stannismod/stellurgy/block/BlockHeatRadiator.java"));
+        assertTrue("BlockHeatRadiator declares facing PropertyDirection",
+                radiatorJava.contains("PropertyDirection.create(\"facing\")"));
+        String radiatorBsRel = "assets/stellurgy/blockstates/heatradiator.json";
+        for (String p : AssetBindingsCheck.missingVariantKeysProblems(radiatorBsRel, bsJsonByRel.get(radiatorBsRel),
+                new TreeSet<>(Arrays.asList("facing=down", "facing=up", "facing=north", "facing=south",
+                        "facing=west", "facing=east", "inventory")), false)) {
+            merged.computeIfAbsent(radiatorBsRel, k -> new TreeSet<>()).add(p);
+        }
+
+        Map<String, List<String>> byKey = new TreeMap<>();
+        for (Map.Entry<String, TreeSet<String>> en : merged.entrySet()) {
+            byKey.put(en.getKey(), new ArrayList<>(en.getValue()));
+        }
+        List<String> failures = AssetBindingsCheck.applyDebt(byKey, Collections.<String, String>emptyMap(),
+                "blockstate variant");
+        assertTrue("blockstate variant/texture violations: " + failures, failures.isEmpty());
+    }
+
+    @Test
+    @Pins("INV-CLR-47")
+    @Regions(of = "INV-CLR-47", value = {"variant format and model resolution", "variant texture sprites",
+            "required state variants"})
+    @RedWitness(
+            member = "AssetBindingsCheck#missingVariantKeysProblems",
+            note = "changed the required variant check in missingVariantKeysProblems from if (!table.variants.containsKey(rk)) to if (false && !table.variants.containsKey(rk)) so missing required variants are never reported",
+            fails = "java.lang.AssertionError: misnested facing map lacks facing=down in expanded variants",
+            on = "2026-12-25")
+    public void blockstateVariantCheckerRefusesPlantedDefects() throws Exception {
+        Map<String, String> textsMap = new TreeMap<>();
+        Set<String> available = new TreeSet<>(Arrays.asList(
+                "assets/minecraft/models/block/cube_all.json",
+                "assets/minecraft/textures/block/stone.png",
+                "assets/stellurgy/models/block/material.obj",
+                "assets/stellurgy/models/block/material.mtl",
+                "assets/stellurgy/models/block/missingmtl.obj",
+                "assets/stellurgy/textures/models/base.png",
+                "assets/stellurgy/textures/models/repl.png"));
+        textsMap.put("assets/minecraft/models/block/cube_all.json", "{\"textures\":{\"all\":\"minecraft:block/stone\"}}");
+        textsMap.put("assets/stellurgy/models/block/material.obj", "mtllib material.mtl\no Cube\n");
+        textsMap.put("assets/stellurgy/models/block/material.mtl", "newmtl Material\nKd 0.8 0.8 0.8\nmap_Kd stellurgy:models/base\n");
+        textsMap.put("assets/stellurgy/models/block/missingmtl.obj", "mtllib no_such_material.mtl\n");
+        AssetBindingsCheck.AssetTextSource texts = textsMap::get;
+        Set<String> objDomains = new TreeSet<>(Collections.singleton("stellurgy"));
+
+        String cleanDefaults = "{\"forge_marker\":1,\"defaults\":{\"model\":\"minecraft:cube_all\","
+                + "\"textures\":{\"all\":\"minecraft:block/stone\"}},\"variants\":{\"normal\":[{}],\"inventory\":[{\"y\":90}]}}";
+        assertTrue("defaults model/textures reach array-form specified variants",
+                AssetBindingsCheck.blockstateVariantProblems("clean", cleanDefaults, available, objDomains, texts).isEmpty());
+        assertTrue("defaults-fed normal and inventory variants exist in mapVariants",
+                AssetBindingsCheck.missingVariantKeysProblems("clean", cleanDefaults,
+                        new TreeSet<>(Arrays.asList("normal", "inventory")), false).isEmpty());
+
+        String cleanCondensed = "{\"forge_marker\":1,\"defaults\":{\"model\":\"minecraft:cube_all\","
+                + "\"textures\":{\"all\":\"minecraft:block/stone\"}},\"variants\":{\"facing\":{\"down\":{},"
+                + "\"up\":{\"y\":180}},\"inventory\":{\"model\":\"minecraft:cube_all\"}}}";
+        assertTrue("condensed variant objects expand and inherit defaults",
+                AssetBindingsCheck.blockstateVariantProblems("condensed", cleanCondensed, available, objDomains, texts).isEmpty());
+        assertTrue("condensed permutation keys match DefaultStateMapper spelling",
+                AssetBindingsCheck.missingVariantKeysProblems("condensed", cleanCondensed,
+                        new TreeSet<>(Arrays.asList("facing=down", "facing=up", "inventory")), false).isEmpty());
+
+        String cleanObjReplace = "{\"forge_marker\":1,\"variants\":{\"normal\":{\"model\":\"stellurgy:material.obj\","
+                + "\"textures\":{\"#Material\":\"stellurgy:models/repl\"}},\"inventory\":"
+                + "{\"model\":\"stellurgy:material.obj\",\"textures\":{\"#None\":\"stellurgy:models/never_used\"}}}}";
+        assertTrue("matching #Material replacement and non-matching #None override both resolve existing PNGs",
+                AssetBindingsCheck.blockstateVariantProblems("objclean", cleanObjReplace, available, objDomains, texts).isEmpty());
+
+        List<String> nested = AssetBindingsCheck.blockstateVariantProblems("nested",
+                "{\"forge_marker\":1,\"variants\":{\"facing\":{\"down\":[{}],\"up\":[{}]},\"inventory\":[{}]}}",
+                available, objDomains, texts);
+        assertHasProblemContaining(nested, "ONE Variant object");
+        assertFalse("misnested facing map lacks facing=down in expanded variants",
+                AssetBindingsCheck.missingVariantKeysProblems("nested",
+                        "{\"forge_marker\":1,\"variants\":{\"facing\":{\"down\":[{}],\"up\":[{}]},\"inventory\":[{}]}}",
+                        new TreeSet<>(Arrays.asList("facing=down", "inventory")), false).isEmpty());
+
+        assertFalse("empty {} variant value fails",
+                AssetBindingsCheck.blockstateVariantProblems("emptyobj",
+                        "{\"forge_marker\":1,\"variants\":{\"normal\":{}}}", available, objDomains, texts).isEmpty());
+        assertFalse("empty [] variant array fails",
+                AssetBindingsCheck.blockstateVariantProblems("emptyarr",
+                        "{\"forge_marker\":1,\"variants\":{\"normal\":[]}}", available, objDomains, texts).isEmpty());
+        assertHasProblemContaining(AssetBindingsCheck.blockstateVariantProblems("nomodel",
+                "{\"forge_marker\":1,\"variants\":{\"normal\":[{}]}}", available, objDomains, texts),
+                "resolves to missing model");
+        assertHasProblemContaining(AssetBindingsCheck.blockstateVariantProblems("missingmodel",
+                "{\"forge_marker\":1,\"variants\":{\"normal\":{\"model\":\"minecraft:no_such_model\"}}}",
+                available, objDomains, texts), "model JSON missing");
+        assertHasProblemContaining(AssetBindingsCheck.blockstateVariantProblems("missingtex",
+                "{\"forge_marker\":1,\"variants\":{\"normal\":{\"model\":\"minecraft:cube_all\",\"textures\":"
+                        + "{\"all\":\"libvulpes:blocks/no_such_tex\"}}}}", available, objDomains, texts),
+                "assets/libvulpes/textures/blocks/no_such_tex.png");
+        assertHasProblemContaining(AssetBindingsCheck.blockstateVariantProblems("badhashref",
+                "{\"forge_marker\":1,\"variants\":{\"normal\":{\"model\":\"minecraft:cube_all\",\"textures\":"
+                        + "{\"front\":\"#undefined_key\"}}}}", available, objDomains, texts), "cannot be resolved");
+        assertHasProblemContaining(AssetBindingsCheck.blockstateVariantProblems("objbadrepl",
+                "{\"forge_marker\":1,\"variants\":{\"normal\":{\"model\":\"stellurgy:material.obj\",\"textures\":"
+                        + "{\"#Material\":\"stellurgy:models/no_repl\"}}}}", available, objDomains, texts),
+                "assets/stellurgy/textures/models/no_repl.png");
+        assertHasProblemContaining(AssetBindingsCheck.blockstateVariantProblems("objwrongdomain",
+                "{\"forge_marker\":1,\"variants\":{\"normal\":{\"model\":\"other:material.obj\"}}}",
+                available, objDomains, texts), "without OBJLoader addDomain");
+        assertHasProblemContaining(AssetBindingsCheck.blockstateVariantProblems("objmissingmtl",
+                "{\"forge_marker\":1,\"variants\":{\"normal\":{\"model\":\"stellurgy:missingmtl.obj\"}}}",
+                available, objDomains, texts), "missing .mtl");
+        assertFalse("vanilla variant without model fails",
+                AssetBindingsCheck.blockstateVariantProblems("vanillanomodel",
+                        "{\"variants\":{\"normal\":{}}}", available, objDomains, texts).isEmpty());
+        assertFalse("vanilla blockstate with neither variants nor multipart fails",
+                AssetBindingsCheck.blockstateVariantProblems("vanillaempty", "{\"variants\":{}}",
+                        available, objDomains, texts).isEmpty());
+
+        List<String> reqMissing = AssetBindingsCheck.missingVariantKeysProblems("req",
+                "{\"variants\":{\"oxygen\":{\"model\":\"minecraft:cube_all\"}}}",
+                new TreeSet<>(Arrays.asList("carbon_dioxide", "oxygen")), false);
+        assertEquals("exactly the one missing required variant fails", 1, reqMissing.size());
+        assertHasProblemContaining(reqMissing, "carbon_dioxide");
+
+        String multipartOnly = "{\"multipart\":[{\"when\":{\"connected\":\"true\"},\"apply\":{\"model\":\"minecraft:cube_all\"}}]}";
+        assertTrue("multipart blockstate allows block variants absent from variants map when allowed",
+                AssetBindingsCheck.missingVariantKeysProblems("mp", multipartOnly,
+                        Collections.singleton("facing=north"), true).isEmpty());
+        assertFalse("non-multipart caller still requires the key when multipart is present",
+                AssetBindingsCheck.missingVariantKeysProblems("mp", multipartOnly,
+                        Collections.singleton("facing=north"), false).isEmpty());
+
+        String cpJava = "class ClientProxy { void m() { registerFluidModel((IFluidBlock) StellurgyBlocks.blockFooFluid); "
+                + "ModelResourceLocation mrl = new ModelResourceLocation(\"stellurgy:fluid\", fluidBlock.getFluid().getName()); } }";
+        String stJava = "class Stellurgy { void m() { StellurgyFluids.fluidFoo = new Fluid(\"fooBar\", null, null); "
+                + "StellurgyBlocks.blockFooFluid = new BlockFluid(StellurgyFluids.fluidFoo, mat); } }";
+        Map<String, Set<String>> syntheticFluid = AssetBindingsCheck.fluidModelRequiredVariants(cpJava, stJava);
+        assertEquals("fluidModelRequiredVariants maps block -> fluid field -> Fluid name lowercased",
+                Collections.singleton("foobar"), syntheticFluid.get("stellurgy:fluid"));
+    }
+
+    @Test
+    @Pins("INV-VSK-51")
+    @Regions(of = "INV-VSK-51", value = {"vs explicit registry domain", "vs blockstate variant coverage"})
+    @RedWitness(
+            member = "BaseBlock#BaseBlock",
+            note = "changed BaseBlock constructor this.setRegistryName(ValkyrienSkiesMod.MOD_ID, name) to bare this.setRegistryName(name) so VS blocks take the active host container's stellurgy domain",
+            fails = "java.lang.AssertionError: BaseBlock must register with setRegistryName(ValkyrienSkiesMod.MOD_ID, name)",
+            on = "2026-12-25")
+    public void vendoredVsBlocksAndItemsRegisterInTheirAssetDomain() throws Exception {
+        String vsAssets = "valkyrienskies/src/main/resources/assets/valkyrienskies";
+        String vsBase = "valkyrienskies/src/main/java/org/valkyrienskies/mod/common/";
+        File root = repoRoot();
+        assertTrue("repository root with vendored assets not found", root != null);
+
+        String modSrc = AssetBindingsCheck.stripJavaComments(readUtf8(new File(root, vsBase + "ValkyrienSkiesMod.java").toPath()));
+        Matcher idm = Pattern.compile("MOD_ID\\s*=\\s*\"([^\"]+)\"").matcher(modSrc);
+        assertTrue("ValkyrienSkiesMod.MOD_ID string constant found", idm.find());
+        String modId = idm.group(1);
+        assertEquals("valkyrienskies", modId);
+
+        String bb = AssetBindingsCheck.stripJavaComments(readUtf8(new File(root, vsBase + "util/BaseBlock.java").toPath()));
+        String bi = AssetBindingsCheck.stripJavaComments(readUtf8(new File(root, vsBase + "util/BaseItem.java").toPath()));
+        assertTrue("BaseBlock must register with setRegistryName(ValkyrienSkiesMod.MOD_ID, name)",
+                bb.contains("setRegistryName(ValkyrienSkiesMod.MOD_ID, name)"));
+        assertFalse("BaseBlock must not use bare setRegistryName(name), which takes the active host domain",
+                bb.contains("setRegistryName(name)"));
+        assertTrue("BaseItem must register with setRegistryName(ValkyrienSkiesMod.MOD_ID, name)",
+                bi.contains("setRegistryName(ValkyrienSkiesMod.MOD_ID, name)"));
+        assertFalse("BaseItem must not use bare setRegistryName(name), which takes the active host domain",
+                bi.contains("setRegistryName(name)"));
+
+        File bsDir = new File(root, vsAssets + "/blockstates");
+        File[] bsFiles = bsDir.listFiles();
+        assertTrue("vendored blockstate directory readable and non-empty", bsFiles != null && bsFiles.length >= 4);
+        Set<String> bsNames = new TreeSet<>();
+        for (File f : bsFiles) {
+            if (f.isFile() && f.getName().endsWith(".json")) {
+                bsNames.add(f.getName());
+            }
+        }
+        assertTrue("at least four vendored blockstate JSONs present", bsNames.size() >= 4);
+        for (String expected : new String[]{"captains_chair.json", "passenger_chair.json",
+                "boat_chair.json", "vs_water_pump.json"}) {
+            assertTrue("expected vendored blockstate present in valkyrienskies domain: " + expected,
+                    bsNames.contains(expected));
+        }
+
+        List<String> failures = new ArrayList<>();
+        Set<String> chairKeys = new TreeSet<>(Arrays.asList("facing=north", "facing=south",
+                "facing=east", "facing=west", "inventory"));
+        for (String chair : new String[]{"captains_chair", "passenger_chair", "boat_chair"}) {
+            String rel = vsAssets + "/blockstates/" + chair + ".json";
+            String label = "assets/" + modId + "/blockstates/" + chair + ".json";
+            failures.addAll(AssetBindingsCheck.missingVariantKeysProblems(label,
+                    readUtf8(new File(root, rel).toPath()), chairKeys, false));
+        }
+        failures.addAll(AssetBindingsCheck.missingVariantKeysProblems(
+                "assets/" + modId + "/blockstates/vs_water_pump.json",
+                readUtf8(new File(root, vsAssets + "/blockstates/vs_water_pump.json").toPath()),
+                new TreeSet<>(Arrays.asList("normal", "inventory")), false));
+        assertTrue("VS blockstates supply all DefaultStateMapper and inventory variant keys: " + failures,
+                failures.isEmpty());
+
+        assertTrue("ship tracker item model exists under valkyrienskies domain",
+                new File(root, vsAssets + "/models/item/vs_ship_tracker.json").isFile());
+    }
+
+    @Test
+    @Pins("INV-LVP-43")
+    @Regions(of = "INV-LVP-43", value = {"material mrl domain field", "registry domain consistency"})
+    @RedWitness(
+            member = "MaterialRegistry#registerOres",
+            note = "replaced the block branch's oreName = registryDomain + \":\" + oreName with a literal \"libvulpes:\" prefix in MaterialRegistry so its MRL domain diverges from its block registration domain",
+            fails = "java.lang.AssertionError: all 3 model MRL prefixes in MaterialRegistry must use registryDomain expected:<3> but was:<2>",
+            on = "2026-12-25")
+    public void materialRegistryModelMrlsUseTheirRegistryDomain() throws Exception {
+        File root = repoRoot();
+        assertTrue("repository root not found", root != null);
+        String mrPath = "src/main/java/dev/stannismod/stellurgy/libvulpes/api/material/MaterialRegistry.java";
+        String mr = AssetBindingsCheck.stripJavaComments(readUtf8(new File(root, mrPath).toPath()));
+        assertFalse("MaterialRegistry must not derive model MRL domains from the active mod container",
+                mr.contains("activeModContainer"));
+        assertEquals("all 3 model MRL prefixes in MaterialRegistry must use registryDomain",
+                3, countOccurrences(mr, "oreName = registryDomain + \":\" + oreName;"));
+        assertEquals("all 3 MaterialRegistry model bindings pass the prefixed name as inventory MRL",
+                3, countOccurrences(mr,
+                        "setCustomModelResourceLocation(itemBlock, j, new ModelResourceLocation(oreName, \"inventory\"))"));
+        assertTrue("MaterialRegistry must register ore/metal/coil blocks under the same registryDomain",
+                countOccurrences(mr, "setRegistryName(registryDomain,") >= 3);
+
+        String lv = AssetBindingsCheck.stripJavaComments(readUtf8(new File(root,
+                "src/main/java/dev/stannismod/stellurgy/libvulpes/LibVulpes.java").toPath()));
+        assertTrue("LibVulpes constructs MaterialRegistry with its own REGISTRY_DOMAIN",
+                lv.contains("new MaterialRegistry(REGISTRY_DOMAIN)"));
+        String st = AssetBindingsCheck.stripJavaComments(readUtf8(new File(root,
+                "src/main/java/dev/stannismod/stellurgy/Stellurgy.java").toPath()));
+        assertTrue("Stellurgy constructs MaterialRegistry with Constants.modId",
+                st.contains("new MaterialRegistry(Constants.modId)"));
+
+        File lvItemModels = new File(root, "src/main/resources/assets/libvulpes/models/item");
+        for (String prefix : new String[]{"ore", "block", "coil"}) {
+            File[] matching = lvItemModels.listFiles((dir, name) ->
+                    name.startsWith(prefix) && name.endsWith(".json"));
+            assertTrue("libvulpes models/item must contain " + prefix + "*.json for libvulpes MaterialRegistry MRLs",
+                    matching != null && matching.length > 0);
+        }
+        assertTrue("Stellurgy MaterialRegistry block metal models exist under stellurgy domain",
+                new File(root, "src/main/resources/assets/stellurgy/models/item/blocktitaniumaluminide.json").isFile()
+                        && new File(root, "src/main/resources/assets/stellurgy/models/item/blocktitaniumiridium.json").isFile());
+        for (String sample : new String[]{"orealuminum.json", "blockaluminum.json", "coilaluminum.json"}) {
+            assertTrue("libvulpes item model present for libvulpes MaterialRegistry MRL: " + sample,
+                    new File(lvItemModels, sample).isFile());
+        }
+    }
+
+    private static int countOccurrences(String haystack, String needle) {
+        int count = 0;
+        int idx = 0;
+        while ((idx = haystack.indexOf(needle, idx)) >= 0) {
+            count++;
+            idx += needle.length();
+        }
+        return count;
+    }
 }

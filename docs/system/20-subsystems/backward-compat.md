@@ -144,7 +144,7 @@ geometry (`WavefrontObject.java:41-46`); instances are held by renderers (`Rende
   REGIONS: `stellurgy OBJ assets`, `libvulpes OBJ assets`, `valkyrienskies OBJ assets`. FOR: INV-CLR-17 — the models shipped with the mod are sound inputs to the renderer's group draw paths.
 - **INV-BCMP-11 [T][SYS]** Renderer `.obj` and literal group-selector bindings. Every literal
   `new ResourceLocation("<domain>:<path>.obj")` in Java source resolves to a packaged `.obj` asset at
-  its lowercased path under exact case (`test/contract/AssetBindingsCheck.java:827-850`). Every literal
+  its lowercased path under exact case (`test/contract/AssetBindingsCheck.java:829-852`). Every literal
   group name passed to `renderOnly("…")` or `renderPart("…")` (`WavefrontObject.java:328-356`, which
   match case-insensitively) names a group that `WavefrontObject` builds from the single `.obj` bound to
   its receiver — an `o `/`g ` group line accepted by its group-line pattern after whitespace collapsing
@@ -153,7 +153,7 @@ geometry (`WavefrontObject.java:41-46`); instances are held by renderers (`Rende
   any group (`WavefrontObject.java:227-245`) — and the receiver's binding is static and unambiguous:
   a literal model assignment, or a constructor-parameter model for which constructor invocations pass
   one distinct `.obj` literal. A literal group call on a receiver bound to zero or more than one
-  `.obj` is reported, never silently skipped (`test/contract/AssetBindingsCheck.java:550-566,738-824`).
+  `.obj` is reported, never silently skipped (`test/contract/AssetBindingsCheck.java:552-568,740-826`).
   This pins selector and file existence only, not visual appearance or frame drawing.
   REGIONS: `bound groups in packaged obj`, `missing group or unbound receiver`, `missing obj resource`.
   FOR: maintainer ruling 2026-12-25 «принимаю» on the Part B proposal block whose header he quoted verbatim, covering static `.obj` path and render group checkers, and maintainer ruling 2026-12-24 «при правках моделей и прочих ресурсов НЕ требуется запускать клиентские тесты, достаточно чекера корректности формата» (gloss: resource deltas are verified by static format and binding checkers, never by client or server boots).

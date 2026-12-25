@@ -1,6 +1,7 @@
 package dev.stannismod.stellurgy.test.contract;
 
 import com.google.gson.Gson;
+import com.google.gson.JsonArray;
 import com.google.gson.JsonElement;
 import com.google.gson.JsonObject;
 import com.google.gson.JsonPrimitive;
@@ -13,6 +14,7 @@ import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.Collections;
 import java.util.HashSet;
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
@@ -1144,5 +1146,754 @@ public final class AssetBindingsCheck {
             out.add(fd + ":" + en.getKey().toLowerCase(Locale.ROOT));
         }
         return out;
+    }
+
+    /**
+     * Supplies text of a packaged asset ({@code assets/...}) to pure checks that must read child
+     * model, {@code .obj} or {@code .mtl} contents. The checker never touches files itself; returns
+     * {@code null} when the asset cannot be read.
+     */
+    public interface AssetTextSource {
+        String textOf(String assetRelPath);
+    }
+
+    /**
+     * Variant-resolution and variant-texture law for one {@code blockstates/*.json} file, mirroring
+     * {@code BlockStateLoader}, {@code ForgeBlockStateV1}, vanilla {@code ModelBlockDefinition} and
+     * {@code WeightedRandomModel}/{@code ForgeVariant} child loading:
+     * <ul>
+     *   <li>one strict JSON object; Forge-1 {@code variants} object present; vanilla files rejected by
+     *       {@code ModelBlockDefinition} (neither non-empty {@code variants} nor non-empty
+     *       {@code multipart}) refused;</li>
+     *   <li>Forge-1 {@code variants} entry values parse without throwing: no empty {@code {}}
+     *       ({@code NoSuchElementException} on the first entry), no non-object inner condensed values,
+     *       no empty arrays, and no nested object treated as a single Variant whose keys Forge drops
+     *       (miswritten condensed map such as {@code "facing": {"down": [{}]}});</li>
+     *   <li>{@code mapVariants} expansion (sorted condensed permutations, {@code specified} override
+     *       and inheritance, then {@code defaults} sync and one-hop {@code #texture} map references)
+     *       matches {@code ForgeBlockStateV1.Deserializer};</li>
+     *   <li>every resolved variant model is non-missing and loads (existing block model JSON or an
+     *       {@code .obj} in an OBJLoader domain; {@code forge:fluid} is the fluid loader target), and
+     *       every non-{@code #} texture sprite the loaded model requests (vanilla
+     *       {@code retexture} + {@code getTextures()}, or {@code OBJModel} {@code .mtl} materials after
+     *       {@code makeLibWithReplacements}) exists as a packaged {@code .png}.</li>
+     * </ul>
+     * Submodel part inner {@code model} strings and model JSON {@code parent}/{@code textures} laws
+     * remain covered by {@link #blockstateProblems} and {@link #modelProblems}. Does not compute
+     * block {@code IBlockState} sets or render appearance.
+     */
+    public static List<String> blockstateVariantProblems(String label, String jsonText,
+                                                         Set<String> availableAssets,
+                                                         Set<String> objEnabledDomains,
+                                                         AssetTextSource texts) {
+        List<String> parseErrs = new ArrayList<>();
+        JsonObject root = readSingleObject(jsonText, parseErrs);
+        Set<String> out = new TreeSet<>();
+        if (root == null) {
+            for (String e : parseErrs) {
+                out.add(label + ": " + e);
+            }
+            return new ArrayList<>(out);
+        }
+        Set<String> variantKeysAllowed = forgeVariantFieldNames();
+        VariantTable table = expandBlockstateVariants(root, label, variantKeysAllowed, true);
+
+        for (String e : table.problems) {
+            out.add(label + ": " + e);
+        }
+        for (Map.Entry<String, List<BsVariant>> en : table.variants.entrySet()) {
+            String key = en.getKey();
+            for (BsVariant v : en.getValue()) {
+                if (v.model == null || "builtin".equals(splitLocation(v.model)[0])) {
+                    if (!v.hasParts) {
+                        out.add(label + ": variant '" + key + "' resolves to missing model (no model on the variant or in defaults)");
+                    }
+                    continue;
+                }
+                String[] ml = splitLocation(v.model);
+                String md = ml[0];
+                String locPath = ml[1];
+                String actualPath = locPath.startsWith("builtin/") ? locPath : "models/" + locPath;
+
+                if ("forge".equals(md) && ("fluid".equals(actualPath) || "models/block/fluid".equals(actualPath)
+                        || "models/item/fluid".equals(actualPath))) {
+                    // ModelFluid.FluidLoader returns ModelFluid whose getTextures() come from the Fluid,
+                    // not from blockstate variant textures.
+                    continue;
+                }
+
+                if (actualPath.endsWith(".obj")) {
+                    checkObjVariantChild(label, key, md, actualPath, v.textures, availableAssets,
+                            objEnabledDomains, texts, out);
+                } else {
+                    String modelAsset = "assets/" + md + "/" + actualPath + ".json";
+                    if (!availableAssets.contains(modelAsset)) {
+                        out.add(label + ": variant '" + key + "' model JSON missing: " + v.model
+                                + " (expected exact-case " + modelAsset + ")");
+                        continue;
+                    }
+                    if (texts != null) {
+                        String modelText = texts.textOf(modelAsset);
+                        List<String> mErrs = new ArrayList<>();
+                        JsonObject modelObj = modelText == null ? null : readSingleObject(modelText, mErrs);
+                        if (modelObj == null) {
+                            out.add(label + ": variant '" + key + "' referenced model JSON unreadable: " + modelAsset);
+                        } else {
+                            Map<String, String> modelTex = stringMap(modelObj.get("textures"));
+                            Map<String, String> newTex = new LinkedHashMap<>(modelTex);
+                            if (!v.textures.isEmpty()) {
+                                // VanillaModelWrapper.retexture (ModelLoader.java:519-571)
+                                for (Map.Entry<String, String> te : v.textures.entrySet()) {
+                                    if ("".equals(te.getValue())) {
+                                        newTex.remove(te.getKey());
+                                    } else {
+                                        newTex.put(te.getKey(), te.getValue());
+                                    }
+                                }
+                                Map<String, String> remapped = new TreeMap<>();
+                                for (Map.Entry<String, String> ne : newTex.entrySet()) {
+                                    String val = ne.getValue();
+                                    if (val != null && val.startsWith("#")) {
+                                        String k = val.substring(1);
+                                        if (newTex.containsKey(k)) {
+                                            remapped.put(ne.getKey(), newTex.get(k));
+                                        }
+                                    }
+                                }
+                                newTex.putAll(remapped);
+                            }
+                            Set<String> reportedTex = new TreeSet<>();
+                            for (Map.Entry<String, String> ne : newTex.entrySet()) {
+                                if (!v.textures.containsKey(ne.getKey())) {
+                                    continue; // model's own textures are judged by modelProblems
+                                }
+                                String s = ne.getValue();
+                                if (s == null || s.isEmpty() || s.startsWith("#") || !reportedTex.add(s)) {
+                                    continue;
+                                }
+                                String[] d = splitLocation(s);
+                                String texAsset = "assets/" + d[0] + "/textures/" + d[1] + ".png";
+                                if (!availableAssets.contains(texAsset)) {
+                                    out.add(label + ": variant '" + key + "' texture '" + s
+                                            + "' names no packaged PNG (expected " + texAsset + ")");
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+        return new ArrayList<>(out);
+    }
+
+    /**
+     * Required model variant keys (as {@code ModelResourceLocation.getVariant()} lowercased strings
+     * from an {@code IStateMapper} or fluid mesh registration) must be present in the blockstate's
+     * expanded {@code mapVariants}, unless {@code allowMultipart} is true and the blockstate carries a
+     * non-empty vanilla {@code multipart} section (which {@code VariantLoader} falls back to).
+     */
+    public static List<String> missingVariantKeysProblems(String label, String jsonText,
+                                                          Set<String> requiredVariantKeys,
+                                                          boolean allowMultipart) {
+        List<String> parseErrs = new ArrayList<>();
+        JsonObject root = readSingleObject(jsonText, parseErrs);
+        Set<String> out = new TreeSet<>();
+        if (root == null) {
+            for (String e : parseErrs) {
+                out.add(label + ": " + e);
+            }
+            return new ArrayList<>(out);
+        }
+        VariantTable table = expandBlockstateVariants(root, label, forgeVariantFieldNames(), false);
+        for (String req : requiredVariantKeys) {
+            String rk = req.toLowerCase(Locale.ROOT);
+            if (!table.variants.containsKey(rk)) {
+                if (allowMultipart && table.usableMultipart) {
+                    continue;
+                }
+                out.add(label + ": required variant '" + rk + "' missing from expanded blockstate variants ("
+                        + table.variants.size() + " keys present)");
+            }
+        }
+        return new ArrayList<>(out);
+    }
+
+    /**
+     * Required variant keys per blockstate location ({@code domain:path}, e.g. {@code stellurgy:fluid})
+     * produced by the fluid model binding: {@code registerFluidModel(... StellurgyBlocks.<field>)}
+     * calls in the client proxy mapped through the block's {@code StellurgyFluids.<fluidField>}
+     * constructor to its {@code new Fluid("<name>", ...)} name. The variant string is
+     * {@code <name>} lowercased, because {@code FluidStateMapper} returns
+     * {@code new ModelResourceLocation("<domain>:fluid", fluid.getName())} for every block state.
+     */
+    public static Map<String, Set<String>> fluidModelRequiredVariants(String clientProxyJava,
+                                                                      String stellurgyJava) {
+        Map<String, Set<String>> out = new TreeMap<>();
+        Map<String, String> blockFieldToFluidName = new TreeMap<>();
+
+        String st = stripJavaComments(stellurgyJava);
+        Pattern blockAssign = Pattern.compile(
+                "StellurgyBlocks\\.(\\w+)\\s*=\\s*new\\s+\\w+\\s*\\(\\s*StellurgyFluids\\.(\\w+)\\s*,");
+        Matcher bm = blockAssign.matcher(st);
+        Map<String, String> blockToFluidField = new TreeMap<>();
+        while (bm.find()) {
+            blockToFluidField.put(bm.group(1), bm.group(2));
+        }
+        Pattern fluidAssign = Pattern.compile(
+                "StellurgyFluids\\.(\\w+)\\s*=\\s*new\\s+Fluid\\s*\\(\\s*\"([^\"]+)\"");
+        Matcher fm = fluidAssign.matcher(st);
+        Map<String, String> fluidFieldToName = new TreeMap<>();
+        while (fm.find()) {
+            fluidFieldToName.put(fm.group(1), fm.group(2));
+        }
+        for (Map.Entry<String, String> e : blockToFluidField.entrySet()) {
+            String fname = fluidFieldToName.get(e.getValue());
+            if (fname != null) {
+                blockFieldToFluidName.put(e.getKey(), fname);
+            }
+        }
+
+        String cp = stripJavaComments(clientProxyJava);
+        Matcher rm = Pattern.compile("registerFluidModel\\s*\\(\\s*\\(IFluidBlock\\)\\s*StellurgyBlocks\\.(\\w+)\\s*\\)")
+                .matcher(cp);
+        Set<String> targetMrlBase = new TreeSet<>();
+        Matcher baseM = Pattern.compile("new\\s+ModelResourceLocation\\s*\\(\\s*\"([^\"]+)\"\\s*,\\s*fluidBlock\\.getFluid\\(\\)\\.getName\\(\\)\\s*\\)")
+                .matcher(cp);
+        while (baseM.find()) {
+            targetMrlBase.add(baseM.group(1));
+        }
+        while (rm.find()) {
+            String fname = blockFieldToFluidName.get(rm.group(1));
+            if (fname == null) {
+                continue;
+            }
+            for (String base : targetMrlBase) {
+                String[] dl = splitLocation(base);
+                String bsLoc = dl[0] + ":" + dl[1];
+                Set<String> set = out.get(bsLoc);
+                if (set == null) {
+                    set = new TreeSet<>();
+                    out.put(bsLoc, set);
+                }
+                set.add(fname.toLowerCase(Locale.ROOT));
+            }
+        }
+        return out;
+    }
+
+    private static Set<String> forgeVariantFieldNames() {
+        return new HashSet<>(Arrays.asList("model", "textures", "x", "y", "transform", "uvlock",
+                "smooth_lighting", "gui3d", "weight", "submodel", "custom"));
+    }
+
+    private static final class BsVariant {
+        String model;
+        boolean modelSet;
+        Map<String, String> textures = new LinkedHashMap<>();
+        boolean hasParts;
+
+        BsVariant copy() {
+            BsVariant c = new BsVariant();
+            c.model = model;
+            c.modelSet = modelSet;
+            c.textures = new LinkedHashMap<>(textures);
+            c.hasParts = hasParts;
+            return c;
+        }
+    }
+
+    private static BsVariant syncBsVariant(BsVariant child, BsVariant parent) {
+        if (parent == null) {
+            return child;
+        }
+        if (!child.modelSet) {
+            child.model = parent.model;
+            child.modelSet = parent.modelSet;
+        }
+        for (Map.Entry<String, String> e : parent.textures.entrySet()) {
+            if (!child.textures.containsKey(e.getKey())) {
+                child.textures.put(e.getKey(), e.getValue());
+            }
+        }
+        child.hasParts = child.hasParts || parent.hasParts;
+        return child;
+    }
+
+    private static final class VariantTable {
+        final Map<String, List<BsVariant>> variants = new LinkedHashMap<>();
+        final List<String> problems = new ArrayList<>();
+        boolean usableMultipart;
+    }
+
+    private static int forgeMarkerOf(JsonObject root) {
+        JsonElement el = root.get("forge_marker");
+        if (el == null || !el.isJsonPrimitive()) {
+            return -1;
+        }
+        try {
+            return el.getAsInt();
+        } catch (NumberFormatException e) {
+            return -1;
+        }
+    }
+
+    private static String[] splitWs2(String line) {
+        String t = line.trim();
+        int i = 0;
+        while (i < t.length() && !Character.isWhitespace(t.charAt(i))) {
+            i++;
+        }
+        if (i == t.length()) {
+            return new String[]{t};
+        }
+        int j = i;
+        while (j < t.length() && Character.isWhitespace(t.charAt(j))) {
+            j++;
+        }
+        return new String[]{t.substring(0, i), t.substring(j)};
+    }
+
+    private static Map<String, String> stringMap(JsonElement el) {
+        Map<String, String> out = new LinkedHashMap<>();
+        if (el != null && el.isJsonObject()) {
+            for (Map.Entry<String, JsonElement> e : el.getAsJsonObject().entrySet()) {
+                JsonElement v = e.getValue();
+                if (v != null && v.isJsonPrimitive()) {
+                    out.put(e.getKey(), v.getAsString());
+                }
+            }
+        }
+        return out;
+    }
+
+    private static BsVariant parseForgeVariant(JsonElement el, String where, List<String> errs,
+                                               Set<String> allowedFields, boolean checkUnknownNested,
+                                               String topKey) {
+        BsVariant v = new BsVariant();
+        if (el == null || !el.isJsonObject()) {
+            errs.add(where + ": variant entry must be a JSON object");
+            return v;
+        }
+        JsonObject obj = el.getAsJsonObject();
+        if (checkUnknownNested) {
+            boolean anyKnown = false;
+            boolean anyNested = false;
+            for (Map.Entry<String, JsonElement> e : obj.entrySet()) {
+                if (allowedFields.contains(e.getKey())) {
+                    anyKnown = true;
+                }
+                if (e.getValue() != null && (e.getValue().isJsonObject() || e.getValue().isJsonArray())) {
+                    anyNested = true;
+                }
+            }
+            if (!anyKnown && anyNested) {
+                errs.add(where + ": value is parsed by Forge as ONE Variant object, but none of"
+                        + " its keys are Variant fields and its values are nested objects/arrays; its keys are"
+                        + " silently dropped and no property=value variants are produced");
+            }
+        }
+
+        if (obj.has("model")) {
+            JsonElement mv = obj.get("model");
+            v.modelSet = true;
+            if (mv == null || mv.isJsonNull()) {
+                v.model = null;
+            } else if (mv.isJsonPrimitive() && mv.getAsJsonPrimitive().isString()) {
+                String[] dl = splitLocation(mv.getAsString());
+                v.model = dl[0] + ":block/" + dl[1];
+            } else {
+                errs.add(where + ": 'model' must be a string or null");
+                v.model = null;
+            }
+        }
+        if (obj.has("textures")) {
+            JsonElement tv = obj.get("textures");
+            if (tv == null || !tv.isJsonObject()) {
+                errs.add(where + ": 'textures' must be an object");
+            } else {
+                for (Map.Entry<String, JsonElement> e : tv.getAsJsonObject().entrySet()) {
+                    JsonElement val = e.getValue();
+                    if (val == null || val.isJsonNull()) {
+                        v.textures.put(e.getKey(), "");
+                    } else if (val.isJsonPrimitive()) {
+                        v.textures.put(e.getKey(), val.getAsString());
+                    } else {
+                        errs.add(where + ": texture '" + e.getKey() + "' must be a string");
+                    }
+                }
+            }
+        }
+        if (obj.has("custom") && (obj.get("custom") == null || !obj.get("custom").isJsonObject())) {
+            errs.add(where + ": 'custom' must be an object");
+        }
+        if (obj.has("submodel")) {
+            v.hasParts = true;
+            JsonElement sm = obj.get("submodel");
+            if (sm != null && !sm.isJsonPrimitive() && !sm.isJsonObject()) {
+                errs.add(where + ": 'submodel' must be a string or object");
+            }
+        }
+        return v;
+    }
+
+    private static BsVariant parseVanillaVariant(JsonElement el, String where, List<String> errs) {
+        BsVariant v = new BsVariant();
+        if (el == null || !el.isJsonObject()) {
+            errs.add(where + ": vanilla variant must be a JSON object");
+            return v;
+        }
+        JsonObject obj = el.getAsJsonObject();
+        JsonElement mv = obj.get("model");
+        if (mv == null || !mv.isJsonPrimitive() || !mv.getAsJsonPrimitive().isString()) {
+            errs.add(where + ": vanilla variant requires string 'model'");
+            return v;
+        }
+        String[] dl = splitLocation(mv.getAsString());
+        v.model = dl[0] + ":block/" + dl[1];
+        v.modelSet = true;
+        return v;
+    }
+
+    private static void addPermutations(List<String> sorted, Map<String, Map<String, BsVariant>> base,
+                                        int depth, String prefix, BsVariant parent,
+                                        Map<String, List<BsVariant>> out) {
+        if (depth == sorted.size()) {
+            if (parent != null) {
+                List<BsVariant> list = out.get(prefix);
+                if (list == null) {
+                    list = new ArrayList<>();
+                    out.put(prefix, list);
+                }
+                list.add(parent);
+            }
+            return;
+        }
+        String name = sorted.get(depth);
+        for (Map.Entry<String, BsVariant> e : base.get(name).entrySet()) {
+            BsVariant nextHead = parent == null ? e.getValue().copy() : syncBsVariant(parent.copy(), e.getValue());
+            addPermutations(sorted, base, depth + 1,
+                    prefix + (depth == 0 ? "" : ",") + name + "=" + e.getKey(), nextHead, out);
+        }
+    }
+
+    private static VariantTable expandBlockstateVariants(JsonObject root, String label,
+                                                         Set<String> allowedFields, boolean fullChecks) {
+        VariantTable table = new VariantTable();
+        List<String> errs = table.problems;
+        boolean forge1 = forgeMarkerOf(root) == 1;
+
+        if (forge1) {
+            BsVariant defaults = null;
+            if (root.has("defaults")) {
+                JsonElement dv = root.get("defaults");
+                if (dv != null && dv.isJsonObject()) {
+                    defaults = parseForgeVariant(dv, "defaults", errs, allowedFields, false, "defaults");
+                } else {
+                    errs.add("defaults must be a JSON object");
+                }
+            }
+            JsonElement vj = root.get("variants");
+            if (vj == null || !vj.isJsonObject()) {
+                errs.add("forge_marker: 1 blockstate requires 'variants' as a JSON object");
+                return table;
+            }
+            Map<String, Map<String, BsVariant>> condensed = new LinkedHashMap<>();
+            Map<String, List<BsVariant>> specified = new LinkedHashMap<>();
+
+            for (Map.Entry<String, JsonElement> e : vj.getAsJsonObject().entrySet()) {
+                String k = e.getKey();
+                JsonElement val = e.getValue();
+                if (val != null && val.isJsonArray()) {
+                    JsonArray arr = val.getAsJsonArray();
+                    if (arr.size() == 0) {
+                        errs.add("variants['" + k + "'] is an empty array");
+                        continue;
+                    }
+                    List<BsVariant> list = specified.get(k);
+                    if (list == null) {
+                        list = new ArrayList<>();
+                        specified.put(k, list);
+                    }
+                    for (int i = 0; i < arr.size(); i++) {
+                        list.add(parseForgeVariant(arr.get(i), "variants['" + k + "'][" + i + "]",
+                                errs, allowedFields, false, k));
+                    }
+                } else if (val != null && val.isJsonObject()) {
+                    JsonObject obj = val.getAsJsonObject();
+                    if (obj.entrySet().isEmpty()) {
+                        errs.add("variants['" + k + "'] is an empty object {} which throws NoSuchElementException in"
+                                + " ForgeBlockStateV1.Deserializer and fails the whole blockstate definition");
+                        continue;
+                    }
+                    JsonElement firstVal = obj.entrySet().iterator().next().getValue();
+                    if (firstVal != null && firstVal.isJsonObject()) {
+                        Map<String, BsVariant> subs = new LinkedHashMap<>();
+                        for (Map.Entry<String, JsonElement> se : obj.entrySet()) {
+                            JsonElement subVal = se.getValue();
+                            if (subVal == null || !subVal.isJsonObject()) {
+                                errs.add("variants['" + k + "']['" + se.getKey() + "'] is a non-object inner value in a"
+                                        + " condensed variant map; Forge deserializes inner values as variant objects");
+                            }
+                            subs.put(se.getKey(), parseForgeVariant(subVal,
+                                    "variants['" + k + "']['" + se.getKey() + "']",
+                                    errs, allowedFields, false, k + "=" + se.getKey()));
+                        }
+                        condensed.put(k, subs);
+                    } else {
+                        List<BsVariant> list = specified.get(k);
+                        if (list == null) {
+                            list = new ArrayList<>();
+                            specified.put(k, list);
+                        }
+                        list.add(parseForgeVariant(obj, "variants['" + k + "']", errs,
+                                allowedFields, true, k));
+                    }
+                } else {
+                    errs.add("variants['" + k + "'] must be an object or array");
+                }
+            }
+
+            List<String> sortedProps = new ArrayList<>(condensed.keySet());
+            Collections.sort(sortedProps);
+            Map<String, List<BsVariant>> perms = new LinkedHashMap<>();
+            addPermutations(sortedProps, condensed, 0, "", null, perms);
+
+            for (Map.Entry<String, List<BsVariant>> e : specified.entrySet()) {
+                String key = e.getKey();
+                List<BsVariant> baseVars = perms.get(key);
+                List<BsVariant> addVars = new ArrayList<>();
+                for (BsVariant specVar : e.getValue()) {
+                    if (baseVars != null && !baseVars.isEmpty()) {
+                        for (BsVariant baseVar : baseVars) {
+                            addVars.add(syncBsVariant(specVar.copy(), baseVar));
+                        }
+                    } else {
+                        addVars.add(specVar);
+                    }
+                }
+                perms.put(key, addVars);
+            }
+
+            for (Map.Entry<String, List<BsVariant>> e : perms.entrySet()) {
+                String key = e.getKey();
+                List<BsVariant> outList = new ArrayList<>();
+                for (BsVariant v0 : e.getValue()) {
+                    BsVariant v = v0.copy();
+                    syncBsVariant(v, defaults);
+                    // ForgeBlockStateV1 texture #reference resolution (one hop over entrySet)
+                    if (!v.textures.isEmpty()) {
+                        List<String> tkeys = new ArrayList<>(v.textures.keySet());
+                        for (String tk : tkeys) {
+                            String tv = v.textures.get(tk);
+                            if (tv != null && tv.startsWith("#")) {
+                                String ref = v.textures.get(tv.substring(1));
+                                if (ref == null) {
+                                    errs.add("permutation '" + key + "' texture '" + tk + "' value '" + tv
+                                            + "' cannot be resolved in the variant textures map (Forge throws JsonParseException)");
+                                } else {
+                                    v.textures.put(tk, ref);
+                                }
+                            }
+                        }
+                    }
+                    outList.add(v);
+                }
+                table.variants.put(key, outList);
+            }
+            return table;
+        }
+
+        // Vanilla ModelBlockDefinition format
+        boolean hasNonEmptyMultipart = false;
+        if (root.has("multipart")) {
+            JsonElement mp = root.get("multipart");
+            if (mp != null && mp.isJsonArray() && mp.getAsJsonArray().size() > 0) {
+                hasNonEmptyMultipart = true;
+            }
+        }
+        table.usableMultipart = hasNonEmptyMultipart;
+        Map<String, List<BsVariant>> mapVars = new LinkedHashMap<>();
+        if (root.has("variants")) {
+            JsonElement vj = root.get("variants");
+            if (vj == null || !vj.isJsonObject()) {
+                errs.add("'variants' must be a JSON object");
+            } else {
+                for (Map.Entry<String, JsonElement> e : vj.getAsJsonObject().entrySet()) {
+                    String k = e.getKey();
+                    JsonElement val = e.getValue();
+                    List<BsVariant> list = new ArrayList<>();
+                    if (val != null && val.isJsonArray()) {
+                        JsonArray arr = val.getAsJsonArray();
+                        if (arr.size() == 0 && fullChecks) {
+                            errs.add("vanilla variants['" + k + "'] is an empty array");
+                        }
+                        for (int i = 0; i < arr.size(); i++) {
+                            list.add(parseVanillaVariant(arr.get(i), "variants['" + k + "'][" + i + "]", errs));
+                        }
+                    } else if (val != null && val.isJsonObject()) {
+                        list.add(parseVanillaVariant(val, "variants['" + k + "']", errs));
+                    } else {
+                        errs.add("vanilla variants['" + k + "'] must be an object or array");
+                    }
+                    mapVars.put(k, list);
+                }
+            }
+        }
+        if (mapVars.isEmpty() && !hasNonEmptyMultipart && fullChecks) {
+            errs.add("ModelBlockDefinition rejects blockstate with neither 'variants' nor non-empty 'multipart'");
+        }
+        table.variants.putAll(mapVars);
+        return table;
+    }
+
+    private static void checkObjVariantChild(String label, String key, String md, String actualPath,
+                                             Map<String, String> variantTextures,
+                                             Set<String> availableAssets, Set<String> objEnabledDomains,
+                                             AssetTextSource texts, Set<String> out) {
+        if (!objEnabledDomains.contains(md)) {
+            out.add(label + ": variant '" + key + "' .obj model in domain without OBJLoader addDomain: "
+                    + md + ":" + actualPath);
+        }
+        String objAsset = "assets/" + md + "/" + actualPath;
+        String objAssetUsed = null;
+        if (availableAssets.contains(objAsset)) {
+            objAssetUsed = objAsset;
+        } else if (actualPath.startsWith("models/block/")) {
+            String alt = "assets/" + md + "/models/item/" + actualPath.substring("models/block/".length());
+            if (availableAssets.contains(alt)) {
+                objAssetUsed = alt;
+            }
+        }
+        if (objAssetUsed == null) {
+            out.add(label + ": variant '" + key + "' .obj file missing: " + objAsset);
+            return;
+        }
+        if (texts == null) {
+            return;
+        }
+        String objText = texts.textOf(objAssetUsed);
+        if (objText == null) {
+            out.add(label + ": variant '" + key + "' .obj unreadable: " + objAssetUsed);
+            return;
+        }
+        String domainPrefix = "assets/" + md + "/";
+        String fromPath = objAssetUsed.startsWith(domainPrefix)
+                ? objAssetUsed.substring(domainPrefix.length()) : actualPath;
+        String fromDir = fromPath.contains("/")
+                ? fromPath.substring(0, fromPath.lastIndexOf('/') + 1) : "";
+
+        // MaterialLibrary.parseMaterials runs once per mtllib line, clearing materials first.
+        LinkedHashMap<String, ObjMat> materials = null;
+        String[] objLines = objText.split("\\r?\\n");
+        for (String rawLine : objLines) {
+            String line = rawLine.trim();
+            if (line.isEmpty() || line.startsWith("#")) {
+                continue;
+            }
+            String[] fields = splitWs2(line);
+            if (fields.length < 2 || !"mtllib".equalsIgnoreCase(fields[0])) {
+                continue;
+            }
+            String mtlPath = fields[1];
+            if (!mtlPath.contains("/")) {
+                mtlPath = fromDir + mtlPath;
+            }
+            String[] mdl = splitLocation(md + ":" + mtlPath);
+            String mtlAsset = "assets/" + mdl[0] + "/" + mdl[1];
+            materials = new LinkedHashMap<>();
+            materials.put("OBJModel.White.Texture.Name", new ObjMat("builtin/white", true, false));
+            materials.put("OBJModel.Default.Texture.Name", new ObjMat("builtin/white", true, false));
+            if (!availableAssets.contains(mtlAsset)) {
+                out.add(label + ": variant '" + key + "' .obj references missing .mtl: " + mtlAsset);
+                continue;
+            }
+            String mtlText = texts.textOf(mtlAsset);
+            if (mtlText == null) {
+                out.add(label + ": variant '" + key + "' .mtl unreadable: " + mtlAsset);
+                continue;
+            }
+            ObjMat current = new ObjMat("builtin/white", true, false);
+            current.name = "OBJModel.White.Texture.Name";
+            for (String rawMtlLine : mtlText.split("\\r?\\n")) {
+                String ml = rawMtlLine.trim();
+                if (ml.isEmpty() || ml.startsWith("#")) {
+                    continue;
+                }
+                String[] mf = splitWs2(ml);
+                String mk = mf[0];
+                String data = mf.length > 1 ? mf[1] : "";
+                if ("newmtl".equalsIgnoreCase(mk)) {
+                    current = new ObjMat("builtin/white", true, false);
+                    current.name = data;
+                    materials.put(data, current);
+                } else if ("map_Kd".equalsIgnoreCase(mk) || "map_Ka".equalsIgnoreCase(mk)
+                        || "map_Ks".equalsIgnoreCase(mk)) {
+                    if ("map_Kd".equalsIgnoreCase(mk) || !current.hasSetTexture) {
+                        String texturePath = data;
+                        if (data.contains(" ")) {
+                            String[] parts = data.trim().split("\\s+");
+                            texturePath = parts[parts.length - 1];
+                        }
+                        current.texPath = texturePath;
+                        current.white = false;
+                        current.hasSetTexture = true;
+                    }
+                }
+            }
+        }
+        if (materials == null) {
+            return;
+        }
+
+        // MaterialLibrary.makeLibWithReplacements (OBJModel.java:401-439) then OBJModel.getTextures (99-111)
+        Set<String> finalTextures = new TreeSet<>();
+        for (Map.Entry<String, ObjMat> e : materials.entrySet()) {
+            String matKey = e.getKey();
+            ObjMat mat = e.getValue();
+            String keyMat = matKey.startsWith("#") ? matKey : "#" + matKey;
+            String kt = mat.texPath.endsWith(".png") ? mat.texPath.substring(0, mat.texPath.length() - 4) : mat.texPath;
+            String keyTex = kt.startsWith("#") ? kt : "#" + kt;
+            String finalPath = mat.texPath;
+            boolean finalWhite = mat.white;
+            if (variantTextures.containsKey(keyMat)) {
+                finalPath = variantTextures.get(keyMat);
+                finalWhite = false;
+            } else if (variantTextures.containsKey(keyTex)) {
+                finalPath = variantTextures.get(keyTex);
+                finalWhite = false;
+            }
+            if (!finalWhite) {
+                finalTextures.add(finalPath == null ? "\u0000null" : finalPath);
+            }
+        }
+        for (String fp : finalTextures) {
+            if ("\u0000null".equals(fp)) {
+                out.add(label + ": variant '" + key + "' OBJ material resolved to a null texture replacement");
+                continue;
+            }
+            if (fp.startsWith("#")) {
+                out.add(label + ": variant '" + key + "' OBJ material has unresolved '#' texture path: " + fp);
+                continue;
+            }
+            String[] d = splitLocation(fp);
+            String texAsset = "assets/" + d[0] + "/textures/" + d[1] + ".png";
+            if (!availableAssets.contains(texAsset)) {
+                out.add(label + ": variant '" + key + "' OBJ texture '" + fp
+                        + "' names no packaged PNG (expected " + texAsset + ")");
+            }
+        }
+    }
+
+    private static final class ObjMat {
+        String name;
+        String texPath;
+        boolean white;
+        boolean hasSetTexture;
+
+        ObjMat(String texPath, boolean white, boolean hasSetTexture) {
+            this.texPath = texPath;
+            this.white = white;
+            this.hasSetTexture = hasSetTexture;
+        }
     }
 }

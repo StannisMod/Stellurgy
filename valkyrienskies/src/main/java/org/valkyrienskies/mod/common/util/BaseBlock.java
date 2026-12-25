@@ -12,7 +12,7 @@ public class BaseBlock extends Block implements BaseModel {
     public BaseBlock(String name, Material mat, float light, boolean creativeTab) {
         super(mat);
         this.setUnlocalizedName(name);
-        this.setRegistryName(name);
+        this.setRegistryName(ValkyrienSkiesMod.MOD_ID, name);
         this.setLightLevel(light);
 
         if (creativeTab) {

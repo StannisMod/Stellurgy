@@ -61,15 +61,30 @@ and compiled into the mod; the module's external manager API is not carried [V].
 
 ### MECH-VSK-01 — Hosted, not a mod
 There is no `valkyrienskies` mod container: Stellurgy's lifecycle handlers call this class's pre-init,
-init, post-init and server-start; its `@EventBusSubscriber` handlers and `@SidedProxy` are owned by
-Stellurgy's modid [V] `VS/mod/common/ValkyrienSkiesMod.java:53-57`, `:96-97`, `:140-143`, `:191-200`. Its
-mixin config rides in beside Stellurgy's [V] `src/main/java/dev/stannismod/stellurgy/asm/StellurgyPlugin.java:37`,
+init, post-init and server-start [V] `src/main/java/dev/stannismod/stellurgy/Stellurgy.java:826,1614,1778,1936`;
+its `@EventBusSubscriber` (`modid = ValkyrienSkiesMod.HOST_MOD_ID`) and `@SidedProxy` are owned by
+Stellurgy's modid [V] `VS/mod/common/RegisterEvents.java:23`, `VS/mod/common/ValkyrienSkiesMod.java:78,84`.
+Its mixin config rides in beside Stellurgy's [V] `src/main/java/dev/stannismod/stellurgy/asm/StellurgyPlugin.java:37`,
 `required: true` [V] `src/main/resources/mixins.valkyrienskies.json:2`. The pre-init and init each throw on a
-second call [V] `ValkyrienSkiesMod.java:141-143`, `:194-196`. Three network channels (`valkyrien_skies`,
-`valkyrien_piloting`, `vs_ship_transforms`) are created in pre-init [V] `:211-221`. Registry domain is split:
-tile entities register as `valkyrienskies:…`, blocks and items as the host's `stellurgy:…`, while assets sit
-under `assets/valkyrienskies/` — so VS blocks have no model at the domain the client looks in [V] `:241-246`,
-[T] `src/test/java/dev/stannismod/stellurgy/test/unit/VendoredAssetDomainTest.java:87` (pins the *wrong* state; fixing the bug turns it red).
+second call [V] `ValkyrienSkiesMod.java:129-131`, `:167-169`. Three network channels (`valkyrien_skies`,
+`valkyrien_piloting`, `vs_ship_transforms`) are created in pre-init [V] `ValkyrienSkiesMod.java:136-137,184-193`.
+Tile entities, blocks and items all register under `valkyrienskies:`: tile entities use
+`new ResourceLocation(MOD_ID, ...)` [V] `ValkyrienSkiesMod.java:215-218`, `BaseBlock` and `BaseItem` pass
+`MOD_ID` explicitly to `setRegistryName` [V] `VS/mod/common/util/BaseBlock.java:15`,
+`VS/mod/common/util/BaseItem.java:11` (reached by all four VS blocks through `BlockPilotableBasic` or
+`BaseBlock` and by `ItemShipTracker` through `BaseItem`, `VS/mod/common/block/BlockPilotableBasic.java:15,18`,
+`VS/mod/common/item/ItemShipTracker.java:26,31`), `ItemBlock` copies
+`block.getRegistryName()` [V] `ValkyrienSkiesMod.java:229-232`, `BaseItem` appends itself to `items` [V]
+`VS/mod/common/util/BaseItem.java:18`, and `RegisterEvents` registers both lists [V]
+`VS/mod/common/RegisterEvents.java:29-40`. Item model locations also use the item's own domain:
+`BaseModel.registerModels` calls `registerItemRender`, which binds `new ModelResourceLocation(item.getRegistryName(), "inventory")`
+[V] `VS/mod/common/util/BaseBlock.java:26-27`, `VS/mod/common/util/BaseItem.java:23-24`,
+`VS/mod/proxy/ClientProxy.java:20-23`, so blockstates and item models resolve under `assets/valkyrienskies/`
+[T] `test/unit/AssetBindingsContractTest.java:1227` (`INV-VSK-51`). Two chair recipes are registered in Java
+when `VSConfig.chairRecipes` is set (`recipe_captains_chair`, `recipe_passenger_chair`, output
+`new ItemStack(captainsChair)` / `new ItemStack(passengerChair)`) [V] `ValkyrienSkiesMod.java:196-205`,
+`VS/mod/common/RegisterEvents.java:42-45`; their names sit in the `valkyrienskies:` domain even though
+Stellurgy's container owns the recipe registry event, which Forge logs as an alternative-prefix WARN.
 
 ### MECH-VSK-02 — A ship is two stores
 A **record** (`ShipData`: uuid, name, pose, AABB, velocities, inertia, claim, block set, force positions,
@@ -639,8 +654,38 @@ hopped, rocked at 0.1–0.3 rad/s and walked 0.04–0.1 blocks in two seconds (m
   `VSShipMotionServerTest#aSlowRotationTurnsTheHull`, at 0.01 rad/s about one axis; the law sits inside the
   world-bound integrator, so no fast test reaches it yet.
 
+- **INV-VSK-51 [T][SYS]** Vendored VS blocks and items carry their own `valkyrienskies` domain in registry
+  and model MRL lookups. `BaseBlock` and `BaseItem` pass `ValkyrienSkiesMod.MOD_ID` as the first
+  argument of `setRegistryName(MOD_ID, name)` and never call bare `setRegistryName(name)`, which would
+  take the active host container's `stellurgy` domain while assets sit under `assets/valkyrienskies/`
+  (`VS/mod/common/util/BaseBlock.java:12-15`, `VS/mod/common/util/BaseItem.java:9-18`,
+  `VS/mod/common/ValkyrienSkiesMod.java:77-78`). Model MRLs derive from `item.getRegistryName()` and block
+  models from those registry names, so both point into `assets/valkyrienskies/` where the four VS
+  blockstates live (`VS/mod/proxy/ClientProxy.java:20-23`); the blockstates for `captains_chair`,
+  `passenger_chair` and `boat_chair` map each of `facing=north`, `facing=south`, `facing=east`,
+  `facing=west` plus `inventory`, and `vs_water_pump` maps `normal` and `inventory`, each in a non-multipart
+  blockstate, and `vs_ship_tracker` has `models/item/vs_ship_tracker.json` under `assets/valkyrienskies/`
+  (variant keys and asset presence pinned here; model/texture resolution of those variants is pinned
+  under `INV-CLR-47`). Registering under this domain gives block ids `valkyrienskies:captains_chair`,
+  `valkyrienskies:passenger_chair`, `valkyrienskies:vs_water_pump`, `valkyrienskies:boat_chair` and item
+  `valkyrienskies:vs_ship_tracker` (`VS/mod/common/ValkyrienSkiesMod.java:221-237`,
+  `VS/mod/common/RegisterEvents.java:29-40`); item `MissingMappings` handling remaps only
+  `libvulpes:productcrystal`, so pre-change `stellurgy:` VS ids are not remapped
+  (`src/main/java/dev/stannismod/stellurgy/libvulpes/LibVulpes.java:284-292`).
+  REGIONS: `vs explicit registry domain`, `vs blockstate variant coverage`.
+  FOR: maintainer ruling «Никто не строил миры под это, мод не выпущен» (gloss: 0.1.0 makes a clean break from pre-release saves, so registry ids may change in place without migration) and maintainer ruling 2026-12-24 «при правках моделей и прочих ресурсов НЕ требуется запускать клиентские тесты, достаточно чекера корректности формата» (gloss: model and resource edits are verified by format and binding checkers without client or server boots).
+  Pinned by `unit/AssetBindingsContractTest#vendoredVsBlocksAndItemsRegisterInTheirAssetDomain`.
+
 ## Failure modes & edge cases
 
+- **Three VS item JSON recipes are never loaded, and those items have no other recipe.** Forge's JSON recipe
+  loader scans `assets/<modId>/recipes/` only for active `ModContainer`s
+  (`net/minecraftforge/common/crafting/CraftingHelper.java:633,684-688` in decompiled Forge). `valkyrienskies`
+  is not an active mod container (`MECH-VSK-01`), and neither `src/main/resources/assets/stellurgy/recipes/`
+  nor VS's code recipe method (`VS/mod/common/ValkyrienSkiesMod.java:196-205`) supplies a recipe for
+  `boat_chair`, `vs_ship_tracker` or `vs_water_pump`, so the three files under
+  `valkyrienskies/src/main/resources/assets/valkyrienskies/recipes/` are inert and those three items are
+  craftable by no recipe [V].
 - **Refused assembly is silent to the caller.** Too big, bedrock reached or past the reach: logged with its reason, the entry is skipped, and
   the claim it was given is handed back (`refuseSpawn`) — the caller that queued it has already been handed the uuid, so the log
   is all it ever sees of the refusal
@@ -701,7 +746,7 @@ nothing meets (MECH-VSK-17, INV-VSK-29, -30); terrain collision is not optional.
 
 | anchor | test |
 |---|---|
-| MECH-VSK-01 | `test/unit/VendoredAssetDomainTest.java:87` |
+| MECH-VSK-01 | `test/unit/AssetBindingsContractTest.java:1227` (`INV-VSK-51`) |
 | MECH-VSK-06 | `test/server/SpaceSlotVsShipPersistTest.java:84` |
 | MECH-VSK-07 | `test/server/VSCrossingLeavesNoShipBehindTest.java:78` |
 | MECH-VSK-12 | `test/server/ShipDamageSurvivesRelocationTest.java:93` |
@@ -716,6 +761,7 @@ nothing meets (MECH-VSK-17, INV-VSK-29, -30); terrain collision is not optional.
 | INV-VSK-29, -30 | `test/server/TierTwoCraftFlightModelGroupTest.java` (`aCraftLetDownOnAnotherShipsDeckRestsThere`) |
 | INV-VSK-49 | `test/server/VSShipMotionServerTest#aSlowRotationTurnsTheHull` |
 | INV-VSK-50 | `test/unit/ShipAwareDistanceTest#aDistanceToAPointIsVanillasOrTheNearerOneAShipGivesIt`, `#aDistanceToABlockIsVanillasOrTheNearerOneAShipGivesIt` |
+| INV-VSK-51 | `test/unit/AssetBindingsContractTest.java:1227` |
 
 (All under `src/test/java/dev/stannismod/stellurgy/`.) `checkTestBindings` reports current anchor coverage
 from compiled tests; an observation alone is not a pin. **No test found** for: the pose-send watchdog —

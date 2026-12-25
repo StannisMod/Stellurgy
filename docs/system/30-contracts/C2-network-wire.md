@@ -132,7 +132,7 @@ Three more netty channels ride beside the `PacketRegistry` channel, each a Forge
 with a discriminator space of its own: the shield subsystem's `affs` channel
 (`affs/AdvancedForceFieldSystem.java:133-139`) and the vendored substrate's `valkyrien_skies`,
 `valkyrien_piloting` and `vs_ship_transforms` channels (`ValkyrienSkiesMod.registerNetworks`,
-`ValkyrienSkiesMod.java:193-203`). CON-C2-03's same-build rule applies to each channel separately: the
+`ValkyrienSkiesMod.java:184-194`). CON-C2-03's same-build rule applies to each channel separately: the
 wire id is registration order within that channel, and inserting or reordering an entry renumbers its
 tail.
 

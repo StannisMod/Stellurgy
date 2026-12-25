@@ -14,19 +14,39 @@ keeps what the source cannot say — where ids are minted, the naming rules, and
 **Where ids are minted.** Almost every id is minted in `Stellurgy.java` (subsystem `misc-oddities`): entities
 via `EntityNetworkIds.register` (`Stellurgy.java:649-668`), tile entities via
 `GameRegistry.registerTileEntity` in `preInit`, items in `registerItems`, blocks and fluid blocks in
-`registerBlocks`. The one other minting site is the vendored AFFS line: its blocks, items and tile ids
-are registered in `affs/AdvancedForceFieldSystem#initContent` under the explicit `affs:` namespace
-(`new ResourceLocation(MODID, …)`), outside the active mod container and its auto-namespacing rule
-below. The block / item / biome classes are owned by their
+`registerBlocks`. Vendored code also mints ids inside Stellurgy's container: AFFS registers its blocks,
+items and tile ids in `affs/AdvancedForceFieldSystem#initContent` under `affs:`, libVulpes registers its
+items, blocks and material blocks in `libvulpes/LibVulpes.java` and
+`libvulpes/api/material/MaterialRegistry.java`, and Valkyrien Skies builds its four blocks, item blocks
+and `vs_ship_tracker` item, four tile entities and two Java chair recipes in `ValkyrienSkiesMod.java`,
+registered through `RegisterEvents` (`VS/` below = `valkyrienskies/src/main/java/org/valkyrienskies/`).
+The block / item / biome classes are owned by their
 behavioural subsystem (blocks → `blocks`, items → `items`, …); the **id string** and its namespace are
 owned here.
 
-**Namespace rule [V].** No `setRegistryName(String)` / `setUnlocalizedName` call carries an explicit
-modid; ids are auto-namespaced to `stellurgy:` by the active mod container during the `RegistryEvent`.
-The only explicitly-namespaced id is the enchantment `stellurgy:spacebreathing`
-(`Stellurgy.java:828`). So **no id is missing its namespace at runtime** — but several
-`setUnlocalizedName("stellurgy:…")` calls bake the modid into the *translation key* instead, a C7 lang
-oddity, not a C3 defect.
+**Namespace rule [V].** Forge supplies the active `ModContainer`'s modid when `setRegistryName(name)`
+is called with a bare path, which during Stellurgy's `RegistryEvent` is `stellurgy`; bare-path ids in
+`Stellurgy.java` therefore land in `stellurgy:`. Explicitly namespaced ids registered beside them are:
+- `stellurgy:spacebreathing` (enchantment, `Stellurgy.java:828`);
+- `affs:` AFFS blocks, items and tile ids (`new ResourceLocation(MODID, …)`);
+- `libvulpes:` libVulpes items and blocks (`setRegistryName(REGISTRY_DOMAIN, ...)` with `REGISTRY_DOMAIN
+  = "libvulpes"`, `libvulpes/LibVulpes.java:84,157-159`) and `libvulpes:` material product items and
+  material blocks (`libvulpes/api/material/MaterialRegistry.java:119,158-160`);
+- `valkyrienskies:` VS blocks (`valkyrienskies:captains_chair`, `valkyrienskies:passenger_chair`,
+  `valkyrienskies:vs_water_pump`, `valkyrienskies:boat_chair`), their four `ItemBlock`s (which copy
+  `block.getRegistryName()`), item `valkyrienskies:vs_ship_tracker` (`BaseBlock` and `BaseItem` pass
+  `ValkyrienSkiesMod.MOD_ID` to `setRegistryName`, `VS/mod/common/util/BaseBlock.java:15`,
+  `VS/mod/common/util/BaseItem.java:11`; `VS/mod/common/ValkyrienSkiesMod.java:229-237`), four tile ids
+  (`tile_captains_chair`, `tile_passenger_chair`, `tile_water_pump`, `tile_boat_chair`,
+  `VS/mod/common/ValkyrienSkiesMod.java:215-218`) and Java chair recipes
+  `valkyrienskies:recipe_captains_chair` / `valkyrienskies:recipe_passenger_chair` (`:202-204`).
+  Entity entries built with `new ResourceLocation(ValkyrienSkiesMod.MOD_ID, ...)` carry domain
+  `valkyrienskies` in their ids (`VS/mod/common/RegisterEvents.java:69-74`).
+Forge logs a `"Potentially Dangerous alternative prefix"` WARN for explicit non-`stellurgy` namespaces
+in Stellurgy's container and still registers them. `setUnlocalizedName` never sets a registry
+namespace: strings such as `setUnlocalizedName("libvulpes:battery")` (`libvulpes/LibVulpes.java:158`) or
+`setUnlocalizedName("stellurgy:…")` bake the modid into the *translation key* only, a C7 lang oddity, not
+a C3 namespace. So **no id is missing its namespace at runtime**.
 
 **Registry paths are lowercased by Forge** [V]: the item registered as `carbonDust`
 (`Stellurgy.java:946`) is stored as `stellurgy:carbondust` (a server test asserting the camelCase form
@@ -88,11 +108,12 @@ not introduce another item id. SHIELD is assigned through satellite part propert
   crucible **item** must use `stellurgy:iquartzcrucible`, not the block id. MED.
 - **R5 — `orbitalRegistry` in two registries [V].** Block id and TileEntity id share the string
   (`Stellurgy.java:765`, `:1350`). Separate registries; intentional (a block sharing its TE id). LOW.
-- **R6 — no remap handler for any Stellurgy id [V].** The tree has exactly one
+- **R6 — no remap handler for any Stellurgy id or moved VS id [V].** The tree has exactly one
   `RegistryEvent.MissingMappings` handler, libVulpes' item remap of `libvulpes:productcrystal`
   (`libvulpes/LibVulpes.java:285`). Any Stellurgy id that is renamed, or that R1 disables, is silently
-  dropped from old saves rather than remapped; `MissingMappings` does not cover `TileEntity.REGISTRY`
-  either. The `backward-compat` subsystem does **not** cover this. MED.
+  dropped from old saves rather than remapped; likewise the VS blocks and item that now register as
+  `valkyrienskies:…` have no remap from any earlier `stellurgy:` id, and `MissingMappings` does not cover
+  `TileEntity.REGISTRY` either. The `backward-compat` subsystem does **not** cover this. MED.
 - **R7 — string-form ids are easy to miss [V].** The tile-entity ids (`registerTileEntity(Class,
   "name")`), the `Fluid` ids and the enchant id `spacebreathing` are not `setRegistryName` calls; a scan
   for registry names alone misses them, and they are contract-relevant for save compatibility.

@@ -17,7 +17,6 @@ import net.minecraft.item.Item;
 import net.minecraft.item.ItemStack;
 import net.minecraftforge.client.model.ModelLoader;
 import net.minecraftforge.fml.common.FMLCommonHandler;
-import net.minecraftforge.fml.common.Loader;
 import net.minecraftforge.fml.relauncher.Side;
 import net.minecraftforge.fml.relauncher.SideOnly;
 import net.minecraftforge.oredict.OreDictionary;
@@ -192,7 +191,7 @@ public class MaterialRegistry {
 						OreDictionary.registerOre(oreName, new ItemStack(ores, 1 , j));
 
 						if(FMLCommonHandler.instance().getSide().isClient() && g == 0) {
-							oreName = Loader.instance().activeModContainer().getModId() + ":" + oreName;
+							oreName = registryDomain + ":" + oreName;
 							Item itemBlock = Item.getItemFromBlock(ores);
 							ModelLoader.setCustomModelResourceLocation(itemBlock, j, new ModelResourceLocation(oreName, "inventory"));
 						}
@@ -203,7 +202,7 @@ public class MaterialRegistry {
 
 
 						if(FMLCommonHandler.instance().getSide().isClient() && g == 0) {
-							oreName = Loader.instance().activeModContainer().getModId() + ":" + oreName;
+							oreName = registryDomain + ":" + oreName;
 							Item itemBlock = Item.getItemFromBlock(metalBlocks);
 							ModelLoader.setCustomModelResourceLocation(itemBlock, j, new ModelResourceLocation(oreName, "inventory"));
 						}
@@ -214,7 +213,7 @@ public class MaterialRegistry {
 						OreDictionary.registerOre("blockCoil", new ItemStack(coilBlocks, 1 , j));
 						
 						if(FMLCommonHandler.instance().getSide().isClient() && g == 0) {
-							oreName = Loader.instance().activeModContainer().getModId() + ":" + oreName;
+							oreName = registryDomain + ":" + oreName;
 							Item itemBlock = Item.getItemFromBlock(coilBlocks);
 							ModelLoader.setCustomModelResourceLocation(itemBlock, j, new ModelResourceLocation(oreName, "inventory"));
 						}

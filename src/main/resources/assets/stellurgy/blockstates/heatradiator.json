@@ -8,14 +8,12 @@
         }
     },
     "variants": {
-        "facing": {
-            "down": [{}],
-            "up": [{}],
-            "north": [{}],
-            "south": [{}],
-            "west": [{}],
-            "east": [{}]
-        },
-        "inventory": [{}]
+        "facing=down": { "model": "minecraft:cube_all" },
+        "facing=up": { "model": "minecraft:cube_all" },
+        "facing=north": { "model": "minecraft:cube_all" },
+        "facing=south": { "model": "minecraft:cube_all" },
+        "facing=west": { "model": "minecraft:cube_all" },
+        "facing=east": { "model": "minecraft:cube_all" },
+        "inventory": { "model": "minecraft:cube_all" }
     }
 }

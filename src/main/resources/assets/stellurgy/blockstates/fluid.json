@@ -34,6 +34,12 @@
 				"fluid": "enrichedlava"
 			}
                     }
+		],
+		"carbon_dioxide": [{
+			"custom": {
+				"fluid": "carbon_dioxide"
+			}
+                    }
 		]
 	}
 }

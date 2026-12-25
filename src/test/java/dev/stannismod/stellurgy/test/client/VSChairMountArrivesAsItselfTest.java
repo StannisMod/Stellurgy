@@ -49,7 +49,7 @@ public class VSChairMountArrivesAsItselfTest extends AbstractSharedVsClientTest 
 
     /** The block this scenario is about, spelled as the registry spells it: the
      *  substring `passenger_chair` also matches any id merely ending in it. */
-    private static final String CHAIR_BLOCK = "stellurgy:passenger_chair";
+    private static final String CHAIR_BLOCK = "valkyrienskies:passenger_chair";
 
     /** How long either side's {@code mount} record may take to follow the click. A link's budget:
      *  its expiry is "the seating never happened", never "not yet". */
@@ -88,11 +88,11 @@ public class VSChairMountArrivesAsItselfTest extends AbstractSharedVsClientTest 
                 Reply.of(arrange("stellurgytest fill 0 " + (FX - 2) + " " + (FY + 1) + " " + (FZ - 2) + " "
                         + (FX + 2) + " " + (FY + 3) + " " + (FZ + 2) + " minecraft:air").raw()
                         ).ok());
-        // The chair block carries the HOST mod's domain, not the physics engine's: vendored code
-        // registers under the container it is loaded in. An unknown block id fills air here and
-        // still reports success, which is why the placement is read back below.
+        // The chair block registers under the vendored physics engine's own domain, passed
+        // explicitly by BaseBlock rather than the active mod container. An unknown block id fills
+        // air here and still reports success, which is why the placement is read back below.
         String chair = arrange("stellurgytest fill 0 " + CX + " " + CY + " " + CZ + " "
-                + CX + " " + CY + " " + CZ + " stellurgy:passenger_chair").raw();
+                + CX + " " + CY + " " + CZ + " valkyrienskies:passenger_chair").raw();
         scenario().requireArranged("the chair block must be placeable: " + chair,
                 Reply.of(chair).ok());
         String rightAfter = read("stellurgytest block at 0 " + CX + " " + CY + " " + CZ).raw();
