@@ -2,13 +2,10 @@
     "forge_marker": 1,
     "defaults": {
         "transform": "forge:default-block",
-        "model": "minecraft:cube_all",
-        "textures": {
-            "all": "stellurgy:blocks/machinegeneric"
-        }
+        "model": "stellurgy:hyperdrivecoil"
     },
     "variants": {
-        "normal": [{}],
-        "inventory": [{}]
+        "normal": [ { "y": 0 } ],
+        "inventory": [ { "model": "stellurgy:hyperdrivecoil", "transform": "forge:default-block" } ]
     }
 }
