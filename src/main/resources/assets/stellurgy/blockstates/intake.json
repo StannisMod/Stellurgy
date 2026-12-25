@@ -1,11 +1,14 @@
 {
-  "forge_marker": 1,
-  "variants": {
-    "normal": {
-      "model": "stellurgy:intake"
+    "forge_marker": 1,
+    "defaults": {
+        "transform": "forge:default-block",
+        "model": "minecraft:cube_all",
+        "textures": {
+            "all": "stellurgy:blocks/intake"
+        }
     },
-    "inventory": {
-      "model": "stellurgy:intake"
+    "variants": {
+        "normal": [{}],
+        "inventory": [{}]
     }
-  }
 }

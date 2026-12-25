@@ -1,53 +1,42 @@
 {
-  "forge_marker": 1,
-  "variants": {
-    "facing=north,state=false": {
-      "model": "stellurgy:oxygenscrubber"
+    "forge_marker": 1,
+    "defaults": {
+        "transform": "forge:default-block",
+        "model": "minecraft:orientable",
+        "textures": {
+            "top": "libvulpes:blocks/machinegeneric",
+            "front": "stellurgy:blocks/machinescrubber",
+            "side": "libvulpes:blocks/machinegeneric"
+        }
     },
-    "facing=north,state=true": {
-      "model": "stellurgy:oxygenscrubber",
-      "textures": {
-        "common_status_red": "stellurgy:blocks/oxygenscrubber/common_status_green"
-      }
-    },
-    "facing=south,state=false": {
-      "model": "stellurgy:oxygenscrubber",
-      "y": 180
-    },
-    "facing=south,state=true": {
-      "model": "stellurgy:oxygenscrubber",
-      "y": 180,
-      "textures": {
-        "common_status_red": "stellurgy:blocks/oxygenscrubber/common_status_green"
-      }
-    },
-    "facing=west,state=false": {
-      "model": "stellurgy:oxygenscrubber",
-      "y": 270
-    },
-    "facing=west,state=true": {
-      "model": "stellurgy:oxygenscrubber",
-      "y": 270,
-      "textures": {
-        "common_status_red": "stellurgy:blocks/oxygenscrubber/common_status_green"
-      }
-    },
-    "facing=east,state=false": {
-      "model": "stellurgy:oxygenscrubber",
-      "y": 90
-    },
-    "facing=east,state=true": {
-      "model": "stellurgy:oxygenscrubber",
-      "y": 90,
-      "textures": {
-        "common_status_red": "stellurgy:blocks/oxygenscrubber/common_status_green"
-      }
-    },
-    "inventory": {
-      "model": "stellurgy:oxygenscrubber",
-      "textures": {
-        "common_status_red": "stellurgy:blocks/oxygenscrubber/common_status_green"
-      }
+    "variants": {
+        "facing=north,state=false": [{}],
+        "facing=south,state=false": { "model": "minecraft:orientable", "y": 180 },
+        "facing=west,state=false":  { "model": "minecraft:orientable", "y": 270 },
+        "facing=east,state=false":  { "model": "minecraft:orientable", "y": 90 },
+        "facing=north,state=true": {
+            "model": "minecraft:orientable",
+            "textures": {
+                "front": "stellurgy:blocks/machinescrubber_active"
+            }
+        },
+        "facing=south,state=true": {
+            "model": "minecraft:orientable", "y": 180,
+            "textures": {
+                "front": "stellurgy:blocks/machinescrubber_active"
+            }},
+        "facing=west,state=true":  {
+            "model": "minecraft:orientable", "y": 270,
+            "textures": {
+                "front": "stellurgy:blocks/machinescrubber_active"
+            }
+        },
+        "facing=east,state=true":  {
+            "model": "minecraft:orientable", "y": 90,
+            "textures": {
+                "front": "stellurgy:blocks/machinescrubber_active"
+            }
+        },
+        "inventory" : [{}]
     }
-  }
 }

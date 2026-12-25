@@ -1,53 +1,21 @@
 {
-  "forge_marker": 1,
-  "variants": {
-    "facing=north,state=false": {
-      "model": "stellurgy:ventilationport"
+    "forge_marker": 1,
+    "defaults": {
+        "transform": "forge:default-block",
+        "model": "minecraft:cube_all",
+        "textures": {
+            "all": "stellurgy:blocks/machinevent"
+        }
     },
-    "facing=north,state=true": {
-      "model": "stellurgy:ventilationport",
-      "textures": {
-        "common_status_red": "stellurgy:blocks/ventilationport/common_status_green"
-      }
-    },
-    "facing=south,state=false": {
-      "model": "stellurgy:ventilationport",
-      "y": 180
-    },
-    "facing=south,state=true": {
-      "model": "stellurgy:ventilationport",
-      "y": 180,
-      "textures": {
-        "common_status_red": "stellurgy:blocks/ventilationport/common_status_green"
-      }
-    },
-    "facing=west,state=false": {
-      "model": "stellurgy:ventilationport",
-      "y": 270
-    },
-    "facing=west,state=true": {
-      "model": "stellurgy:ventilationport",
-      "y": 270,
-      "textures": {
-        "common_status_red": "stellurgy:blocks/ventilationport/common_status_green"
-      }
-    },
-    "facing=east,state=false": {
-      "model": "stellurgy:ventilationport",
-      "y": 90
-    },
-    "facing=east,state=true": {
-      "model": "stellurgy:ventilationport",
-      "y": 90,
-      "textures": {
-        "common_status_red": "stellurgy:blocks/ventilationport/common_status_green"
-      }
-    },
-    "inventory": {
-      "model": "stellurgy:ventilationport",
-      "textures": {
-        "common_status_red": "stellurgy:blocks/ventilationport/common_status_green"
-      }
+    "variants": {
+        "facing=north,state=false": [{}],
+        "facing=south,state=false": [{}],
+        "facing=west,state=false": [{}],
+        "facing=east,state=false": [{}],
+        "facing=north,state=true": [{}],
+        "facing=south,state=true": [{}],
+        "facing=west,state=true":  [{}],
+        "facing=east,state=true":  [{}],
+        "inventory" : [{}]
     }
-  }
 }
