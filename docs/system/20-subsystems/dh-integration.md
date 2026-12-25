@@ -142,7 +142,7 @@ absence degrades to the logical-key-only identity (MECH-DH-05), never to a refus
 |---|---|
 | INV-SPC-25 (identity law) | `test/unit/LodWorldIdentityTest` — `#nativeNamespaceIsPreservedAndClientOnlyModeIsExplicit`, `#differentSavesAndLogicalStoresNeverShareAKey`, `#theSaveIdentityRoundTripsWithoutChanging` |
 | INV-SPC-27 (retirement law) | `test/unit/OwnedMigrationTest` — `#queuedAndCompletedWorkRetireExactlyOnce`, `#failedWorkReleasesItsResourceAndReportsFailure` |
-| real client handoff | `test/client/PlanetWorldOnTheClientGroupTest#lodCacheIdentityFollowsTheCellAcrossAReusedSlot` — the DH-key and database assertions run only when DH is on the harness classpath, declared by `stellurgy.test.dh.expected` (`build.gradle:901-903`); the baseline test tasks subtract the DH runtime configuration (`build.gradle:886-887`) |
+| real client handoff | `test/client/PlanetWorldOnTheClientGroupTest#lodCacheIdentityFollowsTheCellAcrossAReusedSlot` — the DH-key and database assertions run only when DH is on the harness classpath, declared by `stellurgy.test.dh.expected` (`build.gradle:906-908`); the baseline test tasks subtract the DH runtime configuration (`build.gradle:891-892`) |
 
 INV-DH-01..03 are `[V]` from code read; no test pins them.
 

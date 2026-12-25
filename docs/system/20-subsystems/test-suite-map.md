@@ -165,7 +165,7 @@ id, and equal text on a different mount is a new observation (`MixinRocketEventH
 |------------|---------|-------|------|--------------|
 | `unit/` | none / `MinecraftBootstrap` | JVM only | common | pure math, NBT round-trip, contract pins, static asset/model/recipe format-binding pins, no world |
 | `integration/` | `MinecraftBootstrap` | static registries | common | packet wire round-trip, XML loader, atmosphere/dim logic; `[BEH]` pins whose exact production method/container/recipe/serializer runs on vanilla registries without a live ticking world or mod statics; soft-dependency adapter arms run in headless JUnit with the library on only the dedicated task's classpath (`integration/softdep/<mod>/` excluded from `testIntegration`/`test`), never global `testRuntimeOnly` (`build.gradle:399-433`) |
-| `server/` | `AbstractSharedServerTest` / `AbstractHeadlessServerTest` | real dedicated server | server | probe-driven world scenarios, persistence-restart; `server/galacticraft/` runs only in `testServerGalacticraft` on its own `galacticraftTestJar` classpath (`build.gradle:1058,1083-1088`) |
+| `server/` | `AbstractSharedServerTest` / `AbstractHeadlessServerTest` | real dedicated server | server | probe-driven world scenarios, persistence-restart; `server/galacticraft/` runs only in `testServerGalacticraft` on its own `galacticraftTestJar` classpath (`build.gradle:1063,1088-1093`) |
 | `client/` | `AbstractSharedClientTest` / `AbstractOwnBootClientTest` + helpers | server + client bot | both | cross-side replication, GUI, item right-click, keybind→packet |
 
 The compiled bindings report is the source for current test methods and their contract associations;
@@ -252,18 +252,27 @@ implementations `[V]`.
   overloads and never executes a record (INV-TST-21). Outside witness records `checkTestBindings` also
   checks confinement, wait-loop and offline mixin/probe-verb rules (INV-TST-24). No gate replays witnesses: `testUnit` and
   `testIntegration` have no replay finalizer and `check` runs none (`build.gradle:425-433`,
-  `build.gradle:470-474`). `WitnessReplay` (`test/contract/WitnessReplay.java:37-47`) is a **manual
+  `build.gradle:470-475`). `WitnessReplay` (`test/contract/WitnessReplay.java:37-42`) is a **manual
   diagnostic tool only**, invoked explicitly by task with a named target (`-PwitnessTest` or
-  `-PwitnessMethods`; bare invocation refuses, `build.gradle:475-508`, `build.gradle:510-537`,
-  `build.gradle:539-574`); it replays only records carrying a machine `at` and `replacedBy` (or
-  historical `together` sites) and skips human `note` records
-  (`test/contract/WitnessReplay.java:583-589`). In its manual in-process mode the replaced file compiles
+  `-PwitnessMethods`), `-PallRecords=true` on the all-record tasks, or the explicit changed-records opt-in
+  `-PwitnessChanged=true` on `replayFastWitnesses` (bare invocation refuses, `build.gradle:476-513`,
+  `build.gradle:515-542`, `build.gradle:544-579`); it replays only records carrying a machine `at` and
+  `replacedBy` (or historical `together` sites) and skips human `note` records
+  (`test/contract/WitnessReplay.java:880-886`). In its manual in-process mode the replaced file compiles
   alone into a scratch class loader; in `--gradle` mode it writes files, runs the tier task and restores
-  bytes (`test/contract/WitnessReplay.java:37-47`, `throughGradle` at
-  `test/contract/WitnessReplay.java:798`), forwarding client window/scale/FBO/language pins via
-  `witness.*` properties (`test/contract/WitnessReplay.java:825-831`, `build.gradle:566-571`). Whether a
-  record describes a break that reaches this verdict first is judged by reading in review, never by a
-  replay gate [V].
+  bytes (`test/contract/WitnessReplay.java:47-53`, `throughGradle` at
+  `test/contract/WitnessReplay.java:1095`), forwarding client window/scale/FBO/language pins via
+  `witness.*` properties (`test/contract/WitnessReplay.java:1122-1128`, `build.gradle:571-576`).
+  Under `--changed` the wave base is `git merge-base HEAD <ref>` where `<ref>` is `--base` (default
+  `origin/dev` in `WitnessReplay.DEFAULT_WAVE_BASE`, distinct from the debt ratchets' `origin/1.12`
+  `TestBindingsCheck.MERGE_TARGET`, which replay never reads), overridable from Gradle with
+  `-PwitnessBase=<ref>` (`test/contract/WitnessReplay.java:86-92`, `:638-643`, `:747-749`,
+  `test/contract/TestBindingsCheck.java:368`, `build.gradle:505-511`) [V]. A record in scope is selected
+  when its own test-method body span or a site `MemberAddress` span on a changed file changed between
+  that merge base and the working tree; a span that cannot be resolved on a changed file falls back to
+  conservative inclusion with counted and printed reasons (`test/contract/WitnessReplay.java:478`,
+  `:504`, `:637-732`, `:814-827`) [V]. Whether a record describes a break that reaches this verdict first is
+  judged by reading in review, never by a replay gate [V].
 
 ## Subsystem → test coverage map
 
@@ -462,9 +471,9 @@ nothing about whether it triggers.
   dump's nested `entities[].type` refused every crewed preflight record and aborted its build.
 - **INV-TST-20 [V][SYS]** A manual replay reads the bindings dump on disk as it stands, never the
   annotations: `WitnessReplay` reads `build/reports/test-bindings/test-bindings.json`
-  (`test/contract/WitnessReplay.java:558`) and only `checkTestBindings` rewrites that dump
+  (`test/contract/WitnessReplay.java:855`) and only `checkTestBindings` rewrites that dump
   (`test/contract/TestBindingsCheck.java:218-222`). The Gradle replay tasks all declare `dependsOn
-  'checkTestBindings'` (`build.gradle:507, 536, 573`), so invoking them through Gradle refreshes the
+  'checkTestBindings'` (`build.gradle:512, 541, 578`), so invoking them through Gradle refreshes the
   dump first; invoking `WitnessReplay`'s `main` directly without Gradle replays whatever dump was last
   written — an edited record replays in its old form and a removed one matches nothing, without the
   output naming the staleness. This matters only when someone deliberately runs the manual diagnostic
@@ -537,6 +546,37 @@ nothing about whether it triggers.
   the wave boundary. Pinned by `MixinTargetAndVerbCheckTest#aMethodSelectorMatchesOnlyItsTargetsMembers`,
   `…#aShadowOrOverwriteMemberMustExistOnItsTarget`, `…#anAtTargetMustNameAMemberOnItsOwner` and
   `…#probeCommandLiteralsMustNameRealGroupsAndVerbs`.
+- **INV-TST-25 [T][SYS]** Manual `--changed` witness replay measures its own wave base and selects by member
+  span, never by the debt ratchets' baseline. The wave base ref defaults to `origin/dev`
+  (`test/contract/WitnessReplay.java:86-92`) and is distinct from `TestBindingsCheck`'s debt-ratchet merge
+  target `origin/1.12` (`test/contract/TestBindingsCheck.java:368`), which replay never reads. `--base <ref>`
+  overrides it through `waveBaseRef` (`test/contract/WitnessReplay.java:747-749`), reached from `--base`
+  (`test/contract/WitnessReplay.java:172-173`) via `changeBase` at `:751`, with the ref passed to whole and
+  slice runs at `:195` and `:200`; Gradle's `replayFastWitnesses` forwards `-PwitnessBase` only when the property is
+  set (`build.gradle:509-511`). Selection computes `git merge-base HEAD <base>` and takes committed,
+  working-tree and untracked changed files against that merge base (`test/contract/WitnessReplay.java:638-643`,
+  `:814-827`); if the merge base or diff cannot be read it prints why and keeps every record in scope rather
+  than selecting none (`:645-654`). A record is selected by `recordTouched` (`:478`, called at `:690`) iff
+  `testFileChanged && testSpan.changed` or some site decision passed for a changed site file has `changed`;
+  sites on unchanged files are skipped without a span decision (`:680-681`). `memberSpanChange` (`:504`)
+  resolves a Java member span via `MemberAddress.resolve` (`:430`) or a resource key's span (the value line
+  in `.lang`/`.cfg`/`.properties`, whole file otherwise, `:434-441`) and compares line-ending-normalised span
+  text: equal span is `changed=false, fallback=false`; different span is `changed=true, fallback=false`; a
+  new file (`baseSource == null`) or a member absent on base (`no ...` refusal on base) is `changed=true,
+  fallback=false`; an unresolvable span on current source (removed member, overload named without parameter
+  types), a non-`no ` refusal on base (ambiguous base span) or a malformed `memberSpec` is `changed=true,
+  fallback=true` with a non-empty reason — a fallback never returns `changed=false`. Slice-0 runs print the
+  base ref, merge base, changed-file count, records in scope, file-level match count, member-span selected
+  count, narrowed-out count, conservative fallback record/span counts and up to 40 fallback reasons with any
+  remainder counted (`:712-728`). REGIONS: `wave base separation`, `member body precision`, `at fragment span precision`, `conservative span fallback`, `record selection wiring`.
+  FOR: maintainer ruling 2026-12-25, verbatim «принимаю» (gloss: accepted) on the wave-base and
+  member-precision proposal for manual changed-record replay — a wave's replay scope is its own merge
+  base's changed member spans, while debt ratchets keep their own baseline. Pinned by
+  `WitnessReplayTest#aChangedReplayUsesItsOwnWaveBaseAndLeavesTheDebtBaselineAlone`,
+  `…#aMemberInAChangedFileMatchesOnlyWhenItsOwnSpanChanged`,
+  `…#anAtFragmentOrResourceKeyChangeIsMeasuredOnItsOwnSpan`,
+  `…#anUnresolvableSpanFallsBackToChangedFileLoudlyNeverSilently` and
+  `…#recordSelectionCombinesTestMethodAndSiteSpansWithoutUnchangedFiles`.
 
 ## Failure modes & edge cases
 

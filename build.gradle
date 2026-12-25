@@ -471,7 +471,8 @@ tasks.named('check') {
 // merge or review gate. A witness record in human form (a note telling what was broken, with no machine at /
 // replacedBy) or a prose @LegacyWitness is judged by reading it and is skipped, never replayed. Each replay task
 // requires an explicit target (-PwitnessTest=Class#method or -PwitnessMethods=Class#method,...) so a bare command
-// cannot start a replay wave by accident; -PallRecords=true or -PwitnessChanged=true is an explicit opt-in.
+// cannot start a replay wave by accident; -PallRecords=true or -PwitnessChanged=true is an explicit opt-in, and
+// -PwitnessBase=<ref> chooses the --changed wave base ref (default origin/dev, never the debt-ratchet branch).
 tasks.register('replayFastWitnesses', JavaExec) {
     group = 'verification'
     description = 'Manual diagnostic: replays named machine-replayable unit/integration witness records.'
@@ -490,7 +491,7 @@ tasks.register('replayFastWitnesses', JavaExec) {
         if (!explicitTarget && !explicitChanged) {
             throw new GradleException(
                 'replayFastWitnesses is manual-only and never runs implicitly: pass -PwitnessTest=Class#method or ' +
-                '-PwitnessMethods=Class#method,... (or -PwitnessChanged=true for an explicit file-diff selection).')
+                '-PwitnessMethods=Class#method,... (or -PwitnessChanged=true for an explicit member-span selection).')
         }
     }
     if (project.hasProperty('witnessTest') || project.hasProperty('witnessMethods')) {
@@ -503,6 +504,10 @@ tasks.register('replayFastWitnesses', JavaExec) {
         }
     } else if (project.hasProperty('witnessChanged') && project.property('witnessChanged').toString() == 'true') {
         args '--tiers', 'unit,integration', '--changed'
+    }
+    // Wave base for --changed selection (default origin/dev in WitnessReplay); distinct from the debt-ratchet base.
+    if (project.hasProperty('witnessBase')) {
+        args '--base', project.property('witnessBase').toString()
     }
     dependsOn 'checkTestBindings'
 }

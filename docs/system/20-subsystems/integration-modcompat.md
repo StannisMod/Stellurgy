@@ -118,7 +118,7 @@ Config: see `C4-config-surface` (`overrideGCAir` false ⇒ the GC handler is nev
 
 `GalacticraftAirOverrideTest` (`src/test/java/dev/stannismod/stellurgy/test/server/galacticraft/GalacticraftAirOverrideTest.java`)
 runs only in `testServerGalacticraft`, the task that adds `galacticraftTestJar` to its own classpath and
-includes only `test/server/galacticraft/**` (`build.gradle:1058,1083-1088`); `galacticraftcore` is not on
+includes only `test/server/galacticraft/**` (`build.gradle:1063,1088-1093`); `galacticraftcore` is not on
 the default `testUnit`/`testIntegration` runtime classpath. `INV-MODC-03` is `[V]`; its flag-on live half is
 pinned by that method, and its flag-off half has no test. `matteroverdrive` is on no test classpath: no test
 pins MO immunity (`INV-MODC-05`) or the MO bypass-list branch. On config load `bypassEntity` always gains

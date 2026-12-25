@@ -52,6 +52,14 @@ import java.util.stream.Stream;
  * a {@code finally} -- the tree is edited for the length of one run. A harness run boots a game for every
  * record and is never started by any gate.</p>
  *
+ * <p><b>{@code --changed} wave base and span precision.</b> {@code --changed} measures files against
+ * {@code git merge-base HEAD <base>} where {@code <base>} is {@code --base REF} (default
+ * {@value #DEFAULT_WAVE_BASE}), never the debt-ratchet branch. A record is selected only when its own test
+ * method's body span or at least one site's {@link MemberAddress} span (or resource key's value span)
+ * changed between that merge base and the working tree -- a change elsewhere in the same {@code .java}
+ * file does not select it. When a span on a changed file cannot be resolved the record is included by a
+ * conservative changed-file fallback, and every such fallback is counted and its reason printed.</p>
+ *
  * <p><b>A together record</b> ({@code RedWitness#together}) is run once with every site applied, which must
  * fail with its quote, and then once per site with that site alone, each of which must PASS: a site that
  * reddens the method alone refuses the record ({@link #judge}). Sites in one file are applied into one text;
@@ -75,8 +83,13 @@ public final class WitnessReplay {
      */
     private static final int RECORDS_PER_JVM = 100;
 
-    /** The branch a change is measured against, as the bindings check measures debt growth. */
-    private static final String MERGE_TARGET = "origin/1.12";
+    /**
+     * The branch a manual {@code --changed} replay measures a wave against by default: its own wave base,
+     * distinct from {@link TestBindingsCheck}'s debt-ratchet merge target, which replay selection never uses.
+     * Overridable per run by {@code --base <ref>} (Gradle: {@code -PwitnessBase=<ref>}). A constant: a String
+     * literal is immutable.
+     */
+    public static final String DEFAULT_WAVE_BASE = "origin/dev";
 
     /**
      * The package that leads a record's type, its lower-case segments before the first type name. A constant: a
@@ -98,6 +111,10 @@ public final class WitnessReplay {
     private final int[] slice;
     /** {@code --test TestClass#method}: replay that method's records alone; null for every record. */
     private String onlyTest;
+
+    /** {@code --base <ref>}: branch or ref for the {@code --changed} merge base; null uses {@link #DEFAULT_WAVE_BASE}. */
+    private String changeBaseRef;
+    private final Map<String, String> baseTexts = new HashMap<>();
 
     private WitnessReplay(Path root, List<String> tiers, boolean throughGradle) {
         this(root, tiers, throughGradle, false, new int[]{0, 1}, null);
@@ -126,8 +143,11 @@ public final class WitnessReplay {
 
     /**
      * {@code --tiers t,…} (required), {@code --gradle} (through each tier's task), {@code --root DIR},
-     * {@code --changed} (only the records whose test file or member's file differs from the merge base with
-     * {@value #MERGE_TARGET}, the working tree and untracked files included) and {@code --slice K/N} (the K-th
+     * {@code --changed} (only the records whose own test-method body or site member body / {@code at} span
+     * differs from the merge base of HEAD with the wave base, the working tree and untracked files included;
+     * an unresolvable span on a changed file is included by an ANNOUNCED conservative fallback, never
+     * silently) and {@code --base REF} (wave base ref for {@code --changed}, default
+     * {@value #DEFAULT_WAVE_BASE} -- never the debt ratchets' branch) and {@code --slice K/N} (the K-th
      * of N equal shares of the record list; what a forked child is handed) and {@code --test Class#method}
      * (only that test method's records: one witness re-taken by hand, through the same path the build takes).
      */
@@ -138,6 +158,7 @@ public final class WitnessReplay {
         boolean changed = false;
         int[] slice = null;
         String only = null;
+        String baseRef = null;
         List<String> methods = null;
         for (int i = 0; i < args.length; i++) {
             if ("--tiers".equals(args[i])) {
@@ -148,6 +169,8 @@ public final class WitnessReplay {
                 root = Paths.get(args[++i]).toAbsolutePath();
             } else if ("--changed".equals(args[i])) {
                 changed = true;
+            } else if ("--base".equals(args[i])) {
+                baseRef = args[++i];
             } else if ("--slice".equals(args[i])) {
                 String[] kn = args[++i].split("/");
                 slice = new int[]{Integer.parseInt(kn[0]), Integer.parseInt(kn[1])};
@@ -157,7 +180,7 @@ public final class WitnessReplay {
                 methods = Arrays.asList(args[++i].split(","));
             } else {
                 throw new IllegalArgumentException("unknown argument `" + args[i] + "`: --tiers, --gradle, --root,"
-                        + " --changed, --slice, --test, --methods");
+                        + " --changed, --base, --slice, --test, --methods");
             }
         }
         if (tiers.isEmpty()) {
@@ -169,10 +192,12 @@ public final class WitnessReplay {
         if (slice != null) {
             WitnessReplay mine = new WitnessReplay(root, tiers, gradle, changed, slice);
             mine.onlyTest = only;
+            mine.changeBaseRef = baseRef;
             System.exit(mine.run() ? 0 : 1);
         }
         WitnessReplay whole = new WitnessReplay(root, tiers, gradle, changed, new int[]{0, 1});
         whole.onlyTest = only;
+        whole.changeBaseRef = baseRef;
         int count = whole.records().size();
         if (gradle || count <= RECORDS_PER_JVM) {
             System.exit(whole.run() ? 0 : 1);
@@ -346,8 +371,7 @@ public final class WitnessReplay {
             return f;
         }
         // NOT-A-PROBE-REPLY: Java source or a resource -- the record's fragment, whitespace-insensitive, inside its member.
-        Matcher m = Pattern.compile(Arrays.stream(at.trim().split("\\s+")).map(Pattern::quote)
-                .collect(Collectors.joining("\\s*"))).matcher(f.src);
+        Matcher m = atPattern(at).matcher(f.src);
         m.region(span[0], span[1]);
         int hits = 0;
         while (m.find()) {
@@ -380,12 +404,158 @@ public final class WitnessReplay {
         }
         f.file = (Path) where;
         f.src = new String(Files.readAllBytes(f.file), StandardCharsets.UTF_8);
-        MemberAddress span = MemberAddress.resolve(f.src, type, member);
+        SpanLoc span = javaSpanIn(f.src, type, member);
         if (span.refusal != null) {
             f.problem = (span.refusal.startsWith("no ") ? "MISSING " : "REFUSED ") + span.refusal;
             return null;
         }
         return new int[]{span.start, span.end};
+    }
+
+    private static final class SpanLoc {
+        final int start;
+        final int end;
+        final String refusal;
+
+        SpanLoc(int start, int end, String refusal) {
+            this.start = start;
+            this.end = end;
+            this.refusal = refusal;
+        }
+    }
+
+    private static SpanLoc javaSpanIn(String src, String typeWithPackage, String member) {
+        Matcher lead = PACKAGE_LEAD.matcher(typeWithPackage);
+        String type = lead.find() ? typeWithPackage.substring(lead.end()) : typeWithPackage;
+        MemberAddress span = MemberAddress.resolve(src, type, member);
+        return span.refusal != null ? new SpanLoc(-1, -1, span.refusal) : new SpanLoc(span.start, span.end, null);
+    }
+
+    private static SpanLoc resourceSpanIn(String src, String path, String key) {
+        if (path.endsWith(".lang") || path.endsWith(".cfg") || path.endsWith(".properties")) {
+            Matcher line = Pattern.compile("(?m)^[ \\t]*" + Pattern.quote(key) + "[ \\t]*=").matcher(src);
+            if (!line.find()) {
+                return new SpanLoc(-1, -1, "no key " + key + " in " + path);
+            }
+            int eol = src.indexOf('\n', line.end());
+            return new SpanLoc(line.end(), eol < 0 ? src.length() : eol, null);
+        }
+        if (!src.contains(key)) {
+            return new SpanLoc(-1, -1, "no key " + key + " in " + path);
+        }
+        return new SpanLoc(0, src.length(), null);
+    }
+
+    private static Pattern atPattern(String at) {
+        return Pattern.compile(Arrays.stream(at.trim().split("\\s+")).map(Pattern::quote)
+                .collect(Collectors.joining("\\s*")));
+    }
+
+    private static String lf(String s) {
+        return s.replace("\r\n", "\n");
+    }
+
+    /** One decision of {@link #memberSpanChange}: whether a span changed, and whether by an announced fallback. */
+    public static final class SpanDecision {
+        public final boolean changed;
+        public final boolean fallback;
+        public final String reason;
+
+        public SpanDecision(boolean changed, boolean fallback, String reason) {
+            this.changed = changed;
+            this.fallback = fallback;
+            this.reason = reason;
+        }
+    }
+
+    /**
+     * Pure record-level aggregation for {@code --changed}: a record is selected when its own test method's
+     * span changed in a changed test file ({@code testFileChanged && testSpan.changed}) or at least one of
+     * its sites on a changed file has a changed span ({@code SpanDecision.changed} in {@code siteSpans},
+     * which receives decisions ONLY for sites on changed files). Sites on unchanged files pass no decision,
+     * so an untouched file can never select a record.
+     */
+    public static boolean recordTouched(boolean testFileChanged, SpanDecision testSpan,
+                                        List<SpanDecision> siteSpans) {
+        if (testFileChanged && testSpan != null && testSpan.changed) {
+            return true;
+        }
+        for (SpanDecision s : siteSpans) {
+            if (s != null && s.changed) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    /**
+     * Pure decision for one member or resource key inside one changed file: whether its {@code MemberAddress}
+     * span (a method's body between braces, a field's declaration through its {@code ;}; for a resource key the
+     * key's value line or whole file, which is the very span {@code find} searches {@code at} within) changed
+     * between the merge base's source and the current source. Line endings are normalised before comparison;
+     * an unchanged span implies an unchanged {@code at} fragment inside it. Pass {@code baseSource == null}
+     * when the file was absent from or unreadable at the merge base (a new file). Never returns unchanged via
+     * a fallback: whenever a span on a file that changed cannot be resolved (overloaded name with no parameter
+     * list, member removed on current source, ambiguous type) it returns {@code changed = true, fallback = true}
+     * with the reason, so the caller includes the record and says why. A member that is present now and simply
+     * absent on base ({@code "no ..."} refusal on base) is a member added since base: {@code changed = true,
+     * fallback = false}. Pure: reads no files and runs no git commands.
+     */
+    public static SpanDecision memberSpanChange(String baseSource, String currentSource, String memberSpec,
+                                                String atSnippet) {
+        if (currentSource == null) {
+            throw new IllegalArgumentException("currentSource must not be null for memberSpanChange");
+        }
+        int hash = memberSpec == null ? -1 : memberSpec.indexOf('#');
+        if (hash <= 0 || hash >= memberSpec.length() - 1) {
+            return new SpanDecision(true, true, "memberSpec '" + memberSpec + "' is not Type#member or path#key"
+                    + " -- conservative changed-file inclusion");
+        }
+        String typePart = memberSpec.substring(0, hash);
+        String memberPart = memberSpec.substring(hash + 1);
+        boolean resource = typePart.contains("/");
+        SpanLoc cur = resource ? resourceSpanIn(currentSource, typePart, memberPart)
+                : javaSpanIn(currentSource, typePart, memberPart);
+        if (cur.refusal != null) {
+            return new SpanDecision(true, true, "current span unresolvable (" + cur.refusal + ")"
+                    + " -- conservative changed-file inclusion");
+        }
+        if (baseSource == null) {
+            return new SpanDecision(true, false, "file new since base (member span added)");
+        }
+        SpanLoc base = resource ? resourceSpanIn(baseSource, typePart, memberPart)
+                : javaSpanIn(baseSource, typePart, memberPart);
+        if (base.refusal != null) {
+            if (base.refusal.startsWith("no ")) {
+                return new SpanDecision(true, false, "member added since base");
+            }
+            return new SpanDecision(true, true, "base span unresolvable (" + base.refusal + ")"
+                    + " -- conservative changed-file inclusion");
+        }
+        boolean memberSame = lf(baseSource.substring(base.start, base.end))
+                .equals(lf(currentSource.substring(cur.start, cur.end)));
+        if (memberSame) {
+            return new SpanDecision(false, false, "member/at span unchanged in changed file");
+        }
+        String detail = "member span text changed";
+        if (atSnippet != null && !atSnippet.trim().isEmpty()) {
+            int baseHits = countAtFragments(baseSource, base.start, base.end, atSnippet);
+            int curHits = countAtFragments(currentSource, cur.start, cur.end, atSnippet);
+            detail = curHits == 0 ? "at fragment no longer matches inside member span"
+                    : (baseHits != curHits ? "at fragment occurrences inside member span " + baseHits + " -> " + curHits
+                    : "member span changed around at fragment (present " + curHits + "x)");
+        }
+        return new SpanDecision(true, false, detail);
+    }
+
+    private static int countAtFragments(String src, int start, int end, String atSnippet) {
+        Matcher m = atPattern(atSnippet).matcher(src);
+        m.region(start, end);
+        int n = 0;
+        while (m.find()) {
+            n++;
+        }
+        return n;
     }
 
     /**
@@ -401,20 +571,12 @@ public final class WitnessReplay {
         }
         f.file = file;
         f.src = new String(Files.readAllBytes(file), StandardCharsets.UTF_8);
-        if (path.endsWith(".lang") || path.endsWith(".cfg") || path.endsWith(".properties")) {
-            Matcher line = Pattern.compile("(?m)^[ \\t]*" + Pattern.quote(key) + "[ \\t]*=").matcher(f.src);
-            if (!line.find()) {
-                f.problem = "MISSING no key " + key + " in " + path;
-                return null;
-            }
-            int eol = f.src.indexOf('\n', line.end());
-            return new int[]{line.end(), eol < 0 ? f.src.length() : eol};
-        }
-        if (!f.src.contains(key)) {
-            f.problem = "MISSING no key " + key + " in " + path;
+        SpanLoc span = resourceSpanIn(f.src, path, key);
+        if (span.refusal != null) {
+            f.problem = "MISSING " + span.refusal;
             return null;
         }
-        return new int[]{0, f.src.length()};
+        return new int[]{span.start, span.end};
     }
 
     /**
@@ -473,23 +635,99 @@ public final class WitnessReplay {
             all.removeIf(r -> !(r.testClass + "#" + r.method).equals(onlyTest));
         }
         if (changedOnly) {
-            java.util.Set<String> changed = changedFiles();
-            if (changed == null) {
-                System.out.println("witness replay: the merge base with " + MERGE_TARGET + " could not be read, so"
-                        + " every record is replayed -- an unchanged record is not known to be unchanged");
+            String baseRef = changeBase();
+            String mergeBase = "";
+            try {
+                mergeBase = git("merge-base", "HEAD", baseRef).trim();
+            } catch (IOException | InterruptedException e) {
+                mergeBase = "";
+            }
+            if (mergeBase.isEmpty()) {
+                System.out.println("witness replay: the merge base of HEAD with " + baseRef + " could not be read,"
+                        + " so every record is replayed -- an unchanged record is not known to be unchanged");
             } else {
-                List<Record> kept = new ArrayList<>();
-                for (Record r : all) {
-                    boolean touched = changed.contains(relative(Paths.get(r.file)));
-                    for (String[] site : r.sites) {
-                        Path member = find(site[0], site[1]).file;
-                        touched |= member != null && changed.contains(relative(member));
+                java.util.Set<String> changed = changedFiles(mergeBase);
+                if (changed == null) {
+                    System.out.println("witness replay: the diff against merge base " + mergeBase + " could not"
+                            + " be read, so every record is replayed -- an unchanged record is not known to be"
+                            + " unchanged");
+                } else {
+                    List<Record> kept = new ArrayList<>();
+                    int fileLevelKept = 0;
+                    int fallbackRecords = 0;
+                    int fallbackSpans = 0;
+                    List<String> fallbackNotes = new ArrayList<>();
+                    for (Record r : all) {
+                        String relTest = relative(Paths.get(r.file));
+                        boolean testFileChanged = changed.contains(relTest);
+                        SpanDecision testDecision = null;
+                        if (testFileChanged) {
+                            testDecision = memberSpanChange(baseSourceAt(mergeBase, relTest),
+                                    readCurrent(root.resolve(relTest)), testClassName(r) + "#" + r.method, null);
+                        }
+                        List<SpanDecision> siteDecisions = new ArrayList<>();
+                        boolean siteFileChanged = false;
+                        for (String[] site : r.sites) {
+                            String[] problem = new String[1];
+                            Path sf = siteFile(site[0], problem);
+                            if (sf == null) {
+                                siteFileChanged = true;
+                                siteDecisions.add(new SpanDecision(true, true, "site `" + site[0]
+                                        + "` file unlocatable (" + problem[0] + ") -- conservative inclusion"));
+                                continue;
+                            }
+                            String relSite = relative(sf);
+                            if (!changed.contains(relSite)) {
+                                continue;
+                            }
+                            siteFileChanged = true;
+                            siteDecisions.add(memberSpanChange(baseSourceAt(mergeBase, relSite), readCurrent(sf),
+                                    site[0], site[1]));
+                        }
+                        if (testFileChanged || siteFileChanged) {
+                            fileLevelKept++;
+                        }
+                        if (recordTouched(testFileChanged, testDecision, siteDecisions)) {
+                            kept.add(r);
+                            boolean recFallback = false;
+                            for (SpanDecision d : siteDecisions) {
+                                if (d.changed && d.fallback) {
+                                    fallbackSpans++;
+                                    recFallback = true;
+                                    fallbackNotes.add(r.testClass + "#" + r.method + ": " + d.reason);
+                                }
+                            }
+                            if (testFileChanged && testDecision != null && testDecision.changed
+                                    && testDecision.fallback) {
+                                fallbackSpans++;
+                                recFallback = true;
+                                fallbackNotes.add(r.testClass + "#" + r.method + " (test method): "
+                                        + testDecision.reason);
+                            }
+                            if (recFallback) {
+                                fallbackRecords++;
+                            }
+                        }
                     }
-                    if (touched) {
-                        kept.add(r);
+                    if (slice[0] == 0) {
+                        System.out.println("witness --changed selection: base ref `" + baseRef + "`, merge-base "
+                                + mergeBase.substring(0, Math.min(12, mergeBase.length())) + ", changed files "
+                                + changed.size() + "; records in scope " + all.size() + ", changed-file match "
+                                + fileLevelKept + ", member-span selected " + kept.size() + " (narrowed out by "
+                                + "span precision: " + (fileLevelKept - kept.size()) + "); conservative fallback"
+                                + " among selected: " + fallbackRecords + " record(s), " + fallbackSpans + " span(s)");
+                        int shown = 0;
+                        for (String note : fallbackNotes) {
+                            if (shown++ >= 40) {
+                                System.out.println("  ... " + (fallbackNotes.size() - 40) + " more fallback"
+                                        + " inclusion reason(s)");
+                                break;
+                            }
+                            System.out.println("  fallback: " + note);
+                        }
                     }
+                    all = kept;
                 }
-                all = kept;
             }
         }
         List<Record> mine = new ArrayList<>();
@@ -501,21 +739,80 @@ public final class WitnessReplay {
         return mine;
     }
 
+    /**
+     * Pure choice of the {@code --changed} wave base ref: the explicit override trimmed when non-blank,
+     * otherwise {@link #DEFAULT_WAVE_BASE}. Never returns the debt-ratchet branch unless the caller names it
+     * explicitly as its override. Pure: reads no files and runs no git commands.
+     */
+    public static String waveBaseRef(String overrideRef) {
+        return overrideRef == null || overrideRef.trim().isEmpty() ? DEFAULT_WAVE_BASE : overrideRef.trim();
+    }
+
+    private String changeBase() {
+        return waveBaseRef(changeBaseRef);
+    }
+
+    private String baseSourceAt(String mergeBase, String relPath) {
+        String key = mergeBase + ":" + relPath;
+        if (!baseTexts.containsKey(key)) {
+            String text = null;
+            try {
+                text = git("show", key);
+            } catch (IOException | InterruptedException e) {
+                text = null;
+            }
+            baseTexts.put(key, text);
+        }
+        return baseTexts.get(key);
+    }
+
+    private static String readCurrent(Path p) {
+        if (p == null || !Files.isRegularFile(p)) {
+            return "";
+        }
+        try {
+            return new String(Files.readAllBytes(p), StandardCharsets.UTF_8);
+        } catch (IOException e) {
+            return "";
+        }
+    }
+
+    /** The file holding a site {@code Type#member} or {@code path#key}, or null with {@code problem[0]} set. */
+    private Path siteFile(String memberSpec, String[] problem) throws IOException {
+        int hash = memberSpec == null ? -1 : memberSpec.indexOf('#');
+        if (hash <= 0 || hash >= memberSpec.length() - 1) {
+            problem[0] = "not Type#member or path#key";
+            return null;
+        }
+        String type = memberSpec.substring(0, hash);
+        if (type.contains("/")) {
+            return root.resolve("src/main/resources").resolve(type);
+        }
+        Matcher lead = PACKAGE_LEAD.matcher(type);
+        String pkg = "";
+        if (lead.find()) {
+            pkg = lead.group(1);
+            type = type.substring(lead.end());
+        }
+        Object where = typeFile(type, pkg);
+        if (where instanceof String) {
+            problem[0] = (String) where;
+            return null;
+        }
+        return (Path) where;
+    }
+
     private String relative(Path p) {
         Path abs = p.isAbsolute() ? p : root.resolve(p);
         return root.relativize(abs.normalize()).toString().replace('\\', '/');
     }
 
     /**
-     * Every file that differs from the merge base with {@value #MERGE_TARGET}: committed since it, changed in the
+     * Every file that differs from the resolved merge base {@code base}: committed since it, changed in the
      * working tree, or untracked. Null when git cannot answer, which the caller reports and treats as "all".
      */
-    private java.util.Set<String> changedFiles() {
+    private java.util.Set<String> changedFiles(String base) {
         try {
-            String base = git("merge-base", "HEAD", MERGE_TARGET).trim();
-            if (base.isEmpty()) {
-                return null;
-            }
             java.util.Set<String> out = new java.util.HashSet<>();
             for (String listing : new String[]{git("diff", "--name-only", base), git("ls-files", "--others", "--exclude-standard")}) {
                 for (String line : listing.split("\\R")) {
