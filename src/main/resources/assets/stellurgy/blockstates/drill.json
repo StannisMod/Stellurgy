@@ -1,21 +1,57 @@
 {
     "forge_marker": 1,
     "defaults": {
-        "transform": "forge:default-block",
-        "model": "minecraft:orientable",
-        "textures": {
-            "top": "stellurgy:blocks/laserbottom",
-            "front": "stellurgy:blocks/machinewarning",
-            "side": "stellurgy:blocks/machinewarning"
-        }
+        "model": "stellurgy:drill"
     },
     "variants": {
-        "facing=up": [{}],
-        "facing=down": [{}],
-        "facing=north": [{}],
-        "facing=south": { "model": "minecraft:orientable", "y": 180 },
-        "facing=west":  { "model": "minecraft:orientable", "y": 270 },
-        "facing=east":  { "model": "minecraft:orientable", "y": 90 },
-        "inventory" : [{}]
+        "facing=up": [
+            {
+                "model": "stellurgy:drill",
+                "x": 270,
+                "y": 0
+            }
+        ],
+        "facing=down": [
+            {
+                "model": "stellurgy:drill",
+                "x": 90,
+                "y": 0
+            }
+        ],
+        "facing=north": [
+            {
+                "model": "stellurgy:drill",
+                "x": 0,
+                "y": 0
+            }
+        ],
+        "facing=south": [
+            {
+                "model": "stellurgy:drill",
+                "x": 0,
+                "y": 180
+            }
+        ],
+        "facing=west": [
+            {
+                "model": "stellurgy:drill",
+                "x": 0,
+                "y": 270
+            }
+        ],
+        "facing=east": [
+            {
+                "model": "stellurgy:drill",
+                "x": 0,
+                "y": 90
+            }
+        ],
+        "inventory": [
+            {
+                "model": "stellurgy:drill",
+                "x": 0,
+                "y": 0
+            }
+        ]
     }
 }
