@@ -161,6 +161,8 @@ public final class TestBindingsCheck {
                 dev.stannismod.stellurgy.test.trace.StellurgyTestMixinPlugin.OBSERVATION));
         System.out.println(WaitLoops.check(root, classesRoot(), failures));
         System.out.println(CraftCensusConfinement.check(root, failures));
+        System.out.println(MixinTargetCheck.check(root, failures));
+        System.out.println(ProbeVerbCheck.check(root, failures));
 
         Map<String, Integer> ages = new HashMap<>();
         String gitProblem = clauseAges(root, ages);
@@ -528,6 +530,8 @@ public final class TestBindingsCheck {
             case "E2EConfinement":      // the build's confinement of e2e and mechanics test code
             case "PinMap":              // what pins a clause
             case "AssetBindingsCheck":  // what static asset/model/recipe bindings accept or refuse
+            case "MixinTargetCheck":    // which mixin member selectors and @At owners exist offline
+            case "ProbeVerbCheck":      // which probe command literals name real top groups and verbs
             case "TestBindingsCheck":   // this check
             case "WitnessReplay":       // which member a red-witness record names, and its replay
             case "MemberAddress":       // where in a file that member is, or why the record names none

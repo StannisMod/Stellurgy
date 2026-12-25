@@ -84,8 +84,10 @@ Does NOT own: the `/stellurgytest` verb *catalogue* (that is `stellurgytest-prob
 | `RealDedicatedServerHarness` / `TestClient` | ext lib | server process + `/stellurgytest` command client (`client().execute(...)`) |
 | `Events` | `test/Events.java` | waits for an EVENT instead of sampling a value: `mark()` before the action, then `await(type)` / `assertChain(A,B,C)` over the side's ordered log — the server's is `test/trace/ServerEventLog`, an instance field of that server's `SideTrace` (a test mixin puts the `SideTrace` on the `MinecraftServer`), fed by the stateless `ServerEventRecorder` and read through the probe's `invoke-static` (`ServerEventLog.markReply` / `sinceReply`); it replaced the production `command/test/TestEventLog`, now deleted, so a shipped game carries no log. `markInstrumented()` additionally asserts the test-only mixins were installed, without which a mixin-sourced absence means nothing |
 | `TestTrace` / `test/mixin/` | `test/trace/TestTrace.java`, `test/mixin/*` | the test-only mixin tree and its side router. Queued in a harness-launched JVM only (`mixins.stellurgy.test.json`, named in the harness coremod's own code, `ForgeTestCoreMod.CONSUMER_CONFIG`), so an observation a test needs never becomes a line a shipped game runs |
-| `TestBindingsCheck` | `test/contract/TestBindingsCheck.java:635` | reads clause introductions in topological Git order, including per-parent merge diffs, so a definition committed only by a merge still supplies an older `FOR:` source; unread history remains a failure [V] |
+| `TestBindingsCheck` | `test/contract/TestBindingsCheck.java:639` | reads clause introductions in topological Git order, including per-parent merge diffs, so a definition committed only by a merge still supplies an older `FOR:` source; unread history remains a failure [V] |
 | `AssetBindingsCheck` | `test/contract/AssetBindingsCheck.java:52` | pure static judge of model/parent/texture/`missingno` resolution, blockstate model refs, exact-case packaged asset paths under `ResourceLocation` lowercasing, `.obj` literal paths and `renderOnly`/`renderPart` groups of the bound model, holder item model bindings, recipe JSON `type`/shape/`_factories` bindings and the two-sided reasoned debt ratchet (`applyDebt`); exercised by `test/unit/AssetBindingsContractTest.java:52` in `testUnit` (no boot), pinning `INV-CLR-45`, `INV-CLR-46`, `INV-BCMP-11`, `INV-RCP-07` [T] |
+| `MixinTargetCheck` | `test/contract/MixinTargetCheck.java:162` | offline ASM judge of mixin `method` selectors, `@Overwrite`, `@Shadow` and member-referencing `@At` targets on classpath bytecode, listing absent targets/owners separately from member mismatches; pinning `INV-TST-24` [T] |
+| `ProbeVerbCheck` | `test/contract/ProbeVerbCheck.java:182` | offline judge of `stellurgytest` command literals in probe-executing call positions against `TestProbeCommand` top-level groups and `ProbeVerbKind.of`; pinning `INV-TST-24` [T] |
 | `MachineRecipeEndToEndKit` | `test/server/MachineRecipeEndToEndKit.java:44` | generic recipe-pipeline fixture driver; parses `/stellurgytest` JSON hatch positions, no hardcoded item/fluid identities |
 | `WorldCommandFixtures` | `test/server/WorldCommandFixtures.java` | shared `/stellurgytest world`/`dim` command fixtures (no `@Test`) |
 | `ClientGuiTestSupport` | `test/client/ClientGuiTestSupport.java` | client GUI helper (no `@Test`) |
@@ -222,7 +224,7 @@ implementations `[V]`.
   (`AbstractMechanicsTest`, `AbstractOwnBootClientTest`, `AbstractHeadlessServerTest`) as taking a boot
   of its own, owed an `@OwnBoot` reason; a class on a shared base declares nothing. A class of an
   own-boot base declaring `@RunWith(ClassScopeRunner.class)` and its own `@ClassScope` is judged as a group
-  and must NOT carry `@OwnBoot` (`TestBindingsCheck.java:1121-1143`); declaring those two annotations is the
+  and must NOT carry `@OwnBoot` (`TestBindingsCheck.java:1125-1147`); declaring those two annotations is the
   group's declaration, while holding one pair for the class run is the scope's and its lifecycle hooks' job
   [V] [T `BootDeclarationTest#aClassThatSharesItsOwnPairIsAGroupAndOneThatDoesNotOwesAReason`].
 - **MECH-TST-10 — what a red-witness record may name beyond a Java member, and what it may not
@@ -233,20 +235,22 @@ implementations `[V]`.
   is named led by its package (`dev.x.ClientProxy#m`), which keeps only the file in that package
   (`test/contract/WitnessReplay.java`, `typeFile`). A supplied `replacedBy` whose condition is the
   constant `true`/`false` is refused: javac drops the code it rules out (`TestBindingsCheck#recordProblem`,
-  `test/contract/TestBindingsCheck.java:690`) [V]
+  `test/contract/TestBindingsCheck.java:711-716`) [V]
   [T `RedWitnessRecordFormTest#aLangKeyIsItsOwnLinesValue`, `#aPackageLedTypeNamesTheOneInItsPackage`,
   `#aConstantConditionIsRefusedAndTheSameDecisionThroughBooleanTrueIsNot`].
 - **MECH-TST-11 — what binds a witness record to a clause, what no gate proves, and where replays live.**
   A `[T]` clause is PINNED by `PinMap` when a named method carries `@Pins(anchor)` and at least one witness
   (`@RedWitness` or `@LegacyWitness`) and runs in a test task (`test/contract/PinMap.java:465`); neither
-  witness type is debt and neither owes re-take when code moves (`test/contract/TestBindingsCheck.java:983`,
-  `test/contract/TestBindingsCheck.java:1022`). A `@RedWitness` in human form names its `member`, `note`
+  witness type is debt and neither owes re-take when code moves (`test/contract/TestBindingsCheck.java:988-992`,
+  `test/contract/TestBindingsCheck.java:1022-1024`). A `@RedWitness` in human form names its `member`, `note`
   (what change was made), `fails` and `on`; `at` is never required
-  (`test/contract/TestBindingsCheck.java:690`). `checkTestBindings` proves **binding and non-empty form
-  only**: it checks pins and anchors, required form parts and the member's declaring type in production
-  (`test/contract/TestBindingsCheck.java:563`), and writes the bindings dump
-  (`test/contract/TestBindingsCheck.java:216-220`) — it does **not** locate `at` fragments or resolve
-  overloads and never executes a record (INV-TST-21). No gate replays witnesses: `testUnit` and
+  (`test/contract/TestBindingsCheck.java:695`). **On witness records**, `checkTestBindings` proves
+  **binding and non-empty form only**: it checks pins and anchors, required form parts and the member's
+  declaring type in production or a named judge (`test/contract/TestBindingsCheck.java:568-580`,
+  `test/contract/TestBindingsCheck.java:525-538`), and writes the bindings dump
+  (`test/contract/TestBindingsCheck.java:218-222`) — it does **not** locate witness `at` fragments or resolve
+  overloads and never executes a record (INV-TST-21). Outside witness records `checkTestBindings` also
+  checks confinement, wait-loop and offline mixin/probe-verb rules (INV-TST-24). No gate replays witnesses: `testUnit` and
   `testIntegration` have no replay finalizer and `check` runs none (`build.gradle:425-433`,
   `build.gradle:470-474`). `WitnessReplay` (`test/contract/WitnessReplay.java:37-47`) is a **manual
   diagnostic tool only**, invoked explicitly by task with a named target (`-PwitnessTest` or
@@ -382,7 +386,7 @@ nothing about whether it triggers.
 - **INV-TST-11 [T][SYS]** A red-witness record whose `member` is an overloaded method name with no
   parameter list names no overload: the member locator refuses it and lists every overload's parameter
   types, never picking the first, while `checkTestBindings` checks only the member's shape and declaring
-  type (`test/contract/MemberAddress.java`, `resolve`; `test/contract/TestBindingsCheck.java:563`). Pinned by
+  type (`test/contract/MemberAddress.java`, `resolve`; `test/contract/TestBindingsCheck.java:568-585`). Pinned by
   `WitnessReplayTest#anOverloadedNameWithoutParametersIsRefusedNamingEachOverload`. FOR: maintainer ruling
   2026-10-19, *"оформляй"* (gloss: "file it" — said of the report that the replayer resolved an
   overloaded name to its first declaration without saying so, could not address a nested type's member and
@@ -459,7 +463,7 @@ nothing about whether it triggers.
 - **INV-TST-20 [V][SYS]** A manual replay reads the bindings dump on disk as it stands, never the
   annotations: `WitnessReplay` reads `build/reports/test-bindings/test-bindings.json`
   (`test/contract/WitnessReplay.java:558`) and only `checkTestBindings` rewrites that dump
-  (`test/contract/TestBindingsCheck.java:216-220`). The Gradle replay tasks all declare `dependsOn
+  (`test/contract/TestBindingsCheck.java:218-222`). The Gradle replay tasks all declare `dependsOn
   'checkTestBindings'` (`build.gradle:507, 536, 573`), so invoking them through Gradle refreshes the
   dump first; invoking `WitnessReplay`'s `main` directly without Gradle replays whatever dump was last
   written — an edited record replays in its old form and a removed one matches nothing, without the
@@ -467,12 +471,12 @@ nothing about whether it triggers.
   tool; no gate or review step runs it.
   FOR: a manual replay measures records from a dump file, and a caller who bypasses Gradle's dependency
   on the writer can be measuring an older dump than the source they edited.
-- **INV-TST-21 [V][SYS]** `checkTestBindings` proves binding and non-empty form only, never witness
-  health or test sensitivity: it checks that a named pin method carries the anchor and a witness
+- **INV-TST-21 [V][SYS]** As to witness records, `checkTestBindings` proves binding and non-empty form only,
+  never witness health or test sensitivity: it checks that a named pin method carries the anchor and a witness
   (`test/contract/PinMap.java:465`), that the record's required human or machine fields are non-empty
-  (`test/contract/TestBindingsCheck.java:690`) and that its member's declaring type is production code
-  (`test/contract/TestBindingsCheck.java:563`), and never locates `at` or executes any method
-  (`test/contract/TestBindingsCheck.java:216-221`). A record whose member has no
+  (`test/contract/TestBindingsCheck.java:695-724`) and that its member's declaring type is production code or a
+  named judge (`test/contract/TestBindingsCheck.java:568-580`, `:525`), and never locates a witness `at` or
+  executes a record (`test/contract/TestBindingsCheck.java:218-222`). A record whose member has no
   live callers, or whose described break a scenario neutralizes, passes the checker green
   (`test bindings: OK`); a historical `at` fragment that no longer matches the source also passes
   green. Only reading the test and production path together in review judges whether the verdict
@@ -505,6 +509,34 @@ nothing about whether it triggers.
   FOR: the same ruling's seeding clause — the extension that taught the map a definition form made a
   pre-existing gap honest at the cost of a one-time accounting, which the rebase carries so the growth
   gates read carried, not grown. Pinned by `PinMapTest#aCarriedClauseIsReportedDebtNotABrokenOne`.
+- **INV-TST-24 [T][SYS]** `checkTestBindings` runs two offline checks beside its record checks, with zero game
+  boots and zero class initialisation of mixin targets (`test/contract/TestBindingsCheck.java:164-165`).
+  **Mixin members** (`test/contract/MixinTargetCheck.java:305` `inspect`, `:252` `methodSpecMatchesTarget`,
+  `:281` `shadowMemberExists`): every `@Mixin` source in `src/main/java` and `src/test/java` is read from its
+  `.class` resource via ASM (`:162`). Each handler `method` entry (string or array on an injection annotation)
+  matches at least one present target, and each present target matches at least one entry of that handler;
+  `name(desc)` validates the full descriptor and `<init>` matches only own constructors, never inherited ones.
+  On every present target an `@Overwrite` name is a target method and each `@Shadow` method or field resolves
+  against method names or field names respectively (`prefix` stripped, or an `aliases` entry), including
+  members added by sibling mixins across the hierarchy (`:586-620`). Member-referencing `@At` (`INVOKE`/`FIELD`
+  variants/`NEW` constructor descriptors), including `@At` arrays and `slice` endpoints (`:1068`), names a
+  member on its `owner`. **Probe verbs** (`test/contract/ProbeVerbCheck.java:68` `topLevelCases`, `:103`
+  `inspectSource`): top-level groups are the lowercased depth-1 `case "..."` labels of `TestProbeCommand`'s
+  `switch (args[0].toLowerCase())` (token kinds separated from string literals of punctuation). `stellurgytest`
+  concatenations directly in probe-executing call arguments must open with a top-level group; a pure literal
+  command must classify via `ProbeVerbKind.of` to other than `UNCLASSIFIED`, and a dynamic-tail command is
+  judged on its leading complete words. Skipped and counted honestly, never counted as passes of the skipped
+  property: annotations/comments, non-command labels (`Reply.of` labels, assigned strings),
+  `expectServerRefusal` arguments, absent target classes (listed by name), absent `@At` owners, positional
+  `@At` kinds (`HEAD`/`RETURN`/`TAIL`/`CONSTANT`/`LOAD`) and unparseable `@At` syntax (`atUnparsed`). Commands in
+  local variables and runtime-built verbs are not followed; neither check proves weave order, in-body
+  instruction or local-variable matching, obfuscated remapping or other transformers.
+  REGIONS: `method selector resolution`, `absent target accounting`, `shadow and overwrite members`, `at member targets`, `probe verb references`.
+  FOR: maintainer ruling 2026-12-25, verbatim «принимаю» (gloss: accepted) on the harness and gate proposals
+  block containing this check — offline member existence needs no game boot, while weave properties stay at
+  the wave boundary. Pinned by `MixinTargetAndVerbCheckTest#aMethodSelectorMatchesOnlyItsTargetsMembers`,
+  `…#aShadowOrOverwriteMemberMustExistOnItsTarget`, `…#anAtTargetMustNameAMemberOnItsOwner` and
+  `…#probeCommandLiteralsMustNameRealGroupsAndVerbs`.
 
 ## Failure modes & edge cases
 
