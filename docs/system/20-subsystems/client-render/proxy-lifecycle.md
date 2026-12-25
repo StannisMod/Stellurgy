@@ -1,7 +1,7 @@
 ---
 id: client-render/proxy-lifecycle
 parent: client-render
-files: [client/ClientProxy.java, client/ModelLoader.java, client/SoundRocketEngine.java, client/model/ModelRocket.java, client/gui/ModuleSelectableAtmosphereButton.java]
+files: [client/ClientProxy.java, client/SoundRocketEngine.java, client/gui/ModuleSelectableAtmosphereButton.java]
 sloc: ~1660
 contracts: [C4, C5, C7]
 confidence: high
@@ -30,8 +30,6 @@ and held-item layers `[V]`. The body and renderer belong to MECH-DRV-01 in
 |-------|------|
 | `ClientProxy` | client `CommonProxy` impl; renderer/model registration + particle/sound/UI proxy verbs |
 | `SoundRocketEngine` | `MovingSound` tracking one `EntityRocket`; volume = engine power, pitch from motionY |
-| `ModelRocket` | `IModel` wrapper baking the `stellurgy:rocket.obj` motor model |
-| `ModelLoader` | custom `ICustomModelLoader` for `*rocketmotor*` models — **registration not found** |
 | `ModuleSelectableAtmosphereButton` | libVulpes GUI button module for the atmosphere detector |
 
 ## Mechanics
@@ -92,10 +90,12 @@ panels are placed by `client/HudLayout`, a pure function of the screen size each
 
 ## Integration seams
 
-- **Events (C5)**: `@Mod.EventBusSubscriber(Side.CLIENT)`; `@SubscribeEvent modelBakeEvent`;
-  `registerEventHandlers` registers `RocketEventHandler`, `DelayedParticleRenderingEventHandler`,
-  `RenderComponents`, `ModuleContainerPan`, and (if JEI loaded) `JeiClientTickHandler`.
-  `ClientProxy.java:314-336`.
+- **Events (C5)**: `@Mod.EventBusSubscriber(Side.CLIENT)` on `ClientProxy` registers its five static
+  `@SubscribeEvent` handlers (`AttachCapabilitiesEvent` pilot input, `ClientConnectedToServerEvent`,
+  `WorldEvent.Unload`, `WorldEvent.Load` LOD capture, `ClientTickEvent` view tick); `registerEventHandlers`
+  registers `RocketEventHandler`, `DelayedParticleRenderingEventHandler`, `RenderComponents`,
+  `ModuleContainerPan` and the other render/input helpers on `MinecraftForge.EVENT_BUS`
+  (`ClientProxy.java:432-446`).
 - **Test hook**: `bootstrapTestClientBridge` reflectively starts the test-framework client
   bridge iff `-Dforge.test.client=true`; inert (and CNF-safe) in production. `ClientProxy.java:274-297`.
 
@@ -197,17 +197,8 @@ panels are placed by `client/HudLayout`, a pure function of the screen size each
 
 ## Failure modes & edge cases
 
-- `modelBakeEvent` builds a `ModelRocket customModel` but re-inserts the **original** baked model,
-  discarding the custom one → the intended rocket-model override is a silent no-op.
 - `fireFogBurst` / `getWorldTimeUniversal` reference `Minecraft…world` before it exists on the
   title screen; guarded by try/catch.
-
-- **modelBakeEvent no-op**: `ClientProxy.java:315-320` constructs `new ModelRocket()` then
-  `putObject(ModelRocket.resource, bakedModel)` (the original), so `customModel` is dead and the
-  override never applies.
-- **`ModelLoader` never registered**: no `ModelLoaderRegistry.registerLoader(new ModelLoader())`
-  anywhere in `src/main` → the custom `*rocketmotor*` loader is unreachable dead code.
-  `ModelLoader.java:12`.
 
 ## Test coverage
 

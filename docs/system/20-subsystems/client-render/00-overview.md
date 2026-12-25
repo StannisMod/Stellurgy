@@ -20,7 +20,7 @@ model. It owns no gameplay state; it reads server-replicated state and paints it
 ## Responsibility boundary
 
 **Owns**: `client/` — `ClientProxy`, `KeyBindings`, `StellurgyKeyConflictContext`, `TooltipInjector`,
-`SoundRocketEngine`, `ModelLoader`, `model/ModelRocket` (no render-distance helper and no `ClientHelper`; see proxy-lifecycle),
+`SoundRocketEngine` (no render-distance helper and no `ClientHelper`; see proxy-lifecycle),
 `gui/ModuleSelectableAtmosphereButton`; all of `client/render/**` (sky, multiblock TESRs, entity,
 armour, particle-render event handlers, shared GL helpers, `ClientDynamicTexture`).
 
@@ -92,9 +92,10 @@ by `SatelliteClientGroupTest#terminalSeriesKeepTheContactEquipmentAfterARepair`.
   config: it is a function of the screen, computed in the drawing code from the
   frame's `ScaledResolution` (`client/HudLayout.java`) — maintainer ruling, *"Расположение элементов
   любого графического интерфейса является функцией не мода, а ЭКРАНА"*.
-- **C5 events**: `@SubscribeEvent` on `ModelBakeEvent`, `ItemTooltipEvent`, `ClientTickEvent`,
-  `KeyInputEvent`, `RenderWorldLastEvent`, `RenderPlayerEvent.Post`, `WorldEvent.Unload`;
-  `@Mod.EventBusSubscriber(Side.CLIENT)` on `ClientProxy` and `TooltipInjector`.
+- **C5 events**: `@SubscribeEvent` on `ItemTooltipEvent`, `ClientTickEvent`,
+  `KeyInputEvent`, `RenderWorldLastEvent`, `RenderPlayerEvent.Post`, `WorldEvent.Unload`,
+  `WorldEvent.Load` and `AttachCapabilitiesEvent`; `@Mod.EventBusSubscriber(Side.CLIENT)` on
+  `ClientProxy` and `TooltipInjector`.
 - **C7 lang/assets**: tooltip base keys `tooltip.stellurgy.*` + `.shift.N/.alt.N`
   and `hold_shift`/`hold_alt`/`none`; HUD keys `msg.ff.hud.*` / `msg.ff.engines.*`; keybind
   lang `key.*`; OBJ/PNG `ResourceLocation`s and item/block `ModelResourceLocation`s.

@@ -7,7 +7,6 @@ import dev.stannismod.stellurgy.api.stations.ISpaceObject;
 import dev.stannismod.stellurgy.block.BlockCrystal;
 import dev.stannismod.stellurgy.block.CrystalColorizer;
 import dev.stannismod.stellurgy.client.gui.ModuleSelectableAtmosphereButton;
-import dev.stannismod.stellurgy.client.model.ModelRocket;
 import dev.stannismod.stellurgy.client.render.*;
 import dev.stannismod.stellurgy.client.render.entity.*;
 import dev.stannismod.stellurgy.client.render.multiblocks.*;
@@ -36,7 +35,6 @@ import net.minecraft.block.Block;
 import net.minecraft.block.state.IBlockState;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.renderer.ItemMeshDefinition;
-import net.minecraft.client.renderer.block.model.IBakedModel;
 import net.minecraft.client.renderer.block.model.ModelBakery;
 import net.minecraft.client.renderer.block.model.ModelResourceLocation;
 import net.minecraft.client.renderer.block.statemap.StateMapperBase;
@@ -54,7 +52,6 @@ import net.minecraft.util.math.Vec3d;
 import net.minecraft.util.text.TextComponentTranslation;
 import net.minecraft.world.World;
 import net.minecraft.world.biome.Biome;
-import net.minecraftforge.client.event.ModelBakeEvent;
 import net.minecraftforge.client.model.ModelLoader;
 import net.minecraftforge.client.model.obj.OBJLoader;
 import net.minecraftforge.common.MinecraftForge;
@@ -429,15 +426,6 @@ public class ClientProxy extends CommonProxy {
         ModelLoader.setCustomStateMapper((Block) fluidBlock, ignoreState);
         ModelBakery.registerItemVariants(item, modelResourceLocation);
 
-    }
-
-    @SubscribeEvent
-    public void modelBakeEvent(ModelBakeEvent event) {
-        IBakedModel bakedModel = event.getModelRegistry().getObject(ModelRocket.resource);
-        if (bakedModel != null) {
-            ModelRocket customModel = new ModelRocket();
-            event.getModelRegistry().putObject(ModelRocket.resource, bakedModel);
-        }
     }
 
     @Override
