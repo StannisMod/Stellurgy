@@ -1235,6 +1235,90 @@ final class WorldAdminVerbs {
         return dim + ":" + cx + ":" + cz;
     }
 
+    /**
+     * Wall-clock bound for one chunk file IO drain. A healthy drain is a few region writes
+     * (tens of milliseconds), so ten seconds is far beyond any healthy wait, and expiry means
+     * the IO thread is stuck - which callers must report loudly instead of out-waiting.
+     */
+    private static final long CHUNK_IO_DRAIN_DEADLINE_MS = 10_000L;
+
+    /**
+     * Wait until the world's chunk file IO holds nothing for the chunk {@code (cx,cz)}: the anvil
+     * loader has no NBT pending for it, no write of it is in flight, and the shared IO thread's
+     * queue is fully drained (its queued and saved counters agree). A load answers from the
+     * pending map first and the region file second, and the region file only holds what a
+     * COMPLETED write put there - so a read made while either side still holds the chunk can
+     * meet older bytes. Worse, a save queued while the chunk is already being written is
+     * DROPPED (the loader keeps only the snapshot it is writing), so the fresh state can be
+     * lost between a save and the very next reload - which is why callers drain before saving
+     * as well as before reading.
+     *
+     * <p>Drains actively: while anything is pending, each pass also runs the loader's own
+     * {@code flush()}, which writes pending chunks on the calling thread instead of waiting out
+     * the IO thread's inter-write sleep. The pending and in-flight collections and the IO counters
+     * are private in vanilla, read through reflection with both the dev (MCP) and the production
+     * (SRG) field names.</p>
+     *
+     * @return {@code null} when the IO is quiet, or a description of what was still held when
+     *         the deadline expired - the caller must refuse to proceed on a fault, never read
+     *         or write past it.
+     */
+    static String drainChunkFileIo(net.minecraft.world.WorldServer world, int cx, int cz) {
+        net.minecraft.world.gen.ChunkProviderServer provider = world.getChunkProvider();
+        boolean anvil = provider.chunkLoader instanceof net.minecraft.world.chunk.storage.AnvilChunkLoader;
+        net.minecraft.util.math.ChunkPos pos = new net.minecraft.util.math.ChunkPos(cx, cz);
+        long deadline = System.nanoTime() + CHUNK_IO_DRAIN_DEADLINE_MS * 1_000_000L;
+        try {
+            java.lang.reflect.Field pendingField = null;
+            java.lang.reflect.Field inFlightField = null;
+            if (anvil) {
+                pendingField = net.minecraftforge.fml.relauncher.ReflectionHelper.findField(
+                        net.minecraft.world.chunk.storage.AnvilChunkLoader.class, "chunksToSave", "field_75828_a");
+                inFlightField = net.minecraftforge.fml.relauncher.ReflectionHelper.findField(
+                        net.minecraft.world.chunk.storage.AnvilChunkLoader.class, "chunksBeingSaved", "field_193415_c");
+            }
+            java.lang.reflect.Field queuedField = net.minecraftforge.fml.relauncher.ReflectionHelper.findField(
+                    net.minecraft.world.storage.ThreadedFileIOBase.class, "writeQueuedCounter", "field_75740_c");
+            java.lang.reflect.Field savedField = net.minecraftforge.fml.relauncher.ReflectionHelper.findField(
+                    net.minecraft.world.storage.ThreadedFileIOBase.class, "savedIOCounter", "field_75737_d");
+            net.minecraft.world.storage.ThreadedFileIOBase io =
+                    net.minecraft.world.storage.ThreadedFileIOBase.getThreadedIOInstance();
+            while (true) {
+                boolean pending = anvil
+                        && ((java.util.Map<?, ?>) pendingField.get(provider.chunkLoader)).containsKey(pos);
+                boolean inFlight = anvil
+                        && ((java.util.Set<?>) inFlightField.get(provider.chunkLoader)).contains(pos);
+                boolean queueBusy = queuedField.getLong(io) != savedField.getLong(io);
+                if (!pending && !inFlight && !queueBusy) {
+                    return null;
+                }
+                if (System.nanoTime() >= deadline) {
+                    return "chunk (" + cx + "," + cz + ") file IO not quiet after "
+                            + CHUNK_IO_DRAIN_DEADLINE_MS + " ms: pending=" + pending
+                            + ", inFlight=" + inFlight + ", ioQueueBusy=" + queueBusy;
+                }
+                if (anvil) {
+                    net.minecraft.world.chunk.storage.AnvilChunkLoader anvilLoader =
+                            (net.minecraft.world.chunk.storage.AnvilChunkLoader) provider.chunkLoader;
+                    // Push pending writes on this thread rather than wait out the IO thread's
+                    // inter-write sleep - but only when something is pending: a flush against an
+                    // empty queue writes nothing and logs a line per call.
+                    if (anvilLoader.getPendingSaveCount() > 0) {
+                        anvilLoader.flush();
+                    }
+                }
+                try {
+                    Thread.sleep(5L);
+                } catch (InterruptedException interrupted) {
+                    Thread.currentThread().interrupt();
+                    return "interrupted while draining chunk (" + cx + "," + cz + ") file IO";
+                }
+            }
+        } catch (ReflectiveOperationException | RuntimeException reflectionFailed) {
+            return "could not read the chunk file IO state of (" + cx + "," + cz + "): " + reflectionFailed;
+        }
+    }
+
 
     void handleChunk(MinecraftServer server, ICommandSender sender, String[] args) {
         if (args.length == 0) {
@@ -1288,6 +1372,12 @@ final class WorldAdminVerbs {
             // only way to ask a tile whether its own state survives one. Nothing else in the probe
             // surface can: a force-loaded chunk never leaves memory, so a test against it proves
             // that the object was never collected rather than that its NBT round-trips.
+            //
+            // Every step is bracketed by a file IO drain (drainChunkFileIo): the anvil loader drops
+            // a save queued while the chunk is being written, and answers a load from the region
+            // file's OLDER bytes while a write is in flight, so an unbracketed cycle can reload
+            // pre-save state and redden a pin that round-tripped correctly. A drain that cannot go
+            // quiet inside its deadline refuses the verb instead of cycling on stale bytes.
             int dim = ProbeShared.parseIntOr(args[1], Integer.MIN_VALUE);
             int cx = ProbeShared.parseIntOr(args[2], Integer.MIN_VALUE);
             int cz = ProbeShared.parseIntOr(args[3], Integer.MIN_VALUE);
@@ -1301,11 +1391,26 @@ final class WorldAdminVerbs {
             boolean wasLoaded = loaded != null;
             boolean dropped = false;
             if (wasLoaded) {
+                // Quiesce BEFORE saving: the save below must not queue its fresh NBT behind an
+                // in-flight write of this same chunk, or the loader drops it (see drainChunkFileIo).
+                String ioFault = drainChunkFileIo(world, cx, cz);
+                if (ioFault != null) {
+                    ProbeShared.send(sender, "{\"error\":\"chunk file IO did not go quiet before the save\""
+                            + ",\"detail\":\"" + ProbeShared.escapeJson(ioFault) + "\"}");
+                    return;
+                }
                 try {
                     world.saveAllChunks(true, null);
                 } catch (net.minecraft.world.MinecraftException failed) {
                     ProbeShared.send(sender, "{\"error\":\"could not save before unloading\",\"msg\":\""
                             + ProbeShared.escapeJson(failed.getMessage()) + "\"}");
+                    return;
+                }
+                // And again before the unload's own save is queued behind the one just taken.
+                ioFault = drainChunkFileIo(world, cx, cz);
+                if (ioFault != null) {
+                    ProbeShared.send(sender, "{\"error\":\"chunk file IO did not go quiet after the save\""
+                            + ",\"detail\":\"" + ProbeShared.escapeJson(ioFault) + "\"}");
                     return;
                 }
                 provider.queueUnload(loaded);
@@ -1321,6 +1426,14 @@ final class WorldAdminVerbs {
                     provider.tick();
                 }
                 dropped = !provider.id2ChunkMap.containsKey(key);
+            }
+            // The reload itself is bracketed too: the load reads the pending map first and the
+            // region file second, so a write still in flight for this chunk answers older bytes.
+            String ioFault = drainChunkFileIo(world, cx, cz);
+            if (ioFault != null) {
+                ProbeShared.send(sender, "{\"error\":\"chunk file IO did not go quiet before the reload\""
+                        + ",\"detail\":\"" + ProbeShared.escapeJson(ioFault) + "\"}");
+                return;
             }
             net.minecraft.world.chunk.Chunk fresh = provider.provideChunk(cx, cz);
             ProbeShared.send(sender, "{\"ok\":true,\"wasLoaded\":" + wasLoaded + ",\"dropped\":" + dropped
