@@ -802,9 +802,12 @@ parameters (unit vectors as `Rotations`); its satellite id rides the spawn data.
   `SatelliteOnItsOrbitGroupTest#overrangeLatchStopsOnlyDifferentialEvenWithWearDisabled` and
   `SatelliteClientGroupTest#physicalServicingInSatelliteContainerClearsOverrangeLatchAndResumesDifferential`.
 - **MECH-SAT-36 [V][BEH] Proximity R-hold rescue copies a satellite's retained record into a physical flight recorder**
-  Holding R with no open GUI on the client (`Keyboard.KEY_R` = 19, `currentScreen == null`) sets the
-  local `JetpackKeys` R flag on edges, calls `InputSyncHandler.updateKeyPress` and sends
-  `PacketChangeKeyState` (`KeyBindings.java:784-788`). The server relay's `case 19` sets the player's
+  On every client tick Phase.END before the steering GUI return, the client samples
+  `rDownNow = Keyboard.isKeyDown(Keyboard.KEY_R) && currentScreen == null` (`Keyboard.KEY_R` = 19);
+  when `rDownNow` differs from the local `JetpackKeys` R flag it calls `InputSyncHandler.updateKeyPress`
+  (which sets that local flag) and sends `PacketChangeKeyState` (`KeyBindings.java:470-474`). Sampling
+  per tick means opening a GUI while R is physically held also clears the server flag on the next
+  client tick, and the R state packet never leaves `onKeyInput`. The server relay's `case 19` sets the player's
   `@Unique` `stellurgy$rDown` field on `EntityPlayer` and a dimension change clears it
   (`InputSyncHandler.java:17-19`, `InputSyncHandler.java:74-76`, `InputSyncHandler.java:85-88`,
   `MixinEntityPlayerJetpackKeys.java:28-39`).

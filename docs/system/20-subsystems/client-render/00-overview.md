@@ -87,7 +87,7 @@ observations. The real-client comparison/repair path and captured frames are cov
 by `SatelliteClientGroupTest#terminalSeriesKeepTheContactEquipmentAfterARepair`.
 
 - **C2 packets (out only)**: `PacketEntity(rocket, PacketType.*)` for the rocket sub-packets (`rocket-entity` `persistence-wire`; `C2`) plus `OPENGUI` and `TOGGLE_RCS`;
-  `PacketChangeKeyState` for jetpack toggle, space-bar and R-hold rescue sync (`KeyBindings.java:784-788`). No packet *handlers* live here.
+  `PacketChangeKeyState` for jetpack toggle and space-bar edges in `onKeyInput` (`KeyBindings.java:898-900`, `KeyBindings.java:920`) and for R-hold rescue state changes in `onClientTick` (`KeyBindings.java:470-474`). No packet *handlers* live here.
 - **C4 config**: `spaceDimId`, `advancedVFX`, `oxygenVentSize` (read). The suit-HUD layout is NOT
   config: it is a function of the screen, computed in the drawing code from the
   frame's `ScaledResolution` (`client/HudLayout.java`) — maintainer ruling, *"Расположение элементов

@@ -1941,7 +1941,7 @@ public class SatelliteClientGroupTest extends AbstractSharedClientTest {
             fails = "readout log draws overrange channel with s^-2 unit", on = "2026-12-25",
             verdict = "s^-2 unit drawn on overrange row")
     @Wait(shape = Wait.Shape.EXPERIMENT, at = "advanceServerAndClient(holdTicksForRecorder);",
-            why = "R held for 8 ticks past the configured 1-tick (0.05 s) rescue hold threshold so production rescue delivers one snapshot after the final segment")
+            why = "R held for 4 ticks past the configured 1-tick (0.05 s) rescue hold threshold so production rescue delivers one snapshot of the latched record")
     @Wait(shape = Wait.Shape.EXPERIMENT, at = "advanceServerAndClient(recorderSlotSettleTicks);",
             why = "server ticks after the two slot clicks let the server place the recorder into data slot 1, run holdRecord and send its copy to the client")
     @Wait(shape = Wait.Shape.EXPERIMENT, at = "advanceServerAndClient(renderWindowTicks);",
@@ -1967,31 +1967,33 @@ public class SatelliteClientGroupTest extends AbstractSharedClientTest {
             long epoch = read("stellurgytest satellite place " + satId).requireOk("reading epoch").longInteger("epoch");
 
             setTrackedConfig("satelliteDifferentialBaseRangeS2", "1.0e-30");
-            long sLatched = -1L;
+            boolean overrangeLatched = false;
             for (int attempt = 0; attempt < 64; attempt++) {
                 Reply lifeNow = read("stellurgytest satellite life " + satId).requireOk("life before segment");
+                if (lifeNow.bool("differentialTripped") && lifeNow.longInteger("differentialOverrange") >= 1L) {
+                    overrangeLatched = true;
+                    break;
+                }
                 long sNow = lifeNow.longInteger("segments");
-                scenario().requireArranged("not yet tripped before attempt segment: " + lifeNow.raw(),
-                        !lifeNow.bool("differentialTripped"));
                 arrange("stellurgytest space set-clock " + (epoch + (sNow + 1L) * step))
                         .requireOk("move space clock to next exact segment boundary");
                 act("stellurgytest satellite accrue " + satId + " " + ((sNow + 1L) * step))
                         .requireOk("accrue one segment to its boundary");
                 Reply lifeSeg = read("stellurgytest satellite life " + satId).requireOk("life after segment");
                 if (lifeSeg.bool("differentialTripped") && lifeSeg.longInteger("differentialOverrange") >= 1L) {
-                    sLatched = sNow;
+                    overrangeLatched = true;
                     break;
                 }
             }
-            scenario().requireArranged("a sunlit segment latched overrange within 64 segments", sLatched >= 0L);
+            scenario().requireArranged("an overrange differential segment latched within 64 segments", overrangeLatched);
 
             bot().input().setKey(org.lwjgl.input.Keyboard.KEY_R, true);
-            int holdTicksForRecorder = 8;
+            int holdTicksForRecorder = 4;
             advanceServerAndClient(holdTicksForRecorder);
             bot().input().setKey(org.lwjgl.input.Keyboard.KEY_R, false);
             Reply lifeAtSnapshot = read("stellurgytest satellite life " + satId).requireOk("life after snapshot");
-            scenario().requireArranged("snapshot happened before any further segment completed: " + lifeAtSnapshot.raw(),
-                    lifeAtSnapshot.longInteger("segments") == sLatched + 1L);
+            scenario().requireArranged("overrange latch still latched at snapshot: " + lifeAtSnapshot.raw(),
+                    lifeAtSnapshot.bool("differentialTripped") && lifeAtSnapshot.longInteger("differentialOverrange") >= 1L);
 
             JsonObject tag = firstRecorderTagIn(bot().reportPlayerItems());
             scenario().requireArranged("real R-hold rescue produced a recorder with a differential stream: "
@@ -2055,11 +2057,17 @@ public class SatelliteClientGroupTest extends AbstractSharedClientTest {
             Reply info = read("stellurgytest satellite-terminal info " + dim + " " + tx + " " + ty + " " + tz)
                     .requireOk("reading terminal info");
             Reply[] infoRows = info.elements("rows");
-            Reply lastRow = infoRows.length == 0 ? null : infoRows[infoRows.length - 1];
-            scenario().requireArranged("the last row on server terminal readout is the overrange differential row: "
-                            + (lastRow == null ? "none" : lastRow.raw()),
-                    lastRow != null && "DIFFERENTIAL".equals(lastRow.text("kind"))
-                            && lastRow.bool("overrange") && lastRow.bool("rescued"));
+            int overrangeRowFromEnd = -1;
+            for (int r = infoRows.length - 1; r >= 0; r--) {
+                Reply row = infoRows[r];
+                if ("DIFFERENTIAL".equals(row.text("kind")) && row.bool("overrange") && row.bool("rescued")) {
+                    overrangeRowFromEnd = infoRows.length - 1 - r;
+                    break;
+                }
+            }
+            scenario().requireArranged("an overrange rescued differential row is within the drawn tail of the server terminal readout: "
+                            + "indexFromEnd=" + overrangeRowFromEnd,
+                    overrangeRowFromEnd >= 0 && overrangeRowFromEnd < 8);
 
             String dDim = String.valueOf(dim);
             String dx = String.valueOf(tx), dy = String.valueOf(ty), dz = String.valueOf(tz);

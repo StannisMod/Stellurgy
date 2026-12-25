@@ -465,6 +465,13 @@ public class KeyBindings {
             // through the phases where the client is NOT resolving (server-held fallback) - which
             // is exactly when the question "does this client even have the ship's chunks?" matters.
             dev.stannismod.stellurgy.integration.vs.DeckBoarding.clientCensusTick(player);
+            // Sampled per tick, not on KeyInputEvent: opening a GUI while R is physically held must
+            // still clear the server flag, and a state packet is not a pilot command edge.
+            boolean rDownNow = Keyboard.isKeyDown(Keyboard.KEY_R) && mc.currentScreen == null;
+            if (rDownNow != ((JetpackKeys) player).stellurgy$isRDown()) {
+                InputSyncHandler.updateKeyPress(player, Keyboard.KEY_R, rDownNow);
+                PacketHandler.sendToServer(new PacketChangeKeyState(Keyboard.KEY_R, rDownNow));
+            }
         }
         // Don't steer while a GUI is open. (We intentionally do NOT require
         // inGameHasFocus — losing window focus shouldn't freeze the controls,
@@ -779,14 +786,6 @@ public class KeyBindings {
     public void onKeyInput(InputEvent.KeyInputEvent event) {
         final Minecraft minecraft = FMLClientHandler.instance().getClient();
         final EntityPlayerSP player = minecraft.player;
-
-
-        boolean rDownNow = Keyboard.isKeyDown(Keyboard.KEY_R) && Minecraft.getMinecraft().currentScreen == null;
-        if (rDownNow != ((JetpackKeys) player).stellurgy$isRDown()) {
-            ((JetpackKeys) player).stellurgy$setRDown(rDownNow);
-            InputSyncHandler.updateKeyPress(player, Keyboard.KEY_R, rDownNow);
-            PacketHandler.sendToServer(new PacketChangeKeyState(Keyboard.KEY_R, rDownNow));
-        }
 
         //Prevent control when a GUI is open
         if (Minecraft.getMinecraft().currentScreen != null)// && Minecraft.getMinecraft().currentScreen instanceof GuiChat)

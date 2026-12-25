@@ -58,7 +58,7 @@ on transitions) handles: Space → `prepareLaunch` (classic mode only); M → to
 `SET_FLIGHT_MODE` packet; N → toggle flight assist + `SET_FLIGHT_ASSIST`; legacy turn keys →
 `rocket.onTurnLeft/Right/Up/Down` (only when NOT FF-in-flight); hovercraft up/down; jetpack toggle
 → `PacketChangeKeyState`; open-UI → `OPENGUI`; RCS → `TOGGLE_RCS`; space-bar edge →
-`PacketChangeKeyState`. Suppressed while a GUI is open. `KeyBindings.java:471-580`. C2 (packets out).
+`PacketChangeKeyState`. Suppressed while a GUI is open. `KeyBindings.java:786-923`. C2 (packets out).
 
 **MECH-CLR-11 — Free Flight per-tick input sampling.** `onClientTick` (END phase) samples held
 keys every tick while `rocket.isFreeFlight() && isInFlight()` — this is why a key held *before*
@@ -115,7 +115,7 @@ Config read: `oxygenVentSize` (C4). Constants: `ENGINE_START_HOLD_TICKS=60` (con
 ## Invariants
 
 - **INV-CLR-07 [T][BEH]** With `mc.currentScreen != null`, the client suppresses new steering snapshots
-  and key-edge control packets from both input paths (`KeyBindings.java:462,775`). Opening the screen
+  and key-edge control packets from both input paths (`KeyBindings.java:479,791`). Opening the screen
   must not publish vanilla's cleared binding state as a new pilot snapshot, nor forward the physical
   Space change sampled on that opening's keyboard poll. Pinned by
   `HelmControlsClientGroupTest#aMenuBlocksBothHeldSteeringAndCommandEdges`.
@@ -141,7 +141,7 @@ Config read: `oxygenVentSize` (C4). Constants: `ENGINE_START_HOLD_TICKS=60` (con
   assigned context pairs and Q/E/R/F/T dispatch; `…#theDefaultJetpackKeyIsTakenByTheVanillaToolbarBinding`
   records the current collision, not satisfaction of this promise. The whole clause remains owed.
 - **INV-CLR-11 [T][BEH]** `ENGINE_START_HOLD_TICKS` (60) is the sole gate for the one-shot engine-start
-  send (`engineStartSent` guards the single dispatch). `KeyBindings.java:128,500-517`. Pinned by
+  send (`engineStartSent` guards the single dispatch). `KeyBindings.java:128,519-524`. Pinned by
   `RocketPresentationClientGroupTest#aFullUnbrokenHoldSendsOnceAndReleaseRearmsIt` observes the actual
   send at the exact hold boundary, a continued full hold without repetition, and release/re-arm.
   `FreeFlightModeTest#realSpaceHoldStartsEnginesAndHoversOneBlock` and
@@ -158,7 +158,7 @@ Config read: `oxygenVentSize` (C4). Constants: `ENGINE_START_HOLD_TICKS=60` (con
 ## Failure modes & edge cases
 
 - On a fresh client's default X map, the jetpack binding does not receive its press counter: Forge
-  chooses vanilla's earlier active load-toolbar binding, while `KeyBindings.java:887` waits for the jetpack's
+  chooses vanilla's earlier active load-toolbar binding, while `KeyBindings.java:896` waits for the jetpack's
   `isPressed()`. A held key and a press counter are different channels: `KeyBinding.setKeyBindState`
   updates every binding on the code, whereas `onTick` gives the edge to only `lookupActive`'s winner
   (`KeyBinding.java:30-54`). Selecting a legacy VS yaw binding for an A/D edge therefore does not, by
@@ -167,7 +167,7 @@ Config read: `oxygenVentSize` (C4). Constants: `ENGINE_START_HOLD_TICKS=60` (con
   phantom swipe would kick the nose). `KeyBindings.java:405-421`.
 - `captureMouseBeforeTeleport`/`repin` early-return off the MC thread (netty) and when not in a
   pinned FF flight — the netty→MC race is handled. `KeyBindings.java:124-147`.
-- Classic Space-launch is disabled in FF mode; FF uses the hold ritual instead. `KeyBindings.java:502-508`.
+- Classic Space-launch is disabled in FF mode; FF uses the hold ritual instead. `KeyBindings.java:513-530`.
 
 ## Test coverage
 
