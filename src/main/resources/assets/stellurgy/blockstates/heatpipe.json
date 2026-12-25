@@ -1,11 +1,14 @@
 {
-  "forge_marker": 1,
-  "variants": {
-    "normal": {
-      "model": "stellurgy:heatpipe"
+    "forge_marker": 1,
+    "defaults": {
+        "transform": "forge:default-block",
+        "model": "minecraft:cube_all",
+        "textures": {
+            "all": "libvulpes:blocks/machinegeneric"
+        }
     },
-    "inventory": {
-      "model": "stellurgy:heatpipe"
+    "variants": {
+        "normal": [{}],
+        "inventory": [{}]
     }
-  }
 }

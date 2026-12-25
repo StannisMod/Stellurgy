@@ -1,34 +1,19 @@
 {
-  "forge_marker": 1,
-  "variants": {
-    "facing=down": {
-      "model": "stellurgy:heatradiator",
-      "x": 180
+    "forge_marker": 1,
+    "defaults": {
+        "transform": "forge:default-block",
+        "model": "minecraft:cube_all",
+        "textures": {
+            "all": "libvulpes:blocks/machinegeneric"
+        }
     },
-    "facing=up": {
-      "model": "stellurgy:heatradiator"
-    },
-    "facing=north": {
-      "model": "stellurgy:heatradiator",
-      "x": 90
-    },
-    "facing=south": {
-      "model": "stellurgy:heatradiator",
-      "x": 90,
-      "y": 180
-    },
-    "facing=west": {
-      "model": "stellurgy:heatradiator",
-      "x": 90,
-      "y": 270
-    },
-    "facing=east": {
-      "model": "stellurgy:heatradiator",
-      "x": 90,
-      "y": 90
-    },
-    "inventory": {
-      "model": "stellurgy:heatradiator"
+    "variants": {
+        "facing=down": { "model": "minecraft:cube_all" },
+        "facing=up": { "model": "minecraft:cube_all" },
+        "facing=north": { "model": "minecraft:cube_all" },
+        "facing=south": { "model": "minecraft:cube_all" },
+        "facing=west": { "model": "minecraft:cube_all" },
+        "facing=east": { "model": "minecraft:cube_all" },
+        "inventory": { "model": "minecraft:cube_all" }
     }
-  }
 }
