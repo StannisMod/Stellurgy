@@ -45,7 +45,7 @@ and shares nothing with this package.
 | `NavInfoRedaction` | `tierFor(...)` and `redact(map, tier)` |
 | `NavBodyView` | `of(SystemBody, CrystalEntry)` → ordered `PlanetInfoField → String` |
 | `ShipNavigation` | `JumpGate.ShipContext` for one ship: nav-computer lookup, ledger position, drive answers, planned transit |
-| `NavInputValidation`, `NavWireMap` | the console's strict typed-input law; the one button-tag → wire-id table, inspect id outside it |
+| `NavInputValidation`, `NavWireMap`, `NavButtonLayout` | the console's strict typed-input law; the one button-tag → wire-id table, inspect id outside it; the pure window-relative button rectangles (`INV-IVC-10`) |
 | `NavMapProjection`, `NavMapClusters`, `NavLabelPlacement` | the star map's camera/projection algebra and its exact inverse; pin clustering; label placement |
 | `NavClickLogic`, `NavSearch`, `NavTextFit` | the map's click-gesture decision; name search and the find cycle; code-point-safe width trim |
 | `NavLineSpec`, `NavForecastLines`, `NavDossierLines`, `NavCardFormat` | the right panel's pure line decisions: forecast, dossier, card — each a key, a mode, pre-formatted args |
@@ -288,7 +288,7 @@ a rolled-back clock.
   coordinate's fractional galactic sectors; the flat planes centre at (194, 98) and D3 at (200, 94), XY and
   YZ draw up as up, XZ draws south as down, and pan and zoom are built on one shared exact inverse so the
   point under the cursor stays under it through both. `NavMapProjection.java:69-90,100-113,120-127,136-146,149-161,163-174`;
-  `GuiNavigationComputer.java:186-188,482-484,578-580`. [T]
+  `GuiNavigationComputer.java:188-190,481-483,577-579`. [T]
   `NavStarMapMathUnitTest#projectionGoldenCentresAndCursorAnchoredZoom`,
   `NavStarMapMathUnitTest#projectionPlotsZonedPinsThroughTheirStaticCellFrame`.
 - **INV-NVG-18** `[T][V]` Pins whose projected points fall within six pixels of a cluster's anchor merge into it,
@@ -330,7 +330,7 @@ a rolled-back clock.
   while an already flat plane (`XZ`, `XY` or `YZ`) is kept unchanged, and it marks `btn_system` `SELECTED`
   (`btn_chart` not `SELECTED`) with the `plane` button caption matching the resulting plane. Like
   `btn_chart` (`tag 20`, which sets `ScaleMode.CHART` keeping `chartPxPerLy`), it is local-only and sends
-  zero machine packets. `GuiNavigationComputer.java:475,328-330`; `NavWireMap.java:31-48`. [T]
+  zero machine packets. `GuiNavigationComputer.java:474,327-329`; `NavWireMap.java:31-48`. [T]
   `NavigationComputerGuiClientGroupTest#geometryWidgetsSlotsAt1280Scale2`.
 
 ## Failure modes & edge cases

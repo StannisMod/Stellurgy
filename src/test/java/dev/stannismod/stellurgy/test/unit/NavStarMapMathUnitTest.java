@@ -51,6 +51,38 @@ public class NavStarMapMathUnitTest {
             replacedBy = "return new double[] {194.0 + uX * pxPerUnit, 98.0 + uY * pxPerUnit};",
             fails = "XY plane golden: a point one ly above the camera projects twelve pixels above the centre",
             on = "2026-12-23", verdict = "xy-plane-y-sign-flipped")
+    @RedWitness(member = "dev.stannismod.stellurgy.navigation.NavMapProjection#project",
+            note = "flipped uZ sign in XZ branch of NavMapProjection.project so south projects upward",
+            fails = "java.lang.AssertionError: XZ plane golden: south is down on the canvas expected:<110.0> but was:<86.0>",
+            on = "2026-12-25", verdict = "xz-plane-south-up-sign-flipped")
+    @RedWitness(member = "dev.stannismod.stellurgy.navigation.NavMapProjection#project",
+            note = "flipped uZ sign on the horizontal axis in YZ branch of NavMapProjection.project",
+            fails = "java.lang.AssertionError: expected:<206.0> but was:<182.0>",
+            on = "2026-12-25", verdict = "yz-plane-x-direction-flipped")
+    @RedWitness(member = "dev.stannismod.stellurgy.navigation.NavMapProjection#project",
+            note = "changed D3 projection centre x in NavMapProjection.project from 200 to 194",
+            fails = "java.lang.AssertionError: D3 at rest sits on its own centre expected:<212.0> but was:<206.0>",
+            on = "2026-12-25", verdict = "d3-centre-x-uses-flat-centre")
+    @RedWitness(member = "dev.stannismod.stellurgy.navigation.NavMapProjection#centreX",
+            note = "returned 194.0 for every plane in NavMapProjection.centreX (dropping the 200 D3 centre)",
+            fails = "java.lang.AssertionError: expected:<200.0> but was:<194.0>",
+            on = "2026-12-25", verdict = "centre-x-constant-194-for-d3")
+    @RedWitness(member = "dev.stannismod.stellurgy.navigation.NavMapProjection#centreY",
+            note = "returned 94.0 for every plane in NavMapProjection.centreY (dropping the 98 flat centre)",
+            fails = "java.lang.AssertionError: expected:<98.0> but was:<94.0>",
+            on = "2026-12-25", verdict = "centre-y-constant-94-for-flat")
+    @RedWitness(member = "dev.stannismod.stellurgy.navigation.NavMapProjection#effectiveScale",
+            note = "made effectiveScale ignore CHART mode and always return systemPxPerAu",
+            fails = "java.lang.AssertionError: expected:<55.0> but was:<700.0>",
+            on = "2026-12-25", verdict = "effective-scale-always-system")
+    @RedWitness(member = "dev.stannismod.stellurgy.navigation.NavMapProjection#panCameraDelta",
+            note = "flipped the sign of dxPx passed to applyInverse in NavMapProjection.panCameraDelta",
+            fails = "java.lang.AssertionError: seed 1000: a drag moves a fixed world point with the cursor (x) expected:<202.64344315788856> but was:<226.0626716399481>",
+            on = "2026-12-25", verdict = "pan-delta-x-sign-inverted")
+    @RedWitness(member = "dev.stannismod.stellurgy.navigation.NavMapProjection#zoomCameraDelta",
+            note = "inverted the scale-difference factor f in NavMapProjection.zoomCameraDelta so camera moves away from anchor",
+            fails = "java.lang.AssertionError: seed 1000: zooming about the cursor keeps the anchored point under it (x) expected:<214.3530573989183> but was:<412.0527609026847>",
+            on = "2026-12-25", verdict = "zoom-delta-factor-inverted")
     public void projectionGoldenCentresAndCursorAnchoredZoom() {
         NavMapProjection.Units units = new NavMapProjection.Units(1000.0, 10.0);
         double scale = 12.0;
@@ -164,6 +196,34 @@ public class NavStarMapMathUnitTest {
             replacedBy = "if (distSq < 0.0) {",
             fails = "two pins within six pixels merge into one cluster",
             on = "2026-12-23", verdict = "cluster-merge-threshold-disabled")
+    @RedWitness(member = "dev.stannismod.stellurgy.navigation.NavMapClusters#build",
+            note = "removed the negation on isPrimaryStar of current label holder in NavMapClusters.build so a star does not take label from a planet",
+            fails = "java.lang.AssertionError: a primary star joining a planet cluster takes the label expected:<1> but was:<0>",
+            on = "2026-12-25", verdict = "primary-star-label-holder-check-inverted")
+    @RedWitness(member = "dev.stannismod.stellurgy.navigation.NavMapClusters#build",
+            note = "removed the anchor relocation line when a primary star takes over a cluster in NavMapClusters.build",
+            fails = "java.lang.AssertionError: a primary star joining a planet cluster takes the anchor expected:<55.0> but was:<50.0>",
+            on = "2026-12-25", verdict = "primary-star-does-not-move-anchor")
+    @RedWitness(member = "dev.stannismod.stellurgy.navigation.NavMapClusters#hitClusterAt",
+            note = "disabled the squared-distance radius check in NavMapClusters.hitClusterAt so no cluster is ever hit",
+            fails = "java.lang.AssertionError: a release on a cluster's anchor hits that cluster expected same:<dev.stannismod.stellurgy.navigation.NavMapClusters$Cluster@163e4e87> was not:<null>",
+            on = "2026-12-25", verdict = "hit-cluster-hit-radius-disabled")
+    @RedWitness(member = "dev.stannismod.stellurgy.navigation.NavMapClusters#hitClusterAt",
+            note = "bypassed the insidePlot filter in NavMapClusters.hitClusterAt with Boolean.FALSE",
+            fails = "java.lang.AssertionError: an outside-plot anchor is never hit expected null, but was:<dev.stannismod.stellurgy.navigation.NavMapClusters$Cluster@163e4e87>",
+            on = "2026-12-25", verdict = "outside-plot-cluster-hit")
+    @RedWitness(member = "dev.stannismod.stellurgy.navigation.NavMapClusters#labelTextFor",
+            note = "made labelTextFor always return cellKey ignoring the entry name",
+            fails = "org.junit.ComparisonFailure: expected:<[Kepler]> but was:<[0_0_0]>",
+            on = "2026-12-25", verdict = "cluster-label-always-cell-key")
+    @RedWitness(member = "dev.stannismod.stellurgy.navigation.NavMapClusters#labelTextFor",
+            note = "narrowed labelTextFor empty-name fallback to null-only so an unnamed pin gets an empty label",
+            fails = "org.junit.ComparisonFailure: a hand-noted coordinate with no name is labelled by its cell key expected:<[0_0_0]> but was:<[]>",
+            on = "2026-12-25", verdict = "cluster-label-empty-name-not-fallback")
+    @RedWitness(member = "dev.stannismod.stellurgy.navigation.NavMapClusters#build",
+            note = "returned a mutable ArrayList for Cluster.members instead of Collections.unmodifiableList in NavMapClusters.build",
+            fails = "java.lang.AssertionError: a cluster's member list is unmodifiable",
+            on = "2026-12-25", verdict = "cluster-members-list-mutable")
     public void clustersMergeAtSixPixelsAndNameByPrimaryStar() {
         NavMapClusters.PointProjector px = new NavMapClusters.PointProjector() {
             @Override
@@ -314,6 +374,18 @@ public class NavStarMapMathUnitTest {
             replacedBy = "if (Boolean.FALSE) {",
             fails = "label placement skips the unsafe and the occupied candidates and lands on the third",
             on = "2026-12-23", verdict = "label-overlap-check-disabled")
+    @RedWitness(member = "dev.stannismod.stellurgy.navigation.NavLabelPlacement#placeAll",
+            note = "changed third label candidate y offset from pinY - r - 12 to pinY - r - 20 in placeAll",
+            fails = "java.lang.AssertionError: expected:<35> but was:<27>",
+            on = "2026-12-25", verdict = "third-candidate-y-offset-changed")
+    @RedWitness(member = "dev.stannismod.stellurgy.navigation.NavLabelPlacement#placeAll",
+            note = "bypassed the pinTooClose rejection in NavLabelPlacement.placeAll with Boolean.FALSE",
+            fails = "java.lang.AssertionError: a label keeps its clearance from a pin: the right-hand candidate is blocked and the left one taken expected:<81> but was:<107>",
+            on = "2026-12-25", verdict = "pin-clearance-check-disabled")
+    @RedWitness(member = "dev.stannismod.stellurgy.navigation.NavLabelPlacement#placeAll",
+            note = "changed if (accepted) to if (Boolean.TRUE) in NavLabelPlacement.placeAll so culled jobs are still placed",
+            fails = "java.lang.AssertionError: a job with no placeable candidate is culled, not forced",
+            on = "2026-12-25", verdict = "unplaceable-job-placed-not-culled")
     public void labelPlacementSkipsUnsafeAndOccupiedCandidates() {
         java.util.function.ToIntFunction<String> sixPerChar = text -> text.length() * 6;
         int[] safeRect = {0, 0, 388, 197};
@@ -447,6 +519,26 @@ public class NavStarMapMathUnitTest {
             replacedBy = "if (Boolean.FALSE) {",
             fails = "pan or ineligible release (clickEligible=false) must yield ACTION_NONE and keep selection",
             on = "2026-12-23", verdict = "pan-release-treated-as-click")
+    @RedWitness(member = "dev.stannismod.stellurgy.navigation.NavClickLogic#decideOnRelease",
+            note = "returned hitLabelIndex instead of selectedBefore for newSelectedIndex on ineligible release in decideOnRelease",
+            fails = "java.lang.AssertionError: expected:<3> but was:<2>",
+            on = "2026-12-25", verdict = "pan-release-changes-selection")
+    @RedWitness(member = "dev.stannismod.stellurgy.navigation.NavClickLogic#decideOnRelease",
+            note = "changed doubleClick window upper bound from <= DOUBLE_CLICK_WINDOW_MS to < 0L in decideOnRelease",
+            fails = "java.lang.AssertionError: a second press 0 ms after the first, on the selected entry, picks expected:<2> but was:<1>",
+            on = "2026-12-25", verdict = "double-click-window-never-matches")
+    @RedWitness(member = "dev.stannismod.stellurgy.navigation.NavClickLogic#decideOnRelease",
+            note = "widened the doubleClick upper bound by 10 ms past DOUBLE_CLICK_WINDOW_MS in decideOnRelease",
+            fails = "java.lang.AssertionError: a gap of 251 ms is past the window: the release inspects expected:<1> but was:<2>",
+            on = "2026-12-25", verdict = "double-click-window-extended-past-bound")
+    @RedWitness(member = "dev.stannismod.stellurgy.navigation.NavClickLogic#decideOnRelease",
+            note = "dropped the lastClickIndex == hitLabelIndex conjunct from doubleClick in decideOnRelease",
+            fails = "java.lang.AssertionError: the chain must name the entry it landed on: a different entry inspects expected:<1> but was:<2>",
+            on = "2026-12-25", verdict = "double-click-ignores-hit-entry-match")
+    @RedWitness(member = "dev.stannismod.stellurgy.navigation.NavClickLogic#isPanTravel",
+            note = "changed isPanTravel comparison from >= to > so exact 4.0 px travel is not a pan",
+            fails = "java.lang.AssertionError at dev.stannismod.stellurgy.test.unit.NavStarMapMathUnitTest.clickDecisionSeparatesInspectPanAndDoubleClick(NavStarMapMathUnitTest.java:492)",
+            on = "2026-12-25", verdict = "pan-travel-threshold-exclusive")
     public void clickDecisionSeparatesInspectPanAndDoubleClick() {
         NavClickLogic.Decision drag = NavClickLogic.decideOnRelease(false, 3, 2, 1000L, 2, 1100L);
         assertEquals("pan or ineligible release (clickEligible=false) must yield ACTION_NONE and keep selection",
@@ -505,6 +597,26 @@ public class NavStarMapMathUnitTest {
             replacedBy = "String q = query == null ? \"\" : query.toLowerCase(Locale.ROOT);",
             fails = "surrounding whitespace in a search query is trimmed before matching",
             on = "2026-12-23", verdict = "search-query-trim-dropped")
+    @RedWitness(member = "dev.stannismod.stellurgy.navigation.NavSearch#match",
+            note = "dropped toLowerCase(Locale.ROOT) from query normalisation in NavSearch.match",
+            fails = "java.lang.AssertionError: expected:<[0, 2]> but was:<[]>",
+            on = "2026-12-25", verdict = "search-query-not-lower-cased")
+    @RedWitness(member = "dev.stannismod.stellurgy.navigation.NavSearch#match",
+            note = "removed the q.isEmpty() early return in NavSearch.match so an empty query matches all names",
+            fails = "java.lang.AssertionError at dev.stannismod.stellurgy.test.unit.NavStarMapMathUnitTest.searchMatchesTrimmedQueriesAndCyclesMatches(NavStarMapMathUnitTest.java:517)",
+            on = "2026-12-25", verdict = "blank-query-matches-everything")
+    @RedWitness(member = "dev.stannismod.stellurgy.navigation.NavSearch#match",
+            note = "used default-locale toLowerCase() on entry names in NavSearch.match instead of Locale.ROOT",
+            fails = "java.lang.AssertionError: case folding is pinned to Locale.ROOT: a Turkish default locale must not change what a pilot finds expected:<[0]> but was:<[]>",
+            on = "2026-12-25", verdict = "search-name-fold-uses-default-locale")
+    @RedWitness(member = "dev.stannismod.stellurgy.navigation.NavSearch#nextMatch",
+            note = "changed nextMatch cursor modulo to modulo max(1, size-1) so a two-match cycle never advances to index 1",
+            fails = "java.lang.AssertionError: expected:<1> but was:<0>",
+            on = "2026-12-25", verdict = "find-cycle-does-not-advance")
+    @RedWitness(member = "dev.stannismod.stellurgy.navigation.NavSearch#nextMatch",
+            note = "replaced previousQuery.equals(normalizedQuery) with Boolean.TRUE in nextMatch so a changed query continues the old cursor",
+            fails = "java.lang.AssertionError: a changed query restarts the cycle expected:<0> but was:<1>",
+            on = "2026-12-25", verdict = "changed-query-continues-old-cycle")
     public void searchMatchesTrimmedQueriesAndCyclesMatches() {
         List<CrystalEntry> entries = Arrays.asList(entryNamed("Tau Ceti"), entryNamed("Kepler-22"),
                 entryNamed("Tau Ceti b"));
@@ -577,6 +689,14 @@ public class NavStarMapMathUnitTest {
             replacedBy = "if (widthOf.applyAsInt(text) < maxWidth) {",
             fails = "text whose width equals maxWidth fits unchanged without an ellipsis",
             on = "2026-12-23", verdict = "text-fit-exact-width-trimmed")
+    @RedWitness(member = "dev.stannismod.stellurgy.navigation.NavTextFit#fitToWidth",
+            note = "returned candidate without appending ELLIPSIS in NavTextFit.fitToWidth",
+            fails = "java.lang.AssertionError: a trimmed line ends in the ellipsis",
+            on = "2026-12-25", verdict = "cut-without-ellipsis-marker")
+    @RedWitness(member = "dev.stannismod.stellurgy.navigation.NavTextFit#fitToWidth",
+            note = "dropped ellipsisW from the fit bound in NavTextFit.fitToWidth",
+            fails = "java.lang.AssertionError: expected:<18> but was:<24>",
+            on = "2026-12-25", verdict = "cut-budget-ignores-ellipsis-width")
     public void textFitCutsWholeCodePointsAndMarksTheCut() {
         java.util.function.ToIntFunction<String> sixPerChar = text -> text.length() * 6;
         assertEquals("text whose width equals maxWidth fits unchanged without an ellipsis",
@@ -626,6 +746,18 @@ public class NavStarMapMathUnitTest {
             replacedBy = "dev.stannismod.stellurgy.space.AbsolutePos abs = dev.stannismod.stellurgy.space.AbsolutePos.ofSectorLocal(pos.sectorX(), pos.sectorY(), pos.sectorZ(), 0L, 0L, 0L);",
             fails = "a zoned pin's galactic sectors are its anchor cell plus its zone-relative blocks, not the raw zone triple",
             on = "2026-12-24", verdict = "zoned-pin-plotted-at-raw-zone-sectors")
+    @RedWitness(member = "dev.stannismod.stellurgy.navigation.NavMapProjection#galacticSectorsOf",
+            note = "dropped localY/CELL term from sectorY in NavMapProjection.galacticSectorsOf",
+            fails = "java.lang.AssertionError: the zone-relative blocks count on the north axis expected:<6.90625E-4> but was:<0.0>",
+            on = "2026-12-25", verdict = "zoned-pin-local-y-dropped")
+    @RedWitness(member = "dev.stannismod.stellurgy.navigation.NavMapProjection#galacticSectorsOf",
+            note = "dropped localZ/CELL term from sectorZ in NavMapProjection.galacticSectorsOf",
+            fails = "java.lang.AssertionError: the zone-relative blocks count on the deep axis expected:<2.4375E-4> but was:<0.0>",
+            on = "2026-12-25", verdict = "zoned-pin-local-z-dropped")
+    @RedWitness(member = "dev.stannismod.stellurgy.navigation.NavMapProjection#project",
+            note = "computed uX in NavMapProjection.project with sectorsPerLy unconditionally instead of units.toUnit(scaleMode)",
+            fails = "java.lang.AssertionError: the zoned pin lands 3.7 px east and 1.95 px south of the centre in system scale, not at the raw zone triple's position expected:<197.7> but was:<194.00000185>",
+            on = "2026-12-25", verdict = "uX-ignores-scale-mode")
     public void projectionPlotsZonedPinsThroughTheirStaticCellFrame() {
         GalacticCoord star = GalacticCoord.ofSectorLocal(19L, 0L, 0L, 0L, 0L, 0L);
         GalacticCoord zonedPin = GalacticCoord.inZone("19_0_0", 7200L, 2L, 3L, 1L, 400L, 500L, 600L);

@@ -46,6 +46,46 @@ public class NavForecastAndCardUnitTest {
             replacedBy = "if (in.hasTarget && in.directCrossing) {",
             fails = "a direct crossing spends one burst and takes no time: its forecast must not carry an ETA line",
             on = "2026-12-23", verdict = "direct-mode-shows-eta")
+    @RedWitness(member = "dev.stannismod.stellurgy.navigation.NavForecastLines#build",
+            note = "appended a flightcost line inside the direct-crossing branch of NavForecastLines.build",
+            fails = "java.lang.AssertionError: a direct crossing spends one burst and takes no time: its forecast must not carry a flight-energy line",
+            on = "2026-12-25", verdict = "direct-mode-shows-flight-energy")
+    @RedWitness(member = "dev.stannismod.stellurgy.navigation.NavForecastLines#build",
+            note = "changed the direct-mode marker line key in NavForecastLines.build from mode_direct to mode_wrong",
+            fails = "java.lang.AssertionError at dev.stannismod.stellurgy.test.unit.NavForecastAndCardUnitTest.forecastLinesFollowTheDirectAndHyperspaceModes(NavForecastAndCardUnitTest.java:56)",
+            on = "2026-12-25", verdict = "direct-mode-missing-mode-key")
+    @RedWitness(member = "dev.stannismod.stellurgy.navigation.NavForecastLines#build",
+            note = "changed the direct_instant line key in NavForecastLines.build to a wrong key",
+            fails = "java.lang.AssertionError at dev.stannismod.stellurgy.test.unit.NavForecastAndCardUnitTest.forecastLinesFollowTheDirectAndHyperspaceModes(NavForecastAndCardUnitTest.java:57)",
+            on = "2026-12-25", verdict = "direct-mode-missing-instant-key")
+    @RedWitness(member = "dev.stannismod.stellurgy.navigation.NavForecastLines#build",
+            note = "changed the direct_burst_only line key in NavForecastLines.build to a wrong key",
+            fails = "java.lang.AssertionError at dev.stannismod.stellurgy.test.unit.NavForecastAndCardUnitTest.forecastLinesFollowTheDirectAndHyperspaceModes(NavForecastAndCardUnitTest.java:58)",
+            on = "2026-12-25", verdict = "direct-mode-missing-burst-only-key")
+    @RedWitness(member = "dev.stannismod.stellurgy.navigation.NavForecastLines#build",
+            note = "changed no-snapshot line colour role in NavForecastLines.build from muted to text",
+            fails = "java.lang.AssertionError: expected:<[NavLineSpec[RAW msg.navcomputer.noforecast role=muted]]> but was:<[NavLineSpec[RAW msg.navcomputer.noforecast role=text]]>",
+            on = "2026-12-25", verdict = "no-snapshot-line-role-not-muted")
+    @RedWitness(member = "dev.stannismod.stellurgy.navigation.NavForecastLines#build",
+            note = "changed unlinked not-on-ship line colour role in NavForecastLines.build from hard to adv",
+            fails = "java.lang.AssertionError: expected:<[NavLineSpec[RAW msg.navcomputer.notonship role=hard verdict]]> but was:<[NavLineSpec[RAW msg.navcomputer.notonship role=adv verdict]]>",
+            on = "2026-12-25", verdict = "off-ship-line-role-not-hard")
+    @RedWitness(member = "dev.stannismod.stellurgy.navigation.NavForecastLines#build",
+            note = "shifted drivePower value by +1 in the drivepower label of NavForecastLines.build",
+            fails = "java.lang.AssertionError: expected:<[NavLineSpec[LABEL msg.navcomputer.drivepower '2400' role=text], NavLineSpec[LABEL msg.navcomputer.burst '32000/40000' role=text], NavLineSpec[LABEL msg.navcomputer.capacitors '4 (80000)' role=text], NavLineSpec[LABEL msg.navcomputer.cooldown '12s' role=text], NavLineSpec[LABEL msg.navcomputer.eta '45s' role=text], NavLineSpec[LABEL msg.navcomputer.flightcost '9000/12000' role=text], NavLineSpec[LABEL msg.navcomputer.hullexposed '3' role=text], NavLineSpec[RAW msg.jumpgate.energyshortfall role=adv verdict]]> but was:<[NavLineSpec[LABEL msg.navcomputer.drivepower '2401' role=text], NavLineSpec[LABEL msg.navcomputer.burst '32000/40000' role=text], NavLineSpec[LABEL msg.navcomputer.capacitors '4 (80000)' role=text], NavLineSpec[LABEL msg.navcomputer.cooldown '12s' role=text], NavLineSpec[LABEL msg.navcomputer.eta '45s' role=text], NavLineSpec[LABEL msg.navcomputer.flightcost '9000/12000' role=text], NavLineSpec[LABEL msg.navcomputer.hullexposed '3' role=text], NavLineSpec[RAW msg.jumpgate.energyshortfall role=adv verdict]]>",
+            on = "2026-12-25", verdict = "hyperspace-drive-power-value")
+    @RedWitness(member = "dev.stannismod.stellurgy.navigation.NavForecastLines#toneRole",
+            note = "changed toneRole for verdictTone 0 from ready to adv",
+            fails = "java.lang.AssertionError: expected:<[NavLineSpec[LABEL msg.navcomputer.drivepower '2400' role=text], NavLineSpec[LABEL msg.navcomputer.burst '32000/40000' role=text], NavLineSpec[LABEL msg.navcomputer.capacitors '4 (80000)' role=text], NavLineSpec[LABEL msg.navcomputer.cooldown '12s' role=text], NavLineSpec[RAW msg.navcomputer.mode_direct role=text], NavLineSpec[RAW msg.navcomputer.direct_instant role=text], NavLineSpec[RAW msg.navcomputer.direct_burst_only role=text], NavLineSpec[RAW msg.navcomputer.ready role=ready verdict]]> but was:<[NavLineSpec[LABEL msg.navcomputer.drivepower '2400' role=text], NavLineSpec[LABEL msg.navcomputer.burst '32000/40000' role=text], NavLineSpec[LABEL msg.navcomputer.capacitors '4 (80000)' role=text], NavLineSpec[LABEL msg.navcomputer.cooldown '12s' role=text], NavLineSpec[RAW msg.navcomputer.mode_direct role=text], NavLineSpec[RAW msg.navcomputer.direct_instant role=text], NavLineSpec[RAW msg.navcomputer.direct_burst_only role=text], NavLineSpec[RAW msg.navcomputer.ready role=adv verdict]]>",
+            on = "2026-12-25", verdict = "verdict-tone-zero-not-ready-role")
+    @RedWitness(member = "dev.stannismod.stellurgy.navigation.NavForecastLines#toneRole",
+            note = "changed toneRole fallback colour role for hard tone from hard to ready",
+            fails = "java.lang.AssertionError: tone two is the hard role expected:<NavLineSpec[RAW msg.jumpgate.energyshortfall role=hard verdict]> but was:<NavLineSpec[RAW msg.jumpgate.energyshortfall role=ready verdict]>",
+            on = "2026-12-25", verdict = "verdict-tone-two-not-hard-role")
+    @RedWitness(member = "dev.stannismod.stellurgy.navigation.NavLineSpec#render",
+            note = "replaced translator.apply(key) with key itself in NavLineSpec.render so rendered forecast lines carry raw keys",
+            fails = "java.lang.AssertionError: expected:<[Drive power: 2400, Capacitor: 32000/40000, Capacitors (capacity): 4 (80000), Ready in: 12s, Flight time: 45s, Energy for the flight: 9000/12000, Hull outside the window (blocks): 3, Not enough stored energy]> but was:<[msg.navcomputer.drivepower 2400, msg.navcomputer.burst 32000/40000, msg.navcomputer.capacitors 4 (80000), msg.navcomputer.cooldown 12s, msg.navcomputer.eta 45s, msg.navcomputer.flightcost 9000/12000, msg.navcomputer.hullexposed 3, msg.jumpgate.energyshortfall]>",
+            on = "2026-12-25", verdict = "forecast-render-returns-raw-keys")
     public void forecastLinesFollowTheDirectAndHyperspaceModes() {
         List<NavLineSpec> direct = NavForecastLines.build(tableInput(
                 true, true, true, true, true, true, true, true, "msg.jumpgate.energyshortfall", 1));
@@ -145,6 +185,38 @@ public class NavForecastAndCardUnitTest {
             replacedBy = "if (fields.containsKey(PlanetInfoField.BIOMES)) {",
             fails = "biomes are earned at approach tier: a telescope-tier dossier must not carry a biomes line",
             on = "2026-12-23", verdict = "telescope-biomes-visibility-bypassed")
+    @RedWitness(member = "dev.stannismod.stellurgy.navigation.NavDossierLines#pack",
+            note = "changed the pressure line key in NavDossierLines.pack from dossier_pressure to dossier_mass",
+            fails = "org.junit.ComparisonFailure: expected:<...navcomputer.dossier_[pressure]> but was:<...navcomputer.dossier_[mass]>",
+            on = "2026-12-25", verdict = "dossier-pressure-wrong-key")
+    @RedWitness(member = "dev.stannismod.stellurgy.navigation.NavDossierLines#pack",
+            note = "inverted the containsKey gate on dossier TEMPERATURE in NavDossierLines.pack so present temperature is skipped",
+            fails = "java.lang.AssertionError: expected:<4> but was:<3>",
+            on = "2026-12-25", verdict = "dossier-temperature-never-packed")
+    @RedWitness(member = "dev.stannismod.stellurgy.navigation.NavDossierLines#pack",
+            note = "swapped the temperature and mass blocks in NavDossierLines.pack so mass is packed before temperature",
+            fails = "java.lang.AssertionError: expected:<[Pressure: 0.95 atm, Temp.: 268 K, Mass: 1.50 (Earth=1), Biomes: 14]> but was:<[Pressure: 0.95 atm, Mass: 1.50 (Earth=1), Temp.: 268 K, Biomes: 14]>",
+            on = "2026-12-25", verdict = "dossier-field-order-mass-before-temp")
+    @RedWitness(member = "dev.stannismod.stellurgy.navigation.NavDossierLines#pack",
+            note = "made the pressure parse catch in NavDossierLines.pack add a placeholder pressure line instead of skipping",
+            fails = "java.lang.AssertionError at dev.stannismod.stellurgy.test.unit.NavForecastAndCardUnitTest.dossierLinesRespectTheTierLadderAndSkipMalformedValues(NavForecastAndCardUnitTest.java:190)",
+            on = "2026-12-25", verdict = "malformed-pressure-emits-line")
+    @RedWitness(member = "dev.stannismod.stellurgy.navigation.NavDossierLines#pack",
+            note = "dropped the isNaN guard from the mass finiteness check in NavDossierLines.pack",
+            fails = "java.lang.AssertionError: a NaN mass is not a measurement",
+            on = "2026-12-25", verdict = "nan-mass-packed-as-measurement")
+    @RedWitness(member = "dev.stannismod.stellurgy.navigation.NavDossierLines#pack",
+            note = "dropped the isInfinite guard from the mass finiteness check in NavDossierLines.pack",
+            fails = "java.lang.AssertionError at dev.stannismod.stellurgy.test.unit.NavForecastAndCardUnitTest.dossierLinesRespectTheTierLadderAndSkipMalformedValues(NavForecastAndCardUnitTest.java:198)",
+            on = "2026-12-25", verdict = "infinite-mass-packed-as-measurement")
+    @RedWitness(member = "dev.stannismod.stellurgy.navigation.NavDossierLines#pack",
+            note = "defaulted a null mass string to 1 before Double.parseDouble in NavDossierLines.pack instead of skipping",
+            fails = "java.lang.AssertionError: a null value is skipped, not rendered",
+            on = "2026-12-25", verdict = "null-mass-defaulted-to-one")
+    @RedWitness(member = "dev.stannismod.stellurgy.navigation.NavDossierLines#pack",
+            note = "changed NavDossierLines.pack null tier fallback from TELESCOPE to ORBIT",
+            fails = "java.lang.AssertionError: a null tier is read as the coarsest one expected:<1> but was:<2>",
+            on = "2026-12-25", verdict = "null-tier-treated-as-orbit")
     public void dossierLinesRespectTheTierLadderAndSkipMalformedValues() {
         Map<PlanetInfoField, String> smuggled = new HashMap<PlanetInfoField, String>();
         smuggled.put(PlanetInfoField.ATMOSPHERE_DENSITY, "95");
@@ -229,6 +301,34 @@ public class NavForecastAndCardUnitTest {
             replacedBy = "if (distanceBlocks <= blocksPerLy) {",
             fails = "at exactly one light-year of separation the card distance line switches to light-years",
             on = "2026-12-23", verdict = "card-au-ly-boundary-off-by-one")
+    @RedWitness(member = "dev.stannismod.stellurgy.navigation.NavCardFormat#distanceLineSpec",
+            note = "changed the under-one-light-year branch of distanceLineSpec to emit the dist_ly key instead of dist_au",
+            fails = "org.junit.ComparisonFailure: expected:<...sg.navcomputer.dist_[au]> but was:<...sg.navcomputer.dist_[ly]>",
+            on = "2026-12-25", verdict = "card-au-branch-uses-ly-key")
+    @RedWitness(member = "dev.stannismod.stellurgy.navigation.NavCardFormat#distanceLineSpec",
+            note = "formatted the AU value in distanceLineSpec with Locale.GERMANY instead of Locale.ROOT",
+            fails = "org.junit.ComparisonFailure: the decimal point is the line law's, not the machine locale's expected:<Distance: 0[.]47 AU> but was:<Distance: 0[,]47 AU>",
+            on = "2026-12-25", verdict = "card-au-decimal-uses-default-locale")
+    @RedWitness(member = "dev.stannismod.stellurgy.navigation.NavCardFormat#distanceLineSpec",
+            note = "changed distanceLineSpec null-ship branch to emit dist_ly key instead of dist_unknown",
+            fails = "org.junit.ComparisonFailure: without a ship coordinate the card says unknown, not zero expected:<Distance[ unknown]> but was:<Distance[: %s ly]>",
+            on = "2026-12-25", verdict = "card-null-ship-not-unknown-key")
+    @RedWitness(member = "dev.stannismod.stellurgy.navigation.NavCardFormat#kindKey",
+            note = "changed kindKey STAR branch to return the planet key instead of kind_star",
+            fails = "org.junit.ComparisonFailure: expected:<...sg.navcomputer.kind_[star]> but was:<...sg.navcomputer.kind_[planet]>",
+            on = "2026-12-25", verdict = "card-kind-star-key")
+    @RedWitness(member = "dev.stannismod.stellurgy.navigation.NavCardFormat#kindKey",
+            note = "changed kindKey null fallback from PLANET to STAR",
+            fails = "org.junit.ComparisonFailure: a null kind falls back to the planet key expected:<...sg.navcomputer.kind_[planet]> but was:<...sg.navcomputer.kind_[star]>",
+            on = "2026-12-25", verdict = "card-null-kind-defaults-star")
+    @RedWitness(member = "dev.stannismod.stellurgy.navigation.NavCardFormat#tierKey",
+            note = "changed tierKey TELESCOPE branch to return tier_orbit key instead of tier_telescope",
+            fails = "org.junit.ComparisonFailure: expected:<...sg.navcomputer.tier_[telescope]> but was:<...sg.navcomputer.tier_[orbit]>",
+            on = "2026-12-25", verdict = "card-tier-telescope-key")
+    @RedWitness(member = "dev.stannismod.stellurgy.navigation.NavCardFormat#tierKey",
+            note = "changed tierKey null fallback from TELESCOPE to ORBIT",
+            fails = "org.junit.ComparisonFailure: a null tier falls back to the telescope key expected:<...sg.navcomputer.tier_[telescope]> but was:<...sg.navcomputer.tier_[orbit]>",
+            on = "2026-12-25", verdict = "card-null-tier-defaults-orbit")
     public void cardDistanceSwitchesToLightYearsAtOneLy() {
         GalacticCoord ship = GalacticCoord.ofSectorLocal(0L, 0L, 0L, 0L, 0L, 0L);
         GalacticCoord oneCellEast = GalacticCoord.ofSectorLocal(1L, 0L, 0L, 0L, 0L, 0L);
@@ -295,6 +395,18 @@ public class NavForecastAndCardUnitTest {
             replacedBy = "return 0;",
             fails = "adjacent x positions take different phases modulo twenty because thirty-one and twenty are coprime",
             on = "2026-12-23", verdict = "phase-smear-collapsed-to-zero")
+    @RedWitness(member = "dev.stannismod.stellurgy.navigation.NavPhase#phase",
+            note = "dropped the y term from NavPhase.phase position hash so y neighbours share a phase",
+            fails = "java.lang.AssertionError: adjacent y positions take different phases modulo twenty",
+            on = "2026-12-25", verdict = "phase-neighbouring-y-same-phase")
+    @RedWitness(member = "dev.stannismod.stellurgy.navigation.NavPhase#phase",
+            note = "dropped the z term from NavPhase.phase position hash so z neighbours share a phase",
+            fails = "java.lang.AssertionError: adjacent z positions take different phases modulo twenty",
+            on = "2026-12-25", verdict = "phase-neighbouring-z-same-phase")
+    @RedWitness(member = "dev.stannismod.stellurgy.navigation.NavPhase#phase",
+            note = "added period to floorMod result in NavPhase.phase so phases fall in [period, 2*period) instead of [0, period)",
+            fails = "java.lang.AssertionError: seed 10000: the phase stays inside [0, period) even at the int extremes",
+            on = "2026-12-25", verdict = "phase-outside-period-range")
     public void phaseSmearKeepsNeighbouringConsolesOffTheSameTick() {
         assertTrue("adjacent x positions take different phases modulo twenty because thirty-one and twenty are coprime",
                 NavPhase.phase(1, 0, 0, 20) != NavPhase.phase(0, 0, 0, 20));
@@ -338,6 +450,10 @@ public class NavForecastAndCardUnitTest {
             replacedBy = "double distanceBlocks = shipCoord.staticFrameDistanceTo(pinCoord.galacticCell().cellCentre());",
             fails = "the card's AU distance counts a zoned pin's zone-relative blocks and local offset against a galactic ship cell",
             on = "2026-12-24", verdict = "card-distance-collapsed-onto-the-zone-anchor-cell")
+    @RedWitness(member = "dev.stannismod.stellurgy.navigation.NavCardFormat#distanceLineSpec",
+            note = "divided light-year branch distance by blocksPerAu instead of blocksPerLy in distanceLineSpec",
+            fails = "org.junit.ComparisonFailure: past a light-year the cross-lattice pair keeps its zone-relative blocks in the ly form expected:<Distance: [310.26] ly> but was:<Distance: [517093.79] ly>",
+            on = "2026-12-25", verdict = "card-ly-value-scaled-by-au-divisor")
     public void cardDistanceMeasuresCrossLatticePairsThroughCellFrames() {
         Map<String, String> tr = new HashMap<String, String>();
         tr.put("msg.navcomputer.dist_au", "Distance: %s AU");
