@@ -21,8 +21,9 @@ model. It owns no gameplay state; it reads server-replicated state and paints it
 
 **Owns**: `client/` — `ClientProxy`, `KeyBindings`, `StellurgyKeyConflictContext`, `TooltipInjector`,
 `SoundRocketEngine`, `ModelLoader`, `model/ModelRocket` (no render-distance helper and no `ClientHelper`; see proxy-lifecycle),
-`gui/ModuleSelectableAtmosphereButton`; all of `client/render/**` (sky, multiblock TESRs, entity,
-armour, particle-render event handlers, shared GL helpers, `ClientDynamicTexture`).
+`gui/ModuleSelectableAtmosphereButton`; all of `client/render/**` (sky, multiblock TESRs, socket composition
+domain and render context under `client/render/socket/`, entity, armour, particle-render event handlers,
+shared GL helpers, `ClientDynamicTexture`).
 
 **Does NOT own**: the **weapon-fire renderers** — `RenderShots` and `RenderBeams` sit under
 `client/render/` but are documented with the subsystem that feeds them, because what they draw is

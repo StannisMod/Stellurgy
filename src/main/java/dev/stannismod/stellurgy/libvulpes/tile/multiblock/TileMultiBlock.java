@@ -306,9 +306,24 @@ public class TileMultiBlock extends TileEntity {
 	}
 
 	private BlockPos structureCell(int x, int y, int z, Vector3F<Integer> offset, EnumFacing front) {
-		return new BlockPos(pos.getX() + (x - offset.x) * front.getFrontOffsetZ() - (z - offset.z) * front.getFrontOffsetX(),
-				pos.getY() - y + offset.y,
-				pos.getZ() - (x - offset.x) * front.getFrontOffsetX() - (z - offset.z) * front.getFrontOffsetZ());
+		return structureCellPosition(pos, x, y, z, offset, front);
+	}
+
+	/**
+	 * World position of template cell {@code (x, y, z)} for a controller at {@code controllerPos} with
+	 * template {@code 'c'} offset {@code offset} and horizontal {@code front}. Single formula shared by
+	 * formation, construction requirements and client socket cell lookup.
+	 */
+	public static BlockPos structureCellPosition(BlockPos controllerPos, int x, int y, int z,
+			Vector3F<Integer> offset, EnumFacing front) {
+		return new BlockPos(controllerPos.getX() + (x - offset.x) * front.getFrontOffsetZ() - (z - offset.z) * front.getFrontOffsetX(),
+				controllerPos.getY() - y + offset.y,
+				controllerPos.getZ() - (x - offset.x) * front.getFrontOffsetX() - (z - offset.z) * front.getFrontOffsetZ());
+	}
+
+	public Vector3F<Integer> getControllerOffset() {
+		Object[][][] structure = getStructure();
+		return structure == null ? null : getControllerOffset(structure);
 	}
 
 	public boolean attemptCompleteStructure(IBlockState state) {

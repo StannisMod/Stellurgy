@@ -77,16 +77,16 @@ asked, in `itemBlocks` (the client model-registration list) [V] `api/LibVulpesBl
 ### MECH-LVP-02 — structure language and orientation
 
 A machine's `getStructure()` returns an `Object[][][]` indexed `[y][z][x]`, **layer 0 on top**; the cell holding the character `'c'`
-is the controller and the origin of the scan [V] `tile/multiblock/TileMultiBlock.java:270-272,525-535`. Cells are rotated about the
+is the controller and the origin of the scan [V] `tile/multiblock/TileMultiBlock.java:276-278,591-601`. Cells are rotated about the
 controller by the controller block's facing: `globalX = pos.x + (x-ox)*frontZ - (z-oz)*frontX`, `globalZ = pos.z - (x-ox)*frontX -
-(z-oz)*frontZ`, `globalY = pos.y - y + oy` [V] `TileMultiBlock.java:337-339`. A cell is: `null` (ignored); `Blocks.AIR` (must be air, or a
+(z-oz)*frontZ`, `globalY = pos.y - y + oy` [V] `TileMultiBlock.java:308-322`. A cell is: `null` (ignored); `Blocks.AIR` (must be air, or a
 replaceable block that is cleared on success); `'c'`; a `Block` (any meta); a `BlockMeta`; a `Block[]`; a `List<BlockMeta>`; an
 ore-dictionary `String`; or a **mapping character** resolved through the shared `charMapping` table; `'*'` asks the subclass
-(`getAllowableWildCardBlocks`, empty by default, so an unoverridden `'*'` matches nothing) [V] `TileMultiBlock.java:284-287,447-483`. The
+(`getAllowableWildCardBlocks`, empty by default, so an unoverridden `'*'` matches nothing) [V] `TileMultiBlock.java:347-350,513-549`. The
 library registers six characters, each over *both* the unformed and formed (`|8`) hatch metas: `I`/`O` item in/out
 (hatch metas 0,8 / 1,9), `L`/`l` fluid in/out (2,10 / 3,11), `P` power in (creative, Forge, IC2-if-loaded plugs, any meta), `p`
 power out (Forge output plug) [V] `LibVulpes.java:385-424`; a second `addMapping` of a character logs a warning and **replaces** it
-[V] `TileMultiBlock.java:67-71`. `BlockMeta.equals` treats meta `-1` as a wildcard on **either** side and is not consistent with its
+[V] `TileMultiBlock.java:69-73`. `BlockMeta.equals` treats meta `-1` as a wildcard on **either** side and is not consistent with its
 `hashCode`, so lookups must go through `List.contains`, never a hash container [V] `block/BlockMeta.java:23-38`.
 
 ### MECH-LVP-03 — formation: validate everything, then mutate
@@ -96,18 +96,18 @@ power out (Forge output plug) [V] `LibVulpes.java:385-424`; a second `addMapping
 is absent from memory (`partChunkAbsent`, set at the `isBlockLoaded` refusal) — that verdict is
 NOT-KNOWN, not BROKEN: a chunk absent from memory is not evidence about the blocks behind it, so a
 reloaded complete machine survives a chunk cycle
-[V] `TileMultiBlock.java:314-325,392`. That method (a) **clears the port and battery caches first** [V] `:322`; (b) walks every non-null cell
+[V] `TileMultiBlock.java:329-341,406-409`. That method (a) **clears the port and battery caches first** [V] `:380`; (b) walks every non-null cell
 and returns `false` on the first of: a cell whose chunk is not in memory — asked with `isBlockLoaded(pos, false)`, which never loads
-or generates the chunk it asks about [V][T] `:350`, `MachineLibraryGroupTest` (forming does not load the part's chunk) —,
+or generates the chunk it asks about [V][T] `:406-409`, `MachineLibraryGroupTest` (forming does not load the part's chunk) —,
 a `blockPhantom` cell, or a block not in the cell's allowed list (the failing cell raises the `errorBox` particle, on the client's own
-walk only) [V] `:334-405`; (c) only then mutates, in this order: structure blocks are hidden or marked formed, **foreign
+walk only) [V] `:392-462`; (c) only then mutates, in this order: structure blocks are hidden or marked formed, **foreign
 blocks are replaced by placeholders**, every tile gathered during the scan is `integrateTile`d, and replaceable `AIR` cells are cleared
-[V] `:406-457`. A `TilePointer` already mastered by this controller is trusted without checking its
+[V] `:465-505`. A `TilePointer` already mastered by this controller is trusted without checking its
 block (`continue`), and a pointer mastered by a *different* controller is re-checked as an ordinary block and, on success,
 **re-pointed at this controller** by `integrateTile` — a hatch belongs to the last controller that formed around it, and the previous
-one is never told [V] `:357-372,508-510`. Formation can run **on the client too**: a right-click on a controller whose server state is
+one is never told [V] `:423-438,574-576`. Formation can run **on the client too**: a right-click on a controller whose server state is
 complete falls through to `attemptCompleteStructure` on the client so the client tile owns port/battery references for its GUI
-[V] `block/multiblock/BlockMultiblockMachine.java:84-97`, `TileMultiBlock.java:99-103`.
+[V] `block/multiblock/BlockMultiblockMachine.java:84-97`, `TileMultiBlock.java:101-108`.
 
 ### MECH-LVP-04 — block roles inside a formed structure
 
@@ -117,20 +117,24 @@ clears it, and `damageDropped` masks it off [V] `block/multiblock/BlockMultibloc
 **hatches/plugs** always carry their tile (variants 0-3 = item in, item out, fluid in, fluid out; `|8` = formed) and a formed hatch
 stops rendering [V] `block/multiblock/BlockHatch.java:56-77,141-151`; **any other block** is swapped for the invisible
 `BlockMultiblockPlaceHolder`, whose `TilePlaceholder` stores the replaced state and the replaced tile, forwards drops to the replaced
-block's loot for non-creative breakers, and breaking it deconstructs the master [V] `TileMultiBlock.java:494-502`,
+block's loot for non-creative breakers, and breaking it deconstructs the master [V] `TileMultiBlock.java:560-568`,
 `block/multiblock/BlockMultiblockPlaceHolder.java:93-130`. A time-multiplier block therefore never has a tile of its own once formed
 (MECH-LVP-07). `getItemInPorts`/`getItemOutPorts` **re-resolve each stored tile by position on every call**, so a tile replaced since
-formation is picked up [V] `TileMultiBlock.java:77-97`.
+formation is picked up [V] `TileMultiBlock.java:79-99`.
 
 ### MECH-LVP-05 — deconstruction and restoration
 
 `constructionRequirements(controllerState)` exposes the rotated native structure's block
-requirements at the controller's position, using the same private `structureCell` projection
-as formation and deconstruction. Ignored cells impose no requirement; the controller cell
+requirements at the controller's position, using the private `structureCell` projection, which delegates to
+the public static `structureCellPosition(controllerPos, x, y, z, offset, front)`. Formation, deconstruction and
+`constructionRequirements` call `structureCell` (`structureCellPosition` on `this.pos`), and client socket lookup calls
+`structureCellPosition` directly — one formula. The public `getControllerOffset()` accessor returns the `'c'` offset of
+`getStructure()` via `getControllerOffset(Object[][][])`. Ignored cells impose no requirement; the controller cell
 uses its actual state; other cells retain `getAllowableBlocks` alternatives. The caller supplies
 concrete counted materials and ordinary formation still validates them. This is structure data,
-not an alternate completion or power path `[V]` (`TileMultiBlock#constructionRequirements`,
-`TileMultiBlock#structureCell`).
+not an alternate completion or power path `[V]` (`TileMultiBlock.java:285-327,591-601`,
+`TileMultiBlock#constructionRequirements`, `TileMultiBlock#structureCell`, `TileMultiBlock#structureCellPosition`,
+`TileMultiBlock#getControllerOffset`).
 
 `deconstructMultiBlock(world, destroyedPos, blockBroken, state)` clears `completeStructure`/`canRender`, turns the controller's `STATE`
 property off (unless the controller itself is the block being broken), then walks the same cells (with the **destroyed controller's current facing**) and calls `destroyBlockAt` on each: a
@@ -138,7 +142,7 @@ structure block has its formed bit cleared; a placeholder is marked incomplete, 
 rebuilt by a **NBT write/read round trip** onto the new tile; any other pointer is marked incomplete and, **only when its unformed
 block carries no tile** (a visible component), `invalidate()`d — a hatch or a plug keeps a tile in both states, and that tile is what
 holds the items, fluid and energy put into it, so it stays the one the next lookup finds (the microwave receiver keeps no snapshot/restore of its own around
-teardown and formation: restoring a snapshot by merge would double a hatch's stacks) [V][T] `TileMultiBlock.java:178-269`, `MachineLibraryGroupTest` (a teardown leaves the
+teardown and formation: restoring a snapshot by merge would double a hatch's stacks) [V][T] `TileMultiBlock.java:180-270`, `MachineLibraryGroupTest` (a teardown leaves the
 hatches holding what they held). `TileMultiPowerConsumer` additionally zeroes progress, disables the machine and resets the speed
 multiplier; `TileMultiblockMachine` first nulls all four of its pending item/fluid input and output lists [V] `tile/multiblock/TileMultiPowerConsumer.java:271-279`,
 `tile/multiblock/TileMultiblockMachine.java:183-189`. Triggers: breaking the controller (`BlockMultiblockMachine.breakBlock`, only if
@@ -146,7 +150,7 @@ complete), breaking any structure block or hatch (`BlockMultiblockStructure.brea
 [V] `block/multiblock/BlockMultiblockMachine.java:37-48`, `block/multiblock/BlockMultiblockStructure.java:83-96`,
 `block/multiblock/BlockMultiblockPlaceHolder.java:121-130`. A chunk unload of a hatch **un-completes its master without
 deconstructing** (flag only), on the world tick after the unload (`World#updateEntities` runs the tiles' `onChunkUnload`) [V][T]
-`tile/multiblock/hatch/TileInventoryHatch.java:173-181`, `TileMultiBlock.java:163-165`, `MachineLibraryGroupTest` (a part unloading
+`tile/multiblock/hatch/TileInventoryHatch.java:173-181`, `TileMultiBlock.java:165-167`, `MachineLibraryGroupTest` (a part unloading
 across a chunk border un-completes its controller). The hatch finds its master through `TilePointer#getFinalPointedTile`, which asks
 whether the master's OWN chunk is loaded; it asked whether a one-block area around the master was, which for a controller on a chunk
 border is false exactly when the hatch's chunk has gone, so the master was never told [V] `tile/TilePointer.java:75-90`.
@@ -259,7 +263,7 @@ while the capability path fires `onContentsChanged` → the update callback → 
 `removeStackFromSlot` on the embedded inventory itself notify nothing [V] `tile/multiblock/hatch/TileInventoryHatch.java:84-89,211-217`, `util/EmbeddedInventory.java:72-79,129-146,244-248`.
 The fluid hatch (default 16000 mB × `capacityMultiplier`) refuses external `fill` when output-only but accepts `fillInternal`; at
 integration an output-only hatch is classed as an out-port, any other as an in-port; it drains a filled container in slot 0 into the
-tank and is filled from containers by right-click [V] `tile/multiblock/hatch/TileFluidHatch.java:36-48,98-143`, `TileMultiBlock.java:508-523`,
+tank and is filled from containers by right-click [V] `tile/multiblock/hatch/TileFluidHatch.java:36-48,98-143`, `TileMultiBlock.java:582-588`,
 `block/multiblock/BlockHatch.java:154-178`. The item hatch is exposed as an item-handler capability that **is** the embedded
 inventory (`TileInventoryHatch.java:49-64`).
 
@@ -399,7 +403,7 @@ applies (no migration); cross-reference [C1](../30-contracts/C1-nbt-persistence.
 
 | owner | keys | note |
 |-------|------|------|
-| `TileMultiBlock` | `completeStructure`, `canRender` | `TileMultiBlock.java:546-560` |
+| `TileMultiBlock` | `completeStructure`, `canRender` | `TileMultiBlock.java:612-626` |
 | `TileMultiPowerConsumer` | `completionTime`, `currentTime`, `powerPerTick`, `enabled`, `timeMult` (only if ≠ 1) | `TileMultiPowerConsumer.java:301-327`; also the network-data path |
 | `TileMultiblockMachine` | `outputItems`, `inputItems`, `outputFluids`, `inputFluids` (pending batch lists, each written only when non-null; `readFromNBT` nulls all four first and loads keys present, so an absent key means no held list); update packet/tag adds `built`, `hadPowerLastTick` and applies via `readFromNBT` | `TileMultiblockMachine.java:76-108,628-737` |
 | `TileMultiPowerProducer` | `enabled` | `TileMultiPowerProducer.java:129-139` |
@@ -436,18 +440,18 @@ and vanilla `TileEntity.java:36-39` read; the resulting key was not printed in a
   `…#aProjectorTakesOnlyAMachineIdThatExists` (a refused packet is dropped, never thrown). That the drop is
   logged is `[V]` only (`PacketSenderCheck.java:112-113`).
 - **INV-LVP-06 [V][BEH]** A structure is validated in full before the first world mutation of that attempt; the cell list and the port caches
-  are cleared before validation, so a failed attempt leaves the machine with no ports. `tile/multiblock/TileMultiBlock.java:317-439`.
+  are cleared before validation, so a failed attempt leaves the machine with no ports. `tile/multiblock/TileMultiBlock.java:355-360,377-510`.
   `MachineLibraryGroupTest#aStructureRefusedOnTheLastCellItWalksChangesNoCell` holds the first half (an attempt refused
   on the last cell walked hides no hatch and stands no placeholder). That a failed attempt leaves no ports is `[V]` only:
   an incomplete machine refuses every recipe at `canProcessRecipe`'s completeness check before any port is read, so no
   behaviour tells an emptied cache from a stale one.
 - **INV-LVP-07 [T][BEH]** A controller placed alone is not complete; a fixture-built correct structure validates, and replacing any one
   required cell (lens, motor, the air-required centre) makes validation refuse. The refusal is the cell check at
-  `tile/multiblock/TileMultiBlock.java:381-401`. Pinned by `ObservatoryMultiblockTest#observatoryMultiblockValidatesWhenFixtureIsBuilt`,
+  `tile/multiblock/TileMultiBlock.java:440-459`. Pinned by `ObservatoryMultiblockTest#observatoryMultiblockValidatesWhenFixtureIsBuilt`,
   `…#observatoryMultiblockInvalidatesWhenCentralLensIsRemoved`, `…#observatoryMultiblockInvalidatesWhenMotorIsRemoved`,
   `…#observatoryMultiblockInvalidatesWhenAirChamberIsFilled`, `MultiblockControllerPreAssemblyTest#observatoryPreAssemblyContract`.
 - **INV-LVP-08 [V][BEH]** A block replaced at formation is held by a placeholder (state + a copy of its tile) and put back on
-  deconstruction. `TileMultiBlock.java:241-258,494-502`. `MachineLibraryGroupTest#theBlockAFormationReplacesStandsAgainAfterTheTeardown`
+  deconstruction. `TileMultiBlock.java:243-259,560-568`. `MachineLibraryGroupTest#theBlockAFormationReplacesStandsAgainAfterTheTeardown`
   holds it for a block without a tile (the reactor's motor); the copy of a replaced TILE is `[V]` only — no shipped
   structure the harness stands replaces a block that carries one.
 - **INV-LVP-09 [V][SYS]** A placeholder and a ghost block persist the replaced block by its **numeric registry id**, so those saves are tied
@@ -519,12 +523,12 @@ and vanilla `TileEntity.java:36-39` read; the resulting key was not printed in a
   actual chunk reload preserves all coordinates, reading an update on a live tile leaves its cache
   unresolved, a replaced master is re-fetched, and the pointer's save is independent of its master's payload.
 - **INV-LVP-21 [V][BEH]** A hatch is mastered by the last controller that integrated it; the earlier master is not notified.
-  `TileMultiBlock.java:357-372,508-510`.
+  `TileMultiBlock.java:423-438,574-576`.
 - **INV-LVP-22 [T][BEH]** A linker bound to an `ILinkAimedTile` hands it the block or creature the player's line of sight lands on.
   `LinkerDesignation#bind`, `TileWeaponConsole#onLinkAimed` [V]. Pinned by
   `WeaponClientGroupTest#aPlayerNamesTheBatteryItsTargetByLookingAtItThroughALinker` (client).
 - **INV-LVP-23 [T][BEH]** An output-only fluid hatch refuses external fills and accepts internal ones; at integration it is classed by
-  `isOutputOnly`. `TileFluidHatch.java:98-103,135-143`, `TileMultiBlock.java:516-521`. Pinned by
+  `isOutputOnly`. `TileFluidHatch.java:98-103,135-143`, `TileMultiBlock.java:582-588`. Pinned by
   `MachineLibraryGroupTest#aRecipeTakesItsInputsAtTheStartAndDeliversToTheOutputHatchesAtTheEnd` (an outside fill through the
   Forge capability takes nothing; the machine's own fill lands the recipe's output there; a misclassed hatch stops the recipe).
 - **INV-LVP-24 [T][BEH]** Plug capacity is `10^tier × 10000 × energy_multiplier` at construction; a saved `maxEnergy` overrides it on load.
@@ -558,7 +562,7 @@ and vanilla `TileEntity.java:36-39` read; the resulting key was not printed in a
   `ClientPacketSenderServerGroupTest#aProjectionPutsBackWhatItStoodInWhenItFades`.
 - **INV-LVP-30 [T][BEH]** Tearing a machine down leaves its hatches holding what they held: a part whose unformed block
   keeps a tile keeps THAT tile, and only a part whose unformed block has none is invalidated
-  (`tile/multiblock/TileMultiBlock.java:259-267`; MECH-LVP-05). Pinned by
+  (`tile/multiblock/TileMultiBlock.java:260-269`; MECH-LVP-05). Pinned by
   `MachineLibraryGroupTest#tearingDownAMachineLeavesItsHatchesHoldingWhatTheyHeld`.
 - **INV-LVP-31 [T][BEH]** One input stack is never promised to two ingredients: an ingredient is paid only from what
   earlier ingredients left of a slot, so a recipe listing an item twice needs two of it; and starting a recipe takes
@@ -570,7 +574,7 @@ and vanilla `TileEntity.java:36-39` read; the resulting key was not printed in a
   it: each hatch is asked only for what is still owed (`tile/multiblock/TileMultiblockMachine.java:392-414`;
   MECH-LVP-07). Pinned by `MachineLibraryGroupTest#aRecipeDrawsItsFluidOnceAcrossTwoFluidInputHatches`.
 - **INV-LVP-33 [T][BEH]** A controller whose part stands in a chunk that is not in memory refuses to form, and asking
-  never loads that chunk (`tile/multiblock/TileMultiBlock.java:350`; MECH-LVP-03). Pinned by
+  never loads that chunk (`tile/multiblock/TileMultiBlock.java:406-409`; MECH-LVP-03). Pinned by
   `MachineLibraryGroupTest#formingAMachineDoesNotLoadThePartsChunkItAsksAbout`.
 - **INV-LVP-34 [T][BEH]** A part whose chunk unloads un-completes its controller even when the controller stands across a
   chunk border and its own chunk stays loaded: a part reaches its master whenever the master's OWN chunk is loaded

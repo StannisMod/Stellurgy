@@ -230,7 +230,7 @@ than a world-clock modulo so ports aboard one ship do not all wake in the same t
 absent = no master), `slot`, `items`, `savedHatchInv`. `completeStructure` and `canRender` are
 written into every multiblock machine's compound by the libVulpes `TileMultiBlock` base — whether
 the structure is fully formed, and whether the formed machine renders as one
-(`libvulpes/tile/multiblock/TileMultiBlock.java:588-589`, read `:597-598`) `[V]`.
+(`libvulpes/tile/multiblock/TileMultiBlock.java:615-616`, read `:624-625`) `[V]`.
 Gravity/railgun: `state`, `redstoneState`, `radius`, `bytes`,
 `gravity`, `currGravity`, `progress`, `minTfrSize`/`minTransferSize`, `fireStatus`.
 Astrobody: `researchingAtmosphere`, `researchingDistance`, `researchingMass` (which researches the
@@ -460,7 +460,7 @@ helpers): `name`, `meta`, `minX`/`minY`/`minZ`, `maxX`/`maxY`/`maxZ` (the AABB s
 their keys under their own subsystems above. The multiblock base makes one writer serve disk AND
 wire: `TileMultiBlock#writeToNBT`/`#readFromNBT` call `writeNetworkData`/`readNetworkData`, and the
 update packet carries the same payload, so a subclass's keys are one format on both paths
-(`TileMultiBlock.java:585-596`, `:132-161`). `TileMultiPowerConsumer` (the controller under every
+(`TileMultiBlock.java:612-626`, `:135-163`). `TileMultiPowerConsumer` (the controller under every
 multiblock machine): `completionTime` (the current operation's total ticks — also the running flag,
 `> 0` means a batch is in flight), `currentTime` (ticks of it done so far), `timeMult` (the
 structure's speed multiplier, written only when ≠ 1 and read only when present), with

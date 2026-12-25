@@ -1,0 +1,29 @@
+{
+  "version": 1,
+  "machine": "stellurgy:precisionassemblingmachine",
+  "chassisGroup": "Hull",
+  "sockets": [
+    {
+      "id": "drive.0",
+      "frame": "CHASSIS",
+      "cell": [1, 2, 2],
+      "translation": [3, 0, 1],
+      "forward": [-1, 0, 0],
+      "up": [0, 1, 0],
+      "sizeClass": "CELL",
+      "envelope": { "min": [0, 0, 0], "max": [1, 1, 1] },
+      "acceptsVisualRoles": ["motor"]
+    },
+    {
+      "id": "drive.1",
+      "frame": "CHASSIS",
+      "cell": [2, 2, 2],
+      "translation": [3, 0, 2],
+      "forward": [-1, 0, 0],
+      "up": [0, 1, 0],
+      "sizeClass": "CELL",
+      "envelope": { "min": [0, 0, 0], "max": [1, 1, 1] },
+      "acceptsVisualRoles": ["motor"]
+    }
+  ]
+}

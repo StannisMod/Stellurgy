@@ -1,0 +1,18 @@
+{
+  "version": 1,
+  "machine": "stellurgy:cuttingmachine",
+  "chassisGroup": "Hull",
+  "sockets": [
+    {
+      "id": "drive.0",
+      "frame": "CHASSIS",
+      "cell": [0, 0, 1],
+      "translation": [1, 0, 0],
+      "forward": [0, 0, 1],
+      "up": [0, 1, 0],
+      "sizeClass": "CELL",
+      "envelope": { "min": [0, 0, 0], "max": [1, 1, 1] },
+      "acceptsVisualRoles": ["motor"]
+    }
+  ]
+}

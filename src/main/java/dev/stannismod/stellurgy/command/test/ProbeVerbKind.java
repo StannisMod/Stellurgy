@@ -580,6 +580,7 @@ enum ProbeVerbKind {
             case "arrange flight-recorder":
             case "arrange held-target":
             case "arrange planet-teach":
+            case "arrange placeholder-occupant":
             case "arrange tidal-lock":
             case "arrange wheel-momentum":
             case "atmosphere detector-set-mode":

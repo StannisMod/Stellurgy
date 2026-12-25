@@ -226,12 +226,88 @@ final class ArrangeVerbs {
                             + ",\"local\":" + standing.isPlanetKnownHere(targetDim) + "}");
                     return;
                 }
+                case "placeholder-occupant":
+                    handlePlaceholderOccupant(server, sender, args);
+                    return;
                 default:
-                    ProbeShared.send(sender, "{\"error\":\"usage: arrange wheel-momentum|coded-item|charged-item|held-target|core-burnup|gravity-field|flight-recorder|tidal-lock|planet-teach …\"}");
+                    ProbeShared.send(sender, "{\"error\":\"usage: arrange wheel-momentum|coded-item|charged-item|held-target|core-burnup|gravity-field|flight-recorder|tidal-lock|planet-teach|placeholder-occupant ...\"}");
             }
         } catch (NumberFormatException | ArrayIndexOutOfBoundsException badArguments) {
             ProbeShared.send(sender, "{\"error\":\"arrange " + ProbeShared.escapeJson(sub) + ": bad arguments (" + ProbeShared.escapeJson(String.valueOf(badArguments)) + ")\"}");
         }
+    }
+
+    /**
+     * {@code arrange placeholder-occupant <dim> <x> <y> <z> <set|detach-master> <mx> <my> <mz> <blockId> <facing|->}:
+     * sets the replaced state and master of a cell's TilePlaceholder through its own setters and
+     * syncs through its existing update packet. Never calls world.setBlockState on a live placeholder
+     * (whose break deconstructs the machine); a non-placeholder cell is replaced only once first.
+     */
+    private void handlePlaceholderOccupant(MinecraftServer server, ICommandSender sender, String[] args) {
+        if (args.length != 11) {
+            ProbeShared.send(sender, "{\"error\":\"usage: arrange placeholder-occupant <dim> <x> <y> <z> <set|detach-master> <mx> <my> <mz> <blockId> <facing|->\"}");
+            return;
+        }
+        int dim = Integer.parseInt(args[1]);
+        WorldServer world = net.minecraftforge.common.DimensionManager.getWorld(dim);
+        if (world == null) {
+            ProbeShared.send(sender, "{\"error\":\"world not loaded in dim " + dim + "\"}");
+            return;
+        }
+        BlockPos pos = new BlockPos(Integer.parseInt(args[2]), Integer.parseInt(args[3]), Integer.parseInt(args[4]));
+        String action = args[5].toLowerCase(java.util.Locale.ROOT);
+        if (!"set".equals(action) && !"detach-master".equals(action)) {
+            ProbeShared.send(sender, "{\"error\":\"placeholder-occupant action must be set or detach-master, not " + ProbeShared.escapeJson(action) + "\"}");
+            return;
+        }
+        BlockPos masterPos = new BlockPos(Integer.parseInt(args[6]), Integer.parseInt(args[7]), Integer.parseInt(args[8]));
+        net.minecraft.block.Block block = ForgeRegistries.BLOCKS.getValue(new ResourceLocation(args[9]));
+        if (block == null) {
+            ProbeShared.send(sender, "{\"error\":\"no block " + ProbeShared.escapeJson(args[9]) + "\"}");
+            return;
+        }
+        net.minecraft.util.EnumFacing facing = null;
+        if (!"-".equals(args[10])) {
+            facing = net.minecraft.util.EnumFacing.byName(args[10].toLowerCase(java.util.Locale.ROOT));
+            if (facing == null) {
+                ProbeShared.send(sender, "{\"error\":\"unknown facing " + ProbeShared.escapeJson(args[10]) + "\"}");
+                return;
+            }
+        }
+        IBlockState replaced = block.getDefaultState();
+        if (facing != null && block instanceof dev.stannismod.stellurgy.libvulpes.block.RotatableBlock) {
+            replaced = block.getDefaultState().withProperty(
+                    dev.stannismod.stellurgy.libvulpes.block.RotatableBlock.FACING, facing);
+        }
+
+        net.minecraft.block.Block placeholderBlock =
+                dev.stannismod.stellurgy.libvulpes.api.LibVulpesBlocks.blockPlaceHolder;
+        TileEntity existing = world.getTileEntity(pos);
+        if (!(existing instanceof dev.stannismod.stellurgy.libvulpes.tile.multiblock.TilePlaceholder)) {
+            if (world.getBlockState(pos).getBlock() != placeholderBlock) {
+                world.setBlockState(pos, placeholderBlock.getDefaultState(), 3);
+            }
+            existing = world.getTileEntity(pos);
+        }
+        if (!(existing instanceof dev.stannismod.stellurgy.libvulpes.tile.multiblock.TilePlaceholder)) {
+            ProbeShared.send(sender, "{\"error\":\"no TilePlaceholder at " + pos + "\"}");
+            return;
+        }
+        dev.stannismod.stellurgy.libvulpes.tile.multiblock.TilePlaceholder placeholder =
+                (dev.stannismod.stellurgy.libvulpes.tile.multiblock.TilePlaceholder) existing;
+        placeholder.setReplacedBlockState(replaced);
+        if ("set".equals(action)) {
+            placeholder.setMasterBlock(masterPos);
+        } else {
+            placeholder.setIncomplete();
+        }
+        placeholder.markDirty();
+        IBlockState current = world.getBlockState(pos);
+        world.notifyBlockUpdate(pos, current, current, 3);
+        ProbeShared.send(sender, "{\"ok\":true,\"action\":\"" + action + "\",\"masterPosIsNull\":"
+                + (placeholder.getMasterPos() == null) + ",\"replaced\":\""
+                + ProbeShared.escapeJson(String.valueOf(placeholder.getReplacedState().getBlock().getRegistryName()))
+                + "\"}");
     }
 
 
