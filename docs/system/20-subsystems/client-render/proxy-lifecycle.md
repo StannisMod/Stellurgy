@@ -19,7 +19,7 @@ that binds every TESR / entity renderer, registers item & fluid models, wires co
 and services the proxy verbs the common code calls to spawn particles, sounds, and status
 messages. This cluster also holds the small client helpers it leans on.
 
-Physical crew rendering is registered by this proxy (`ClientProxy.java:117`) and implemented by
+Physical crew rendering is registered by this proxy (`ClientProxy.java:119`) and implemented by
 `RenderCrewMember`: a player-shaped biped with the UUID's native default skin and ordinary armour
 and held-item layers `[V]`. The body and renderer belong to MECH-DRV-01 in
 [Ship drivers](../ship-drivers.md); no player identity or downloaded skin is required.
@@ -46,23 +46,23 @@ before that world's space subsystem exists.
 **MECH-CLR-01 — TESR & entity-renderer registration.** `registerRenderers()` (called from
 `preinit`) binds ~25 `TileEntitySpecialRenderer`s via `ClientRegistry.bindTileEntitySpecialRenderer`
 and 8 entity renderers via `RenderingRegistry.registerEntityRenderingHandler`. Trigger: FML
-client `preinit`. Effect: each tile/entity class gets its Stellurgy renderer. `ClientProxy.java:106-148`,
-`:267-272`. Three bindings are commented out (drill TESR, orbital-laser-drill TESR variant).
+client `preinit`. Effect: each tile/entity class gets its Stellurgy renderer. `ClientProxy.java:82-129`,
+`:266-269`. Three bindings are commented out (drill TESR, orbital-laser-drill TESR variant).
 
 **MECH-CLR-02 — Item / block / fluid model registration.** `preInitBlocks` + `preInitItems`
 map each item meta to a `ModelResourceLocation` via Forge `ModelLoader.setCustomModelResourceLocation`;
 fluids get a `FluidStateMapper` + `FluidItemMeshDefinition` so every fluid block/item resolves to
-`stellurgy:fluid#<fluidName>`. `ClientProxy.java:155-261`. Contract C7 (asset names).
+`stellurgy:fluid#<fluidName>`. `ClientProxy.java:157-263`. Contract C7 (asset names).
 
 **MECH-CLR-03 — Colorizer registration.** `init()` registers `CrystalColorizer` as block+item
 colour handler for `blockCrystal`, and an inline `IItemColor` giving the four space-suit armour
-pieces their dyed-leather tint (tintIndex 0). `ClientProxy.java:150-165`.
+pieces their dyed-leather tint (tintIndex 0). `ClientProxy.java:152-167`.
 
 **MECH-CLR-04 — Particle spawning proxy verbs.** `spawnParticle(name,…)` switch-dispatches a
 string to a concrete `EntityFX` (`rocketFlame`, `smallRocketFlame`, `rocketSmoke[Inverse]`, `arc`,
 `smallLazer`, `errorBox`, `gravityEffect`; default → vanilla `EnumParticleTypes`). `spawnDynamicRocketSmoke/Flame`
 build multi-engine `TrailFx`/`RocketFx`; `spawnLaser` emits a laser + heat + 4 sparks. All add to
-`Minecraft.effectRenderer`. `ClientProxy.java:363-443`. Balance counts/scales `tunable`.
+`Minecraft.effectRenderer`. `ClientProxy.java:365-445`. Balance counts/scales `tunable`.
 
 **MECH-CLR-05 — Engine sound.** `SoundRocketEngine` is a looping `MovingSound` constructed by
 `EntityRocket` (reverse dep) and handed to `LibVulpes.proxy.playSound`. Each tick `update()` sets
@@ -75,7 +75,7 @@ self-terminates (`donePlaying=true`) when the rocket is dead / world mismatched.
 panels are placed by `client/HudLayout`, a pure function of the screen size each frame is drawn at
 `[V]` (`HudLayout.java:26-56`). Verbs: `displayMessage` (overlay), `sendClientStatusMessage`
 (action-bar `TextComponentTranslation`), `fireFogBurst`, `changeClientPlayerWorld`,
-`calculateCelestialAngleSpaceStation`, `getWorldTimeUniversal`, scroll-pan factories. `ClientProxy.java:445-581`.
+`calculateCelestialAngleSpaceStation`, `getWorldTimeUniversal`, scroll-pan factories. `ClientProxy.java:447-583`.
 
 ## State & persistence
 
@@ -95,9 +95,9 @@ panels are placed by `client/HudLayout`, a pure function of the screen size each
 - **Events (C5)**: `@Mod.EventBusSubscriber(Side.CLIENT)`; `@SubscribeEvent modelBakeEvent`;
   `registerEventHandlers` registers `RocketEventHandler`, `DelayedParticleRenderingEventHandler`,
   `RenderComponents`, `ModuleContainerPan`, and (if JEI loaded) `JeiClientTickHandler`.
-  `ClientProxy.java:314-336`.
+  `ClientProxy.java:316-338`.
 - **Test hook**: `bootstrapTestClientBridge` reflectively starts the test-framework client
-  bridge iff `-Dforge.test.client=true`; inert (and CNF-safe) in production. `ClientProxy.java:274-297`.
+  bridge iff `-Dforge.test.client=true`; inert (and CNF-safe) in production. `ClientProxy.java:276-299`.
 
 ## Invariants
 
@@ -117,7 +117,7 @@ panels are placed by `client/HudLayout`, a pure function of the screen size each
   (`Stellurgy.java:842,919-973`) and every `LibVulpesItems` field passed to `LibVulpesBlocks.registerItem`
   in `LibVulpes.registerItems` (`libvulpes/LibVulpes.java:164-170`) is named in the first argument of a
   `ModelLoader.setCustomModelResourceLocation` or `ModelLoader.setCustomMeshDefinition` call across
-  production Java source (`ClientProxy.java:181-260`, `libvulpes/client/ClientProxy.java:55-58`): Forge's
+  production Java source (`ClientProxy.java:183-262`, `libvulpes/client/ClientProxy.java:55-58`): Forge's
   item mesher maps only the model locations and mesh definitions handed to it and answers its missing
   model for an unmapped item even when a `models/item` JSON exists. Every literal
   `new ModelResourceLocation("<path>")` inside `setCustomModelResourceLocation` also resolves after
@@ -202,7 +202,7 @@ panels are placed by `client/HudLayout`, a pure function of the screen size each
 - `fireFogBurst` / `getWorldTimeUniversal` reference `Minecraft…world` before it exists on the
   title screen; guarded by try/catch.
 
-- **modelBakeEvent no-op**: `ClientProxy.java:315-320` constructs `new ModelRocket()` then
+- **modelBakeEvent no-op**: `ClientProxy.java:437-442` constructs `new ModelRocket()` then
   `putObject(ModelRocket.resource, bakedModel)` (the original), so `customModel` is dead and the
   override never applies.
 - **`ModelLoader` never registered**: no `ModelLoaderRegistry.registerLoader(new ModelLoader())`

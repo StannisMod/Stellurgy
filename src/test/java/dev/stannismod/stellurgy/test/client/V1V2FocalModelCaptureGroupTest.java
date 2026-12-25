@@ -152,8 +152,8 @@ public class V1V2FocalModelCaptureGroupTest extends AbstractSharedClientTest {
                     "true", Events.text(idleCensus, "complete"));
             assertGroupContract(idleCensus, new String[]{"Hull", "Tray", "ProcessA", "ProcessB", "ProcessC"});
 
-            String idleReady = armSnapshot(cx, cy, cz, 1, "formed ready idle assembler whole-model draw");
-            assertEquals("ready idle branch draws the whole model once",
+            String idleReady = armSnapshot(cx, cy, cz, 1, "formed ready idle assembler cached Hull plus one group submission draw");
+            assertEquals("ready idle branch submits the four moving groups in one renderOnly call alongside cached Hull",
                     1, (int) Events.number(idleReady, "parts"));
             assertEquals("ready idle snapshot reports ready=true", "true", Events.text(idleReady, "ready"));
 
@@ -164,7 +164,7 @@ public class V1V2FocalModelCaptureGroupTest extends AbstractSharedClientTest {
 
             String restored = armSnapshot(cx, cy, cz, 1, "formed assembler readiness restored after unready");
             assertEquals("restored snapshot reports ready=true", "true", Events.text(restored, "ready"));
-            assertEquals("restored idle branch draws whole model again",
+            assertEquals("restored idle branch draws cached Hull and one moving-group submission again",
                     1, (int) Events.number(restored, "parts"));
 
             JsonObject cam1Before = bot().reportState();
@@ -222,9 +222,9 @@ public class V1V2FocalModelCaptureGroupTest extends AbstractSharedClientTest {
                     LINK_TICKS, "model", "pa", "x", String.valueOf(cx), "y", String.valueOf(cy),
                     "z", String.valueOf(cz), "running", "true", "canRender", "true");
 
-            String runningSnap = armSnapshot(cx, cy, cz, 1, "running precision assembler five-part draw");
-            assertEquals("M5PA running draws parts: running branch must render all five model parts",
-                    5, (int) Events.number(runningSnap, "parts"));
+            String runningSnap = armSnapshot(cx, cy, cz, 1, "running precision assembler four moving-part submissions draw");
+            assertEquals("M5PA running draws parts: running branch must submit four moving parts alongside cached Hull",
+                    4, (int) Events.number(runningSnap, "parts"));
             assertEquals("running snapshot ready flag", "true", Events.text(runningSnap, "ready"));
             assertEquals("running snapshot complete flag", "true", Events.text(runningSnap, "complete"));
 
@@ -235,9 +235,9 @@ public class V1V2FocalModelCaptureGroupTest extends AbstractSharedClientTest {
                     "running assembler reaching the ProcessA stroke band",
                     poseBudget, "model", "pa", "x", String.valueOf(cx), "y", String.valueOf(cy),
                     "z", String.valueOf(cz), "running", "true", "progressBand", "17");
-            String snapA = armSnapshot(cx, cy, cz, 1, "ProcessA stroke pose five-part draw");
-            assertEquals("running ProcessA pose still submits all five parts",
-                    5, (int) Events.number(snapA, "parts"));
+            String snapA = armSnapshot(cx, cy, cz, 1, "ProcessA stroke pose four moving-part submissions draw");
+            assertEquals("running ProcessA pose submits four moving parts alongside cached Hull",
+                    4, (int) Events.number(snapA, "parts"));
             shotHidden("m5_pa_run_a", "pa_run_a.png");
 
             long markB = clientEvents().mark();
@@ -245,9 +245,9 @@ public class V1V2FocalModelCaptureGroupTest extends AbstractSharedClientTest {
                     "running assembler reaching the ProcessB stroke band",
                     poseBudget, "model", "pa", "x", String.valueOf(cx), "y", String.valueOf(cy),
                     "z", String.valueOf(cz), "running", "true", "progressBand", "50");
-            String snapB = armSnapshot(cx, cy, cz, 1, "ProcessB stroke pose five-part draw");
-            assertEquals("running ProcessB pose still submits all five parts",
-                    5, (int) Events.number(snapB, "parts"));
+            String snapB = armSnapshot(cx, cy, cz, 1, "ProcessB stroke pose four moving-part submissions draw");
+            assertEquals("running ProcessB pose submits four moving parts alongside cached Hull",
+                    4, (int) Events.number(snapB, "parts"));
             shotHidden("m5_pa_run_b", "pa_run_b.png");
 
             long markC = clientEvents().mark();
@@ -255,9 +255,9 @@ public class V1V2FocalModelCaptureGroupTest extends AbstractSharedClientTest {
                     "running assembler reaching the ProcessC rotation band",
                     poseBudget, "model", "pa", "x", String.valueOf(cx), "y", String.valueOf(cy),
                     "z", String.valueOf(cz), "running", "true", "progressBand", "78");
-            String snapC = armSnapshot(cx, cy, cz, 1, "ProcessC rotation pose five-part draw");
-            assertEquals("running ProcessC pose still submits all five parts",
-                    5, (int) Events.number(snapC, "parts"));
+            String snapC = armSnapshot(cx, cy, cz, 1, "ProcessC rotation pose four moving-part submissions draw");
+            assertEquals("running ProcessC pose submits four moving parts alongside cached Hull",
+                    4, (int) Events.number(snapC, "parts"));
             shotHidden("m5_pa_run_c", "pa_run_c.png");
 
             int pA = (int) Events.number(poseA, "progress");
@@ -312,9 +312,9 @@ public class V1V2FocalModelCaptureGroupTest extends AbstractSharedClientTest {
                     "close camera observing the ProcessA stroke band",
                     closePoseBudget, "model", "pa", "x", String.valueOf(cx), "y", String.valueOf(cy),
                     "z", String.valueOf(cz), "running", "true", "progressBand", "17");
-            String closeSnapA = armSnapshot(cx, cy, cz, 1, "close ProcessA pose five-part draw");
-            assertEquals("close ProcessA pose submits all five parts",
-                    5, (int) Events.number(closeSnapA, "parts"));
+            String closeSnapA = armSnapshot(cx, cy, cz, 1, "close ProcessA pose four moving-part submissions draw");
+            assertEquals("close ProcessA pose submits four moving parts alongside cached Hull",
+                    4, (int) Events.number(closeSnapA, "parts"));
             shotHidden("m5_pa_close_run_a", "pa_close_run_a.png");
 
             long closeMarkC = clientEvents().mark();

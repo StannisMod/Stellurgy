@@ -104,7 +104,7 @@ by `SatelliteClientGroupTest#terminalSeriesKeepTheContactEquipmentAfterARepair`.
 
 - **INV-CLR-01** — retired.
 - **INV-CLR-02 [V][BEH]** Renderers treat replicated state as possibly-null and bail rather than
-  crash (station rotation, world time, sky `DimensionProperties`). `ClientProxy.java:446-467`.
+  crash (station rotation, world time, sky `DimensionProperties`). `ClientProxy.java:448-469`.
 
 ## Open questions
 

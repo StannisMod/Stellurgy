@@ -15,38 +15,41 @@ per-renderer table.
 
 ## Shared pattern (MECH-CLR-23)
 
-Every machine TESR follows the same shape, verified against `RendererLathe` and `RenderBeacon`:
+Every machine TESR follows a shared shape, verified against `RendererLathe` and `RenderBeacon`
+(`RendererLathe` and the other socket pilots draw `Hull` and socket details via `MECH-CLR-35`):
 
 1. **Ctor** sets `model` once to the result of `ModelResourceLoader.load(ResourceLocation)` plus a
-   texture `ResourceLocation` (`ModelResourceLoader.java:32-43`, `RendererLathe.java:20-26`,
-   `RenderBeacon.java:20-23`). `load` opens the resource through the running client's resource
-   manager when LWJGL and a `Minecraft` client resource manager are present (so resource packs are
-   honoured, `ModelResourceLoader.java:45-54,69-77`), and from the classpath asset path
-   `assets/<domain>/<path>` otherwise; it parses the stream with `WavefrontObject(String, InputStream)`
+   texture `ResourceLocation` (`ModelResourceLoader.java:32-43`, `RendererLathe.java:22-25`,
+   `RenderBeacon.java:20-23`); socket pilots also store their `SocketRenderContext` ctor argument in a
+   final instance field (`RendererLathe.java:18,24`). `load` opens the resource through the running
+   client's resource manager when LWJGL and a `Minecraft` client resource manager are present (so
+   resource packs are honoured, `ModelResourceLoader.java:45-54,69-77`), and from the classpath asset
+   path `assets/<domain>/<path>` otherwise; it parses the stream with `WavefrontObject(String, InputStream)`
    and never returns null. On failure (`ModelFormatException`, `IOException` or parser
    `RuntimeException`) it logs one error on logger `"stellurgy"` naming the `ResourceLocation` and
    passing the cause, and returns an empty `WavefrontObject` (no groups, `ModelResourceLoader.java:79-86`
    with `WavefrontObject.java:248-250`). (C7 asset names.)
 2. **`render(tile,x,y,z,f,damage,a)`** casts to the tile's libVulpes base
    (`TileMultiblockMachine` / `TileMultiPowerConsumer`), and **early-returns unless `canRender()`**.
-   `RendererLathe.java:33-34`, `RenderBeacon.java:30-31`.
+   `RendererLathe.java:32-33`, `RenderBeacon.java:30-31`.
 3. Push matrix, translate to block centre, rotate by `RotatableBlock.getFront(blockState)`,
-   `bindTexture`, render named model parts (`renderOnly`/`renderPart`) on `model`.
-   `RendererLathe.java:36-51`, `RenderBeacon.java:33-49`.
+   `bindTexture`, render named model parts (`renderOnly`/`renderPart`) on `model` — on socket pilots
+   `model` supplies the moving groups while `Hull` and details come from `SocketRenderContext`
+   (`RendererLathe.java:35-41,49-59,84-91`, `MECH-CLR-35`). `RenderBeacon.java:33-49`.
 4. **Animate**: either progress-driven (`getProgress(0)/getTotalProgress(0)` → part translate/spin,
    output-material colour tint) or enabled-driven (`getMachineEnabled()` → real-time spin).
-   `RendererLathe.java:46-95`, `RenderBeacon.java:47-55`.
+   `RendererLathe.java:45-82`, `RenderBeacon.java:47-55`.
 
-`model.renderOnly`/`renderPart`/`renderAll`/`renderAllExcept` calls in `render` are unchanged and
-operate on the `WavefrontObject` field directly (`RendererLathe.java:51,60,66,80,86,88,93`). For an
-empty model from `ModelResourceLoader` `groupObjects` is empty, so `renderOnly`, `renderPart`,
-`renderAllExcept` and the `tessellate*` selectors iterate zero groups and emit no faces or GL draw
-calls (`WavefrontObject.java:321-398`); `renderAll` likewise iterates zero groups and draws nothing
-from an empty `groupObjects` (`WavefrontObject.java:314-318`).
-A `renderOnly`/`renderPart` group name absent from a non-empty model likewise matches nothing
-(`WavefrontObject.java:328-336,350-356`). Constructor-time model calls (`RendererLathe.java:23-25`'s
-`renderOnly("Hull")` inside `glNewList`, `RendererRollingMachine.java:26`'s `renderOnly("Hull")`)
-therefore also run safely on a degraded model without dereferencing null.
+`model.renderOnly`/`renderPart`/`renderAll`/`renderAllExcept` calls in `render` operate on the
+`WavefrontObject` field directly (`RendererLathe.java:59,65,79,87,91`). For an empty model from
+`ModelResourceLoader` `groupObjects` is empty, so `renderOnly`, `renderPart`, `renderAllExcept` and the
+`tessellate*` selectors iterate zero groups and emit no faces or GL draw calls (`WavefrontObject.java:328-398`);
+`renderAll` likewise iterates zero groups and draws nothing from an empty `groupObjects`
+(`WavefrontObject.java:314-318`). A `renderOnly`/`renderPart` group name absent from a non-empty model
+likewise matches nothing (`WavefrontObject.java:328-336,350-356`). Constructor-time model calls
+(`RendererRollingMachine.java:26`'s `renderOnly("Hull")`) run safely on a degraded model without
+dereferencing null, and cached chassis compilation skips a missing or empty `Hull` group
+(`SocketRenderContext.java:407-418`).
 
 **MECH-CLR-24 — animation drivers.** Two families: *progress-driven* (recipe progress) —
 Lathe, Crystallizer, CuttingMachine, PrecisionAssembler, PrecisionLaserEtcher, RollingMachine; and
@@ -63,31 +66,39 @@ loaded into an `orbitRing` instance field of
 
 ### Fixed-machine socket composition (MECH-CLR-35)
 
-- **MECH-CLR-35** `[PLANNED]` Sockets-first visual composition on the three fixed-template pilot multiblocks
-  (cutting machine, lathe, precision assembler): a cached chassis `Hull` plus authored part detail fragments at
-  declared socket frames, changing no gameplay membership, stats, template arrays, recipes, registry ids or sync
-  streams. Existing seams it builds on (`[V]`): motor alternative cells in each template (`TileCuttingMachine.java:28-30`,
-  `TileLathe.java:24-27`, `TilePrecisionAssembler.java:28-38`); template-to-world cell mapping and allowable part
-  states (`TileMultiBlock.java:285-327`); `TilePlaceholder` original state (`ID`/`damage` NBT and update tag,
-  `TilePlaceholder.java:18-25,69-89`) and controller position (`TilePointer.java:62-64`); `Hull` plus moving groups
-  under the host local transform and `canRender()` guard (`RendererCuttingMachine.java:35-46,75-90`,
-  `RendererLathe.java:33-42,50-95`, `RendererPrecisionAssembler.java:43-52,76-131`); TESR registration in
-  `ClientProxy.registerRenderers` (`ClientProxy.java:83-90`). Planned: `Hull` drawn from GPU-cached geometry rather
-  than re-tessellated per frame; socket occupancy read on the client from `TilePlaceholder.getReplacedState()` with no
-  new sync stream and no Java duplicate socket list; each detail keeps its own band inside the chassis (no whole-machine
-  re-skin). Volume remesh, turret/hyperdrive variable composition and shot-origin changes stay outside.
+- **MECH-CLR-35** `[V]` Sockets-first visual composition on the three fixed-template pilot multiblocks
+  (cutting machine, lathe, precision assembler) draws cached chassis `Hull` and authored detail models at
+  declared socket frames, changing no gameplay membership, stats, template arrays, recipes, registry ids or
+  sync streams. One client-lifetime `SocketRenderContext` is built once in `ClientProxy.registerRenderers`
+  and passed into `private final` TESR fields, holding all caches on instance fields and none static
+  (`ClientProxy.java:83-92`, `SocketRenderContext.java:49-63`, `RendererCuttingMachine.java:24`,
+  `RendererLathe.java:18`, `RendererPrecisionAssembler.java:22`). Socket and part declarations load from
+  `assets/stellurgy/machine_visuals/*.json` via `VisualSpecCodec`, never a Java duplicate socket list
+  (`SocketRenderContext.java:58-63,516-549`). On every pass after `canRender()` early-return and chassis
+  transform/texture setup (`RendererCuttingMachine.java:36-37,74-75,87-89`, `RendererLathe.java:32-33,49-50,84-85`,
+  `RendererPrecisionAssembler.java:37-38,70-71,124-126`) it draws `Hull` from a cached display list compiled by
+  immediate-mode vertices/normals/UVs and replayed with `callList` (no per-frame OBJ tessellation) and reads
+  each socket cell's `TilePlaceholder.getReplacedState()` and master position via `structureCellPosition`
+  (F8, no new sync stream), resolving through `SocketOccupantResolver` (`SocketRenderContext.java:104-120,407-430,479-514`).
+  Per-host snapshots, once-per-revision failure warnings and handle create/reuse/delete/world-disposal follow
+  `INV-CLR-50`/`INV-CLR-52` (`SocketRenderContext.java:88-100,127-129,187-192`). Each resolved detail draws at its
+  socket basis (`right, up, forward` columns and `translation` mapping `[0,1]^3` by `mapLocal` into the cell box)
+  in its own `.mtl` `Kd` colours (`glColor3f` in the list at `SocketRenderContext.java:445`, texturing disabled at
+  draw time and texture/colour restored after) so each part keeps its own band; unresolved, empty or foreign-master
+  sockets and missing handles draw nothing — never a stand-in or whole-machine re-skin
+  (`SocketRenderContext.java:136-145,158-185,366-405,432-463`). Moving groups and workpieces stay in the TESRs (`MECH-CLR-24`, `INV-CLR-28`); volume remesh, turret/hyperdrive composition and shot-origin changes stay outside, and live client observation of detail identity is `INV-CLR-55`.
 
 ### Renderer table (tile ← TESR, from `ClientProxy.registerRenderers` bindings)
 
 | tile class | renderer | model / notes |
 |------------|----------|---------------|
 | `TileRocketAssemblingMachine` | `RendererRocketAssemblingMachine` | draws the scanned rocket bounds/build preview (`:24`) |
-| `TilePrecisionAssembler` | `RendererPrecisionAssembler` | progress-driven; five-group running draw (INV-CLR-37) |
-| `TileCuttingMachine` | `RendererCuttingMachine` | progress-driven; groups `Hull` and `Saw` (`Saw` spins about model X through `(1, 1, 1.5)` when `isRunning()`, `RendererCuttingMachine.java:48-90`); draws the input workpiece stack on the saw bed while `progress < 0.65` and the output stack at `progress >= 0.65` (INV-CLR-28, `RendererCuttingMachine.java:50-73`); swatch texture `textures/models/cuttingmachine.png` (`:21`); GUI adds `ModuleProgress` and `ModuleRecipeStatus` without tank label (`TileCuttingMachine.java:75-82`) |
+| `TilePrecisionAssembler` | `RendererPrecisionAssembler` | progress-driven; cached `Hull` plus socket details (MECH-CLR-35) and four moving-group `renderPart` submissions running / one `renderOnly` of moving groups idle (INV-CLR-37) |
+| `TileCuttingMachine` | `RendererCuttingMachine` | progress-driven; cached `Hull` plus socket details (MECH-CLR-35) and group `Saw` (`Saw` spins about model X through `(1, 1, 1.5)` when `isRunning()`, `RendererCuttingMachine.java:77-84`, idle at rest `:89`); draws the input workpiece stack on the saw bed while `progress < 0.65` and the output stack at `progress >= 0.65` (INV-CLR-28, `RendererCuttingMachine.java:50-73`); swatch texture `textures/models/cuttingmachine.png` (`:22`); GUI adds `ModuleProgress` and `ModuleRecipeStatus` without tank label (`TileCuttingMachine.java:75-82`) |
 | `TileCrystallizer` | `RendererCrystallizer` | progress-driven; Y-scaled `Liquid` while running (INV-CLR-36) |
 | `TileObservatory` | `RendererObservatory` | five-group shutter model on `observatory.png`; open-progress branch (INV-CLR-29) |
 | `TileAstrobodyDataProcessor` | `RenderAstrobodyDataProcessor` | whole-model draw of the authored semantic group set (INV-CLR-42) |
-| `TileLathe` | `RendererLathe` | progress-driven; tool/shaft/rod spin + material colour |
+| `TileLathe` | `RendererLathe` | progress-driven; cached `Hull` plus socket details (MECH-CLR-35); tool/shaft/rod spin + material colour on `Tool`/`Shaft`/`Rod` (`RendererLathe.java:45-82,83-93`) |
 | `TileRollingMachine` | `RendererRollingMachine` | progress-driven; groups `Hull`, `Roller_1`, `Roller_2` (`Roller_2` drawn twice: lower at `(1.9375, 0.6875, 0)` and counter-rotating upper at `(1.65625, 1.125, 0)`, `Roller_1` at `(1.375, 0.6875, 0)`, all about model Z, `RendererRollingMachine.java:52-68`); draws the input sheet at the nip while `progress < 0.65` and the output sheet at `progress >= 0.65` (INV-CLR-28, `RendererRollingMachine.java:70-103`); swatch texture `textures/models/rollingmachine.png` (`:22`); GUI adds `ModuleProgress`, `ModuleRecipeStatus` with tank mB text and `ModuleLiquidIndicator` below it (`TileRollingMachine.java:44-50`) |
 | `TileElectrolyser` | `RendererElectrolyser` | whole model plus a running lightning arc (INV-CLR-33) |
 | `TileChemicalReactor` | `RendererChemicalReactor` | OBJ path passed to ctor; single `Hull` group (INV-CLR-35) |
@@ -126,12 +137,12 @@ the tile (progress/enabled) or wall-clock; no client-side persistence.
 - **← libVulpes**: `RotatableBlock.getFront`, `TileMultiblockMachine`, `TileMultiPowerConsumer`,
   `MaterialRegistry.getColorFromItemMaterial`.
 - **← api-public**: `StellurgyConfiguration.advancedVFX`.
-- Bindings registered in `ClientProxy.registerRenderers` (`ClientProxy.java:107-134`).
+- Bindings registered in `ClientProxy.registerRenderers` (`ClientProxy.java:82-129`).
 
 ## Invariants
 
 - **INV-CLR-17 [T][BEH]** No machine model renders unless `canRender()` is true (multiblock formed &
-  ready) — the universal first guard. `RendererLathe.java:33-34`, `RenderBeacon.java:30-31`.
+  ready) — the universal first guard. `RendererLathe.java:32-33`, `RenderBeacon.java:30-31`.
   Pinned by `LatheAnimationClientGroupTest#latheAndBeaconModelsRequireClientRenderReadiness`, which
   observes both cited renderers with readiness off/on and restores their model output.
   `#everyOtherRegisteredMachineModelRequiresClientRenderReadiness` exercises the other registered
@@ -141,7 +152,7 @@ the tile (progress/enabled) or wall-clock; no client-side persistence.
   at their native OBJ or Tessellator calls rather than inferred from tile state. Positive formed
   model-asset contracts for cutting and rolling are also exercised by `V0MetalworkingModelCaptureGroupTest`.
 - **INV-CLR-18 [T][BEH]** Progress animation is normalised `getProgress(0)/getTotalProgress(0)`, so it is
-  independent of the (tunable) recipe duration. `RendererLathe.java:48`. Pinned by
+  independent of the (tunable) recipe duration. `RendererLathe.java:47`. Pinned by
   `LatheAnimationClientGroupTest#theDrawnPoseUsesTheWorkFractionAcrossDurationsAndTheReturnStroke`.
 - **INV-CLR-19** — retired.
 - **INV-CLR-20** — retired.
@@ -160,7 +171,7 @@ the tile (progress/enabled) or wall-clock; no client-side persistence.
   `ModelResourceLoaderTest#aMalformedObjResourceIsLoggedAndDegradesWithoutThrowing`,
   `ModelResourceLoaderTest#anObjWithOutOfRangeFaceIndexDegradesWithoutThrowing`.
   REGIONS: `missing resource`, `malformed OBJ`. FOR: INV-CLR-17 — a machine whose model asset cannot be drawn draws nothing instead of aborting the client.
-- **INV-CLR-28 [T][BEH]** On a formed cutting or rolling machine with `canRender()` true, the tile special renderer submits a world workpiece stack to `RenderHelper.renderItem` iff the machine `isRunning()` and the selected list holds a non-empty stack, chosen by batch progress fraction `progress = getTotalProgress(0) > 0 ? getProgress(0)/(float)getTotalProgress(0) : 0` (`RendererCuttingMachine.java:35-73`, `RendererRollingMachine.java:34-103`): while `progress < 0.65` both renderers pick from `getInputs()` (cutting at saw bed translate `(1, 2.2*progress + 0.45, -0.95)` after `Rx(90)`; rolling flat across the nip and feed/outfeed tables at `(1.65625, 0.935, 3.5)` with `scale(5.6, 3.0, 1)` (model `x` span `~[0.26, 3.06]`, `z` span `[2.75, 4.25]`)), and for `progress >= 0.65` both pick from `getOutputs()`; the first non-null non-empty stack of that list is drawn (nothing when the list is null or all its stacks are empty); while `isRunning()` is false no workpiece is submitted. Pinned on real running and completing batches with `canRender()` true by `MachineRecipeGuiClientGroupTest#aCuttingWorkpieceAndPanelFollowRunningToIdle` and `MachineRecipeGuiClientGroupTest#aRollingWorkpieceAndMbsFollowNipWindowToIdle`, which observe each stack actually passed to `RenderHelper.renderItem` in the input phase (`progress < 0.65`, item = recipe input), the output phase (`progress >= 0.65`, item = recipe output) and after batch completion (no stack passed, recorded item empty). The `canRender() == false` early return (`RendererCuttingMachine.java:35-36`, `RendererRollingMachine.java:34-35`) and null/all-empty-list guards are code-read (`[V]` tags above), not separately toggled in those two methods. FOR: maintainer ruling 2026-12-23, *"ну так пофикси"*, and the item-3 requirement to see the world workpiece of the recipe executing on the machine.
+- **INV-CLR-28 [T][BEH]** On a formed cutting or rolling machine with `canRender()` true, the tile special renderer submits a world workpiece stack to `RenderHelper.renderItem` iff the machine `isRunning()` and the selected list holds a non-empty stack, chosen by batch progress fraction `progress = getTotalProgress(0) > 0 ? getProgress(0)/(float)getTotalProgress(0) : 0` (`RendererCuttingMachine.java:36-73`, `RendererRollingMachine.java:34-103`): while `progress < 0.65` both renderers pick from `getInputs()` (cutting at saw bed translate `(1, 2.2*progress + 0.45, -0.95)` after `Rx(90)`; rolling flat across the nip and feed/outfeed tables at `(1.65625, 0.935, 3.5)` with `scale(5.6, 3.0, 1)` (model `x` span `~[0.26, 3.06]`, `z` span `[2.75, 4.25]`)), and for `progress >= 0.65` both pick from `getOutputs()`; the first non-null non-empty stack of that list is drawn (nothing when the list is null or all its stacks are empty); while `isRunning()` is false no workpiece is submitted. Pinned on real running and completing batches with `canRender()` true by `MachineRecipeGuiClientGroupTest#aCuttingWorkpieceAndPanelFollowRunningToIdle` and `MachineRecipeGuiClientGroupTest#aRollingWorkpieceAndMbsFollowNipWindowToIdle`, which observe each stack actually passed to `RenderHelper.renderItem` in the input phase (`progress < 0.65`, item = recipe input), the output phase (`progress >= 0.65`, item = recipe output) and after batch completion (no stack passed, recorded item empty). The `canRender() == false` early return (`RendererCuttingMachine.java:36-37`, `RendererRollingMachine.java:34-35`) and null/all-empty-list guards are code-read (`[V]` tags above), not separately toggled in those two methods. FOR: maintainer ruling 2026-12-23, *"ну так пофикси"*, and the item-3 requirement to see the world workpiece of the recipe executing on the machine.
 - **INV-CLR-29 [T][BEH]** `observatory.obj` (drawn on `textures/models/observatory.png`, `RendererObservatory.java:19,22,54`) carries exactly the five non-empty UV-textured groups `Base`, `Scope`, `Axis`, `CasingXMinus`, `CasingXPlus`: on a formed observatory with `canRender()` true (`RendererObservatory.java:35`) it draws `Base` and both casings — three parts — at zero `getOpenProgress()` and all five groups at full open progress, and draws nothing when `canRender()` is false (`:35-36`); the non-zero-progress branch (`:58-72`) translates the casings by `±offset*1.125` along Z (`:65,70`) [V]. Pinned by `V1ScienceModelCaptureGroupTest#observatoryModelMatchesContract`, which reads the loaded five-group textured census and observes the 3/5/3 part counts across closed, fully open and re-closed progress plus a zero-part unready window (an armed `MachineRenderArming` ready=0 window on the formed tile — the readiness path itself, not an unformed structure; the same instrument pins the unready claim of every model row below).
 - **INV-CLR-30 [T][BEH]** `biomescanner.obj` (drawn on `textures/models/biomescanner.png`, `RenderBiomeScanner.java:17,20,39`) carries exactly the three non-empty UV-textured groups `Base`, `Mount`, `SensorHead` (`drawMode` `POSITION_TEX_NORMAL`), drawn whole via `renderAll()` as one submission on a formed biome scanner with `canRender()` true and not drawn when `canRender()` is false (`RenderBiomeScanner.java:28-41`). Pinned by `V1ScienceModelCaptureGroupTest#biomeScannerModelMatchesContract`, which reads the three-group textured census and observes one whole-model submission on a ready window and zero parts on an unready window.
 - **INV-CLR-31 [T][BEH]** `solar_array.obj` (drawn on `textures/models/solararray.png`, `RendererSolarArray.java:17,20,40`) carries exactly the two non-empty UV-textured groups `Hull` and `Collector`, drawn whole via `renderAll()` as one submission on a formed solar array with `canRender()` true and not drawn when `canRender()` is false (`RendererSolarArray.java:28-42`). Pinned by `V1PowerBeaconModelCaptureGroupTest#solarArrayModelMatchesContract`, which reads the two-group textured census with raw AABB envelopes and observes one whole-model submission on ready and restored windows and zero parts on an unready window.
@@ -169,7 +180,7 @@ the tile (progress/enabled) or wall-clock; no client-side persistence.
 - **INV-CLR-34 [T][BEH]** `centrifuge.obj` (drawn on `textures/models/centrifuge.png`, `RenderCentrifuge.java:17,20,41`) carries exactly the two non-empty UV-textured groups `Hull` and `Cylinder`, both submitted on every ready pass of a formed centrifuge with `canRender()` true (`RenderCentrifuge.java:28,43,51`): the `Cylinder` rotation angle advances with world time only on the `hadPowerLastTick && isRunning()` branch (`:46-51`) and holds constant while idle, and nothing is drawn when `canRender()` is false (`:28-29`). Pinned by `V0ChemAModelCaptureGroupTest#centrifugeModelMatchesContract`, which observes two-part idle and running frames, the constant idle angle against the world-time-following running angle, and a zero-part unready window.
 - **INV-CLR-35 [T][BEH]** `chemicalreactor.obj` (drawn on `textures/models/chemicalreactor.png`, `RendererChemicalReactor.java:19-20,40`) carries exactly the single non-empty UV-textured group `Hull`, drawn via `renderOnly("Hull")` as one submission on a formed chemical reactor with `canRender()` true — idle and running alike (`RendererChemicalReactor.java:29,41`) — and not drawn when `canRender()` is false (`:29-30`). Pinned by `V0ChemBModelCaptureGroupTest#chemicalReactorModelMatchesContract`, which observes the one-group census, one-part idle and running frames and a zero-part unready window.
 - **INV-CLR-36 [T][BEH]** `crystalliser.obj` (drawn on `textures/models/crystalliser.png`, `RendererCrystallizer.java:22,27,50,116`) carries exactly the two non-empty UV-textured groups `Hull` and `Liquid`: on a formed crystalliser with `canRender()` true (`RendererCrystallizer.java:35`) the running branch draws `Hull` and a Y-scaled `Liquid` (`:46,51,99-108`) — two submissions, the `Liquid` Y scale following `20*progress` below progress 0.05 and `1.1 - progress*1.111` above — while the idle branch draws `Hull` only (`:117`), and nothing is drawn when `canRender()` is false (`:35-36`). Pinned by `V0ChemBModelCaptureGroupTest#crystalliserModelMatchesContract`, which observes the two-group census, one-part idle frames, two-part running frames with the Y-scale curve asserted at two progress bands and falling across them, and a zero-part unready window.
-- **INV-CLR-37 [T][BEH]** `precisionassembler.obj` (drawn on `textures/models/precisionassembler.png`, `RendererPrecisionAssembler.java:22,34,76,130`) carries exactly the five non-empty UV-textured groups `Hull`, `Tray`, `ProcessA`, `ProcessB`, `ProcessC`: on a formed precision assembler with `canRender()` true (`RendererPrecisionAssembler.java:43`) the idle branch draws the whole model via `renderAll()` (`:131`) as one submission and the running branch draws all five groups via five `renderPart` calls (`Hull`, `Tray` and one branch of each `ProcessA`/`ProcessB`/`ProcessC` pair at `:77,80,92/95,107/110,124/126`) as five submissions, and nothing is drawn when `canRender()` is false (`:43-44`). Pinned by `V1V2FocalModelCaptureGroupTest#precisionAssemblerModelMatchesContract`, which observes the five-group census, one-part idle and restored windows, five-part running windows across the process poses and a zero-part unready window.
+- **INV-CLR-37 [T][BEH]** `precisionassembler.obj` (drawn on `textures/models/precisionassembler.png`, `RendererPrecisionAssembler.java:24,27,70,124`) carries exactly the five non-empty UV-textured groups `Hull`, `Tray`, `ProcessA`, `ProcessB`, `ProcessC`: on a formed precision assembler with `canRender()` true (`RendererPrecisionAssembler.java:37`) cached `Hull` is drawn from `SocketRenderContext`'s GPU display list outside the `model` group submissions (`:71,125`, MECH-CLR-35), the idle branch submits the four non-chassis groups `Tray`, `ProcessA`, `ProcessB`, `ProcessC` together via one `renderOnly` call (`:126`) as one submission, the running branch submits `Tray` and one branch of each `ProcessA`/`ProcessB`/`ProcessC` pair via four `renderPart` calls (`:74,86/89,101/104,118/120`) as four submissions, and nothing (neither cached chassis nor group submission nor socket detail) is drawn when `canRender()` is false (`:37-38`). Pinned by `V1V2FocalModelCaptureGroupTest#precisionAssemblerModelMatchesContract`, which observes the five-group census, one-part idle and restored windows, four-part running windows across the process poses and a zero-part unready window.
 - **INV-CLR-38 [T][BEH]** `blackholegenerator.obj` (drawn on `textures/models/blackholegenerator.png`, `RenderBlackHoleGenerator.java:22,25,46`) has non-empty UV-textured groups sampling palette swatches, drawn whole via `renderAll()` as one submission on a formed black hole generator with `canRender()` true (`RenderBlackHoleGenerator.java:33,48`) and not drawn when `canRender()` is false (`:33-34`); while `isProducingPower()` the renderer adds two code-drawn glow cubes, each its own `Tessellator.draw()` (`:50-79`) [V — the producing glow is code-read, not part of the pinned counts]. Pinned by `V1V2FocalModelCaptureGroupTest#blackHoleGeneratorModelMatchesContract`, which observes one-part ready and restored windows and a zero-part unready window.
 - **INV-CLR-39 [T][BEH]** `spaceelevator.obj` is shared by two renderers: `RendererSpaceElevator` draws it on `textures/models/spaceelevator.png` (`RendererSpaceElevator.java:22,28,63`) as `Anchor` always and `Tether` on the `isTetherConnected()` branch (`:64-66`) on a formed space elevator with `canRender()` true and nothing when `canRender()` is false (`:40-41`), while `RenderElevatorCapsule` draws groups `Capsule` always and `Door` when `entity.isInMotion()` from the same model on `textures/models/spaceElevatorCapsule.png` (`RenderElevatorCapsule.java:15,17,48-52`); all four groups `Anchor`, `Tether`, `Capsule`, `Door` exist non-empty and UV-textured with per-group face counts matching the exported mesh. The `Tether` draw on a linked elevator, the beads/laser column below a planet-side anchor (`RendererSpaceElevator.java:70-117`) and the palette-swatch colour match across both bound PNGs are code-read [V]. Pinned by `SpaceElevatorModelCaptureGroupTest#spaceElevatorModelMatchesContract`, which observes the four-group textured census with exact face counts, a one-part ready draw on an unlinked elevator (its tether therefore draws nothing), a zero-part unready window, a still capsule drawing no `Door` and a moving capsule drawing it.
 - **INV-CLR-40 [T][BEH]** `railgun.obj` (drawn on `textures/models/railgun.png`, `RendererRailgun.java:17,20,44`) carries exactly the two non-empty UV-textured groups `Base` and `Barrel`: on a formed railgun with `canRender()` true (`RendererRailgun.java:32`) the non-recoil branch draws them via `renderAll()` (`:54`) as one submission, while within 20 ticks of a live fire the recoil branch draws `Base` and a Y-offset `Barrel` (`:47-51`) as two submissions, and nothing is drawn when `canRender()` is false (`:32-33`); the `Barrel` Y-offset curve is code-read [V]. Pinned by `RailgunModelCaptureGroupTest#railgunModelMatchesContract`, which observes the two-group textured census, a one-part idle window, a two-part armed window inside the live recoil window with the client recoil stamp observed to advance, and a zero-part unready window.
@@ -322,8 +333,6 @@ the tile (progress/enabled) or wall-clock; no client-side persistence.
 
 ## Failure modes & edge cases
 
-- [V] `RendererLathe` ctor compiles a GL display list whose id is discarded — a one-time GL-list
-  leak on valid models. `RendererLathe.java:23-25`.
 - [V] `RenderTank` no-ops cleanly when the tank fluid is null. `RenderTank.java:29`.
 - [V] Three machine model locations are written with camelCase literals while their packaged
   `.obj` filenames are all-lowercase: `RendererCuttingMachine.java:27` (`cuttingMachine.obj`),
@@ -350,7 +359,7 @@ machine TESRs on valid assets on a booted client, observing their `WavefrontObje
 `#capture02TheFormedRollingMachineLoadsAndDrawsItsReplacementModel` form each structure by a client use-key click,
 read the renderer's loaded `model` field (`CuttingModelAccessor`/`RollingModelAccessor`) and assert its group names,
 `POSITION_TEX_NORMAL` draw modes, per-group face counts and moving-group AABB envelopes against the pivots its renderer
-translates to (`RendererCuttingMachine.java:80-83`, `RendererRollingMachine.java:53-67`). Armed `MetalworkingPoseArming`
+translates to (`RendererCuttingMachine.java:79-82`, `RendererRollingMachine.java:53-67`). Armed `MetalworkingPoseArming`
 windows apply a non-symmetric work-progress snapshot around each matching render and restore it at return. The methods
 capture idle, working and 16-block (`1280x720`, FOV `70`) framebuffer views; palette/pixel appearance is reviewed from
 those pictures rather than asserted as pixel values (`V0MetalworkingModelCaptureGroupTest.java:81,232,388,419`). [V]
@@ -386,4 +395,4 @@ snapshots (`INV-CLR-50`), cell/envelope validator and pilot specs (`INV-CLR-51`)
 `SocketRenderCacheCoordinatorLawsTest`, `SocketVisualBudgetLawsTest`, `MotorAssetFormatLawsTest`,
 `MotorAssetTriMountGlowLawsTest`, `MotorAssetRecessAndDeltaLawsTest`) plus two cross-handoff joint methods in
 `testIntegration` `SocketCompositionJointsTest` (placeholder occupant handoff and `constructionRequirements`
-cell handoff). They never open a GL context or draw a frame; live TESR chassis/detail drawing is `INV-CLR-55`.
+cell handoff). They never open a GL context or draw a frame; `MECH-CLR-35` display-list compilation and pilot wiring are code-read `[V]` above, and live TESR detail drawing is `INV-CLR-55`.

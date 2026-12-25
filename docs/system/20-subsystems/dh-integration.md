@@ -127,7 +127,7 @@ classes — cited here, not restated.
   (`ServerView#adoptLodIdentities`, `network/PacketSlotDimSync.java:159`).
 - **Client capture.** `ClientProxy#captureLodWorld` (WorldEvent.Load, LOWEST priority, client
   planet worlds) captures the pair from `ServerView` before DH's client wrappers answer
-  (`client/ClientProxy.java:366-373`).
+  (`client/ClientProxy.java:368-375`).
 - **Probe.** `stellurgytest space load` replies with the loaded store's `lodIdentity`
   (`command/test/SpaceVerbs.java:3614-3617`).
 

@@ -92,7 +92,7 @@ that loaded it.
 ## State & persistence
 
 None. No NBT keys, no registry names, no config flags, no packets, no mixins. All fields are in-memory
-geometry (`WavefrontObject.java:41-46`); instances are held by renderers (`RendererLathe.java:16`,
+geometry (`WavefrontObject.java:41-46`); instances are held by renderers (`RendererLathe.java:17`,
 `RenderBeacon.java:17`, `RendererBrokenPart.java:23`, `RenderJetPack.java:16`).
 
 ## Invariants

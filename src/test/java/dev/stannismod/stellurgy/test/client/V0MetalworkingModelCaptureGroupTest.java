@@ -135,7 +135,7 @@ public class V0MetalworkingModelCaptureGroupTest extends AbstractSharedClientTes
                     "complete", "true", "canRender", "true");
 
             String idleFrame = idleSnapshot(x, y, z);
-            assertEquals("cutting idle must submit exactly one model draw call (renderAll): " + idleFrame,
+            assertEquals("cutting idle must submit exactly one moving-group draw call (Saw) alongside cached Hull: " + idleFrame,
                     1, (int) Events.number(idleFrame, "parts"));
             assertEquals("cutting idle snapshot must be ready and complete: " + idleFrame,
                     "true", Events.text(idleFrame, "ready"));

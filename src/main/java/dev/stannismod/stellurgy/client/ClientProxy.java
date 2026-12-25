@@ -11,6 +11,7 @@ import dev.stannismod.stellurgy.client.model.ModelRocket;
 import dev.stannismod.stellurgy.client.render.*;
 import dev.stannismod.stellurgy.client.render.entity.*;
 import dev.stannismod.stellurgy.client.render.multiblocks.*;
+import dev.stannismod.stellurgy.client.render.socket.SocketRenderContext;
 import dev.stannismod.stellurgy.common.CommonProxy;
 import dev.stannismod.stellurgy.entity.*;
 import dev.stannismod.stellurgy.entity.fx.*;
@@ -79,15 +80,16 @@ public class ClientProxy extends CommonProxy {
 
     @Override
     public void registerRenderers() {
+        SocketRenderContext socketContext = new SocketRenderContext();
         ClientRegistry.bindTileEntitySpecialRenderer(TileRocketAssemblingMachine.class, new RendererRocketAssemblingMachine());
-        ClientRegistry.bindTileEntitySpecialRenderer(TilePrecisionAssembler.class, new RendererPrecisionAssembler());
-        ClientRegistry.bindTileEntitySpecialRenderer(TileCuttingMachine.class, new RendererCuttingMachine());
+        ClientRegistry.bindTileEntitySpecialRenderer(TilePrecisionAssembler.class, new RendererPrecisionAssembler(socketContext));
+        ClientRegistry.bindTileEntitySpecialRenderer(TileCuttingMachine.class, new RendererCuttingMachine(socketContext));
         ClientRegistry.bindTileEntitySpecialRenderer(TileCrystallizer.class, new RendererCrystallizer());
         ClientRegistry.bindTileEntitySpecialRenderer(TileObservatory.class, new RendererObservatory());
         ClientRegistry.bindTileEntitySpecialRenderer(dev.stannismod.stellurgy.tile.weapon.TileTurret.class,
                 new dev.stannismod.stellurgy.client.render.RendererTurret());
         ClientRegistry.bindTileEntitySpecialRenderer(TileAstrobodyDataProcessor.class, new RenderAstrobodyDataProcessor());
-        ClientRegistry.bindTileEntitySpecialRenderer(TileLathe.class, new RendererLathe());
+        ClientRegistry.bindTileEntitySpecialRenderer(TileLathe.class, new RendererLathe(socketContext));
         ClientRegistry.bindTileEntitySpecialRenderer(TileRollingMachine.class, new RendererRollingMachine());
         ClientRegistry.bindTileEntitySpecialRenderer(TileElectrolyser.class, new RendererElectrolyser());
         ClientRegistry.bindTileEntitySpecialRenderer(TileChemicalReactor.class, new RendererChemicalReactor("stellurgy:models/chemicalreactor.obj", "stellurgy:textures/models/chemicalreactor.png"));

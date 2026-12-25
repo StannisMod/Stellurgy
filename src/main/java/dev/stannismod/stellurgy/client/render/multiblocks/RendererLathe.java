@@ -2,6 +2,7 @@ package dev.stannismod.stellurgy.client.render.multiblocks;
 
 import dev.stannismod.stellurgy.backwardCompat.WavefrontObject;
 import dev.stannismod.stellurgy.client.render.ModelResourceLoader;
+import dev.stannismod.stellurgy.client.render.socket.SocketRenderContext;
 import dev.stannismod.stellurgy.libvulpes.api.material.MaterialRegistry;
 import dev.stannismod.stellurgy.libvulpes.block.RotatableBlock;
 import dev.stannismod.stellurgy.libvulpes.tile.multiblock.TileMultiblockMachine;
@@ -14,15 +15,13 @@ import org.lwjgl.opengl.GL11;
 
 public class RendererLathe extends TileEntitySpecialRenderer {
     WavefrontObject model;
+    private final SocketRenderContext socketContext;
 
     ResourceLocation texture = new ResourceLocation("stellurgy:textures/models/lathe.png");
 
-    public RendererLathe() {
+    public RendererLathe(SocketRenderContext socketContext) {
         model = ModelResourceLoader.load(new ResourceLocation("stellurgy:models/lathe.obj"));
-
-        GL11.glNewList(GL11.glGenLists(1), GL11.GL_COMPILE);
-        model.renderOnly("Hull");
-        GL11.glEndList();
+        this.socketContext = socketContext;
     }
 
     @Override
@@ -37,7 +36,7 @@ public class RendererLathe extends TileEntitySpecialRenderer {
 
         //Rotate and move the model into position
         GL11.glTranslated(x + .5f, y, z + 0.5f);
-        EnumFacing front = RotatableBlock.getFront(tile.getWorld().getBlockState(tile.getPos())); //tile.getWorldObj().getBlockMetadata(tile.xCoord, tile.yCoord, tile.zCoord));
+        EnumFacing front = RotatableBlock.getFront(tile.getWorld().getBlockState(tile.getPos()));
         GL11.glRotatef((front.getFrontOffsetX() == 1 ? 0 : 180) + front.getFrontOffsetZ() * 90f, 0, 1, 0);
         GL11.glTranslated(-.5f, -1f, -2.5f);
 
@@ -48,7 +47,7 @@ public class RendererLathe extends TileEntitySpecialRenderer {
             float progress = multiBlockTile.getProgress(0) / (float) multiBlockTile.getTotalProgress(0);
 
             bindTexture(texture);
-            model.renderPart("Hull");
+            socketContext.renderSockets(multiBlockTile, model);
 
             GL11.glPushMatrix();
 
@@ -83,10 +82,9 @@ public class RendererLathe extends TileEntitySpecialRenderer {
             GL11.glColor4f(1f, 1f, 1f, 1f);
         } else {
             bindTexture(texture);
-            model.renderPart("Hull");
+            socketContext.renderSockets(multiBlockTile, model);
 
             model.renderPart("Tool");
-            //model.renderAllExcept("rod", "Cylinder");
 
             GL11.glPushMatrix();
             GL11.glTranslatef(0.375f, 0.9375f, 0f);

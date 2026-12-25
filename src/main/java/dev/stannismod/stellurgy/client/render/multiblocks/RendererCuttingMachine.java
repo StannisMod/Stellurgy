@@ -2,6 +2,7 @@ package dev.stannismod.stellurgy.client.render.multiblocks;
 
 import dev.stannismod.stellurgy.backwardCompat.WavefrontObject;
 import dev.stannismod.stellurgy.client.render.ModelResourceLoader;
+import dev.stannismod.stellurgy.client.render.socket.SocketRenderContext;
 import dev.stannismod.stellurgy.libvulpes.block.RotatableBlock;
 import dev.stannismod.stellurgy.libvulpes.render.RenderHelper;
 import dev.stannismod.stellurgy.libvulpes.tile.multiblock.TileMultiblockMachine;
@@ -20,11 +21,11 @@ public class RendererCuttingMachine extends TileEntitySpecialRenderer {
     /** Effectively final, process lifetime: built once at class initialisation. */
     public final static ResourceLocation texture = new ResourceLocation("stellurgy:textures/models/cuttingMachine.png");
     private WavefrontObject model;
+    private final SocketRenderContext socketContext;
 
-    //private final RenderItem dummyItem = Minecraft.getMinecraft().getRenderItem();
-
-    public RendererCuttingMachine() {
+    public RendererCuttingMachine(SocketRenderContext socketContext) {
         model = ModelResourceLoader.load(new ResourceLocation("stellurgy:models/cuttingMachine.obj"));
+        this.socketContext = socketContext;
     }
 
     @Override
@@ -37,11 +38,9 @@ public class RendererCuttingMachine extends TileEntitySpecialRenderer {
 
         GL11.glPushMatrix();
 
-        //Initial setup
-
         //Rotate and move the model into position
         GL11.glTranslated(x + .5f, y, z + 0.5f);
-        EnumFacing front = RotatableBlock.getFront(tile.getWorld().getBlockState(tile.getPos())); //tile.getWorldObj().getBlockMetadata(tile.xCoord, tile.yCoord, tile.zCoord));
+        EnumFacing front = RotatableBlock.getFront(tile.getWorld().getBlockState(tile.getPos()));
         GL11.glRotatef((front.getFrontOffsetX() == 1 ? 180 : 0) + front.getFrontOffsetZ() * 90f, 0, 1, 0);
         GL11.glTranslated(-.5f, 0, -1.5f);
 
@@ -73,7 +72,7 @@ public class RendererCuttingMachine extends TileEntitySpecialRenderer {
             }
 
             bindTexture(texture);
-            model.renderPart("Hull");
+            socketContext.renderSockets(multiBlockTile, model);
 
             GL11.glPushMatrix();
 
@@ -86,7 +85,8 @@ public class RendererCuttingMachine extends TileEntitySpecialRenderer {
 
         } else {
             bindTexture(texture);
-            model.renderAll();
+            socketContext.renderSockets(multiBlockTile, model);
+            model.renderPart("Saw");
         }
         GL11.glPopMatrix();
     }

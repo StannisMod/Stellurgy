@@ -2,6 +2,7 @@ package dev.stannismod.stellurgy.client.render.multiblocks;
 
 import dev.stannismod.stellurgy.backwardCompat.WavefrontObject;
 import dev.stannismod.stellurgy.client.render.ModelResourceLoader;
+import dev.stannismod.stellurgy.client.render.socket.SocketRenderContext;
 import dev.stannismod.stellurgy.libvulpes.block.RotatableBlock;
 import dev.stannismod.stellurgy.libvulpes.render.RenderHelper;
 import dev.stannismod.stellurgy.libvulpes.tile.multiblock.TileMultiblockMachine;
@@ -18,20 +19,13 @@ import java.util.List;
 
 public class RendererPrecisionAssembler extends TileEntitySpecialRenderer {
     WavefrontObject model;
+    private final SocketRenderContext socketContext;
 
     ResourceLocation texture = new ResourceLocation("stellurgy:textures/models/precisionassembler.png");
 
-    //private final RenderItem dummyItem = Minecraft.getMinecraft().getRenderItem();
-
-    //Model Names:
-    // Tray
-    // Hull
-    // ProcessA
-    // ProcessB
-    // ProcessC
-
-    public RendererPrecisionAssembler() {
+    public RendererPrecisionAssembler(SocketRenderContext socketContext) {
         model = ModelResourceLoader.load(new ResourceLocation("stellurgy:models/precisionassembler.obj"));
+        this.socketContext = socketContext;
     }
 
     @Override
@@ -47,7 +41,7 @@ public class RendererPrecisionAssembler extends TileEntitySpecialRenderer {
 
         //Rotate and move the model into position
         GL11.glTranslated(x + .5f, y, z + .5f);
-        EnumFacing front = RotatableBlock.getFront(tile.getWorld().getBlockState(tile.getPos())); //tile.getWorldObj().getBlockMetadata(tile.xCoord, tile.yCoord, tile.zCoord));
+        EnumFacing front = RotatableBlock.getFront(tile.getWorld().getBlockState(tile.getPos()));
         GL11.glRotatef((front.getFrontOffsetX() == 1 ? 180 : 0) + front.getFrontOffsetZ() * 90f, 0, 1, 0);
         GL11.glTranslated(-.5f, 0, -.5f);
 
@@ -74,7 +68,7 @@ public class RendererPrecisionAssembler extends TileEntitySpecialRenderer {
             }
 
             bindTexture(texture);
-            model.renderPart("Hull");
+            socketContext.renderSockets(multiBlockTile, model);
 
             GL11.glTranslated(0, 0, tray);
             model.renderPart("Tray"); // 0-> 3
@@ -128,7 +122,8 @@ public class RendererPrecisionAssembler extends TileEntitySpecialRenderer {
 
         } else {
             bindTexture(texture);
-            model.renderAll();
+            socketContext.renderSockets(multiBlockTile, model);
+            model.renderOnly("Tray", "ProcessA", "ProcessB", "ProcessC");
         }
 
 
