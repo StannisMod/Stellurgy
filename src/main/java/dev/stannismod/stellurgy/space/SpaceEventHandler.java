@@ -606,4 +606,24 @@ public final class SpaceEventHandler {
             return new double[] {spawn.getX() + 0.5D, spawn.getY(), spawn.getZ() + 0.5D};
         }
     }
+
+    /**
+     * Seat mount dummies tick on the world's entity loop even when the 32-block chunk square around
+     * them is not all resident.
+     *
+     * <p>Vanilla {@code World.updateEntityWithOptionalForce} returns before its tick body and before
+     * its passenger loop when a non-player entity's {@code isAreaLoaded(±32)} check fails and
+     * {@code EntityEvent.CanUpdate} leaves {@code canUpdate} false. The passenger loop is what reaches
+     * {@code EntityPlayer.updateRidden}, the only server-side dismount of a sneaking rider, because
+     * both player loops skip a riding player. Without opting a dummy in, wherever that chunk square
+     * is not resident a pilot cannot leave his seat with sneak and the dummy's own tick duties
+     * (seat-gone removal, dismount window, riderless input release, telemetry) do not run either.
+     * Dead dummies keep vanilla's handling.</p>
+     */
+    @SubscribeEvent
+    public void onEntityCanUpdate(net.minecraftforge.event.entity.EntityEvent.CanUpdate event) {
+        if (event.getEntity() instanceof dev.stannismod.stellurgy.entity.EntityDummy && !event.getEntity().isDead) {
+            event.setCanUpdate(true);
+        }
+    }
 }

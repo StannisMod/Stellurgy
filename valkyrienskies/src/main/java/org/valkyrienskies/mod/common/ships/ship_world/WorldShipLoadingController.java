@@ -24,10 +24,25 @@ class WorldShipLoadingController {
 
     private final WorldServerShipManager shipManager;
     private Map<ShipData, Set<EntityPlayerMP>> shipToWatchingPlayers;
+    /** Ships an instrument or service on board holds loaded regardless of player proximity. Game thread only. */
+    private final Set<UUID> loadHeldShips;
 
     WorldShipLoadingController(WorldServerShipManager shipManager) {
         this.shipManager = shipManager;
         this.shipToWatchingPlayers = new HashMap<>();
+        this.loadHeldShips = new HashSet<>();
+    }
+
+    /** Adds or removes a load hold on {@code uuid}; game thread only, idempotent. */
+    void setShipLoadHeld(UUID uuid, boolean held) {
+        if (uuid == null) {
+            return;
+        }
+        if (held) {
+            loadHeldShips.add(uuid);
+        } else {
+            loadHeldShips.remove(uuid);
+        }
     }
 
     /**
@@ -35,6 +50,14 @@ class WorldShipLoadingController {
      */
     void determineLoadAndUnload() {
         for (ShipData data : QueryableShipData.get(shipManager.getWorld())) {
+            if (loadHeldShips.contains(data.getUuid())) {
+                // Load-held by an instrument aboard: never unload on player absence, and bring a
+                // missing physics object back on the normal load queue.
+                if (shipManager.getPhysObjectFromUUID(data.getUuid()) == null) {
+                    shipManager.queueShipLoad(data.getUuid());
+                }
+                continue;
+            }
             ShipTransform transform = data.getShipTransform();
             Vec3d shipPos = transform.getShipPositionVec3d();
             if (shipManager.getPhysObjectFromUUID(data.getUuid()) == null) {

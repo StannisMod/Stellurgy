@@ -161,7 +161,8 @@ public class StellurgyTestMixinPlugin implements IMixinConfigPlugin {
             "MixinServiceStationGateEvents", "MixinProbeFallEvents",
             "MixinProbeImpactEvents",
             "MixinTacticalPictureDisplayEvents", "MixinModuleTextBoxReadAccess",
-            "MixinComparatorWindowDecision", "MixinComparatorStatusEdge", "MixinComparatorRecordHandoff")));
+            "MixinComparatorWindowDecision", "MixinComparatorStatusEdge", "MixinComparatorRecordHandoff",
+            "MixinDataNetworkRecordCopy", "MixinComparatorPlayerUse")));
 
     /**
      * Mixins that change what the game does — the declared ENVIRONMENT of a mechanics child, each with the
@@ -245,6 +246,8 @@ public class StellurgyTestMixinPlugin implements IMixinConfigPlugin {
                 + " computer's own reference between the controller's capture and its first use, when a"
                 + " publication-race window a scenario opened asks for it: the publication a loaded box"
                 + " lands there only by luck, which the read-once contract's verdict needs on purpose");
+        rows.put("MixinWorldOrphanTileCut", "suppresses World.removeTileEntity only at one armed position"
+                + " while its scenario's cut window is open, staging a still-valid ticking tile on a cut cell");
         return rows;
     }
 

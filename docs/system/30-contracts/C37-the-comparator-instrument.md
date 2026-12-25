@@ -1,12 +1,12 @@
 ---
 id: C37
-covers: the built differential comparator instrument — parametric build and measured geometry, carrier docking and item hatch ports, one integration window for manual and plan control, dwell and target-uncertainty windows, systematic and random floors, dynamic range and refusal without writing, reload and clock-continuity rules, carrier handoff and series retention, and the readout signal states
-confidence: BUILT — the pure measurement model is pinned by fast tests (`ComparatorModelTest`); the built machine's mechanics joints are pinned by the booted server mechanics group `ComparatorGroupTest`; radio copy over a station comms network and the Tier-1 station deployment/console path are not built here and are marked PLANNED below
-owner-subsystem: multiblock-machines — controller tile `TileComparatorController` in `tile/multiblock/machine/` and block `BlockComparatorController` in `block/`; pure measurement model `ComparatorModel` in `src/pure/java/dev/stannismod/stellurgy/environment/`
-see-also: [C33 (DIFF-1, DIFF-4, DIFF-6, DIFF-7: the response law, its calibration, the apparatus systematic and the controls), C16 (CLOCK-1, CLOCK-5: the one space clock a window integrates against), held-measurements (record format, condition semantics and series retention on a carrier)]
+covers: the built differential comparator instrument — parametric build and measured geometry, carrier docking and item hatch ports, one integration window for manual and plan control, dwell and target-uncertainty windows, systematic and random floors, dynamic range and refusal without writing, reload and clock-continuity rules, carrier handoff and series retention, the readout signal states, the TRIGGERED recording mode and its trigger law, radio copy of a recorded series over a transceiver's carrier slot, and the survival holds a deployed controller keeps
+confidence: BUILT — the pure measurement model and trigger law are pinned by fast tests (`ComparatorModelTest`); the built machine's mechanics joints are pinned by the booted server mechanics group `ComparatorGroupTest`; radio copy over the transceiver record slot is pinned by `WirelessTransceiverContractTest`, and the Tier-1 ship deployment/retrieval path by the client-input e2e `E2ComparatorExpeditionE2ETest`; the station console screen (CMP-26) is not built
+owner-subsystem: multiblock-machines — controller tile `TileComparatorController` in `tile/multiblock/machine/` and block `BlockComparatorController` in `block/`; pure measurement model `ComparatorModel` and trigger law `EventTriggerLaw` in `src/pure/java/dev/stannismod/stellurgy/environment/`
+see-also: [C33 (DIFF-1, DIFF-4, DIFF-6, DIFF-7: the response law, its calibration, the apparatus systematic and the controls), C16 (CLOCK-1, CLOCK-5: the one space clock a window integrates against), C24 (BODY-20..22: the tail's event schedule the trigger watches the local field OF), held-measurements (record format, condition semantics and series retention on a carrier)]
 ---
 
-# C37 — The comparator instrument, clauses CMP-1..CMP-25
+# C37 — The comparator instrument, clauses CMP-1..CMP-29
 
 Owning subsystem page: [comparator](../20-subsystems/multiblock-machines/comparator.md)
 (`multiblock-machines`).
@@ -40,6 +40,9 @@ snapshot; this document is the authority** (methodology §7b).
 - **Signal state** — the readout's verdict on a recorded reading: `MEASURED_VALUE`,
   `BEYOND_INSTRUMENT_RESOLUTION`, or `NO_APPLICABLE_SIGNAL`; `NO_READING` stands when no valid
   reading backs the ask.
+- **Trigger ring** — the transient ring of consecutive space-tick local field magnitudes a
+  `TRIGGERED` controller maintains while watching; never persisted, refilled from live samples
+  after a reload or a clock jump.
 
 ## Clauses
 
@@ -51,13 +54,20 @@ snapshot; this document is the authority** (methodology §7b).
   the arm-to-arm distance, `isolationUnits` and `rangeModules` are counted on the arms' faces, and
   formation checks never place, replace or move a structure block. Breaking any beam block or either
   arm unforms the machine on its next check. `ComparatorGroupTest#formationIsParametricMeasuredAndNeverSwapsBlocks`
-- **CMP-2 [BEH][T] Player right-click docks or retrieves a carrier without copying it** A server
-  right-click on `BlockComparatorController` reaches `handlePlayerUse`: with an `IMeasurementCarrier`
-  in hand and an empty dock it places one item into the dock and shrinks the hand by one outside
-  creative mode; with a non-carrier in hand or a non-empty dock it refuses (`false`) and changes
-  nothing; with a non-empty dock and sneak or an empty hand it moves the docked stack into the
-  player's inventory (spawning it at the controller only if the inventory is full) and empties the
-  dock. Nothing is opened as a GUI and no record is copied. `ComparatorGroupTest#playerClicksInsertAndRetrieveCarrierWithoutCopying`
+- **CMP-2 [BEH][T] Player right-click docks or retrieves a carrier, cycles the plan mode and
+  toggles power — never copying a record** A server right-click on `BlockComparatorController`
+  reaches `handlePlayerUse`: with an `IMeasurementCarrier` in hand and an empty dock it places one
+  item into the dock and shrinks the hand by one outside creative mode; with a carrier in hand on
+  an occupied dock it refuses (`false`) and changes nothing; with an occupied dock and sneak or an
+  empty hand it moves the docked stack into the player's inventory (spawning it at the controller
+  only if the inventory is full) and empties the dock; with an empty hand on an empty dock it
+  sends the chat readout, additionally cycling the plan mode `MANUAL → PLAN → TRIGGERED → MANUAL`
+  when sneaking (answering `true`) and not otherwise (`false`); with a non-carrier item in hand
+  on an empty dock it toggles `machineEnabled`, sends the chat readout and answers `true`, and on
+  an occupied dock it sends the readout and answers `false`, leaving the docked carrier
+  untouched. Nothing is opened as a GUI and no record is copied.
+  `ComparatorGroupTest#playerClicksInsertAndRetrieveCarrierWithoutCopying`,
+  `ComparatorGroupTest#emptyDockClicksReadOutCycleModeAndTogglePower`
 - **CMP-3 [BEH][T] Item hatch ports intake into an empty dock and discharge only on stop** While
   formed and enabled with an empty dock, the controller pulls one carrier item from a linked libVulpes
   input hatch on its face neighbours; a docked stick is never pulled and never discharged while the
@@ -73,7 +83,9 @@ snapshot; this document is the authority** (methodology §7b).
   `planControls[floorMod(planStep, planControls.size())]` and `planStep` advances modulo
   `planControls.size()` if and only if that window's outcome is `RECORDED`. A refused window leaves
   its plan control standing for a later retry, so a refused pass never desynchronises the cycle's
-  controls from the stick's recorded series. `ComparatorGroupTest#planAndManualRunOneWindowStepAndAdvanceOnlyOnRecords`
+  controls from the stick's recorded series. A `TRIGGERED` window's opening, closing and refractory
+  are CMP-27's law, and a `TRIGGERED` window never advances `planStep`.
+  `ComparatorGroupTest#planAndManualRunOneWindowStepAndAdvanceOnlyOnRecords`
 - **CMP-5 [BEH][T] Fixed dwell and target uncertainty choose window length, and below floor refuses** With
   `targetUncertaintyS2 == 0` a window integrates `max(1, dwellTicks)` environment-clock ticks and its
   record states `dwell = windowTicks · 3.6 s` with exact (`0`) uncertainty. With
@@ -117,10 +129,14 @@ snapshot; this document is the authority** (methodology §7b).
   overwritten by a later moment. `ComparatorGroupTest#windowHandoffMatchesStickSeries`
 - **CMP-11 [BEH][T] Real unload/reload keeps stick and settings and never credits the gap** On a
   real chunk unload and reload from disk, `comparatorCarrier` (with its `heldMeasurements` list),
-  plan mode, dwell, target, controls, stored energy and completed counters round-trip through NBT;
-  window progress in flight is discarded and restarts from zero at load, so the first window after
-  reload integrates exactly the configured dwell, ends at a space tick later than every pre-reload
-  record, and never credits the interval spent unloaded. `ComparatorGroupTest#chunkReloadKeepsStickRecordsAndNeverCreditsUnloadedDwell`
+  plan mode — each of `MANUAL`, `PLAN` and `TRIGGERED` — dwell, target, controls, stored energy, completed counters and the last recorded
+  readout round-trip through NBT; window progress in flight is discarded and restarts from zero at
+  load, and the trigger's transient state is never written at all: the ring reloads empty, no
+  window is running, the trigger's start tick is unset and the refractory clock restarts with no
+  closed window. So the first window after reload integrates exactly the configured dwell, ends at
+  a space tick later than every pre-reload record, and never credits the interval spent unloaded.
+  `ComparatorGroupTest#chunkReloadKeepsStickRecordsAndNeverCreditsUnloadedDwell`,
+  `ComparatorGroupTest#triggeredModeAndPlanModeRoundTripThroughNbt`
 - **CMP-12 [BEH][T] The readout carries the record's signal state and refuses never overwrite it**
   Before any window records, the controller readout reports `NO_READING` and no last value. On a
   `RECORDED` window `lastRecordedValue`, `lastRecordedUncertainty` and `lastRecordedTick` become that
@@ -129,9 +145,15 @@ snapshot; this document is the authority** (methodology §7b).
   `BEYOND_INSTRUMENT_RESOLUTION` when `|value| < uncertainty` with a nonzero regressor,
   `NO_APPLICABLE_SIGNAL` when both `X_g` and `X_e` are zero). A refused window or a pre-window status
   (`UNSUPPORTED_CONTROL`, `NO_ENVIRONMENT`, `NO_POWER`, `NO_CARRIER`, `DISABLED`, `UNFORMED`,
-  `TARGET_UNATTAINABLE`) leaves all four last-recorded fields untouched. Site preview flags
-  (`environmentAvailable`, `saddleQualifies`, `magneticFieldPresent`, `tailPresent`) are reported
-  alongside and never gate `ComparatorModel.read`. `ComparatorGroupTest#readoutSignalFollowsRecordAndSurvivesRefusals`
+  `TARGET_UNATTAINABLE`) leaves all four last-recorded fields untouched, and so does a `TRIGGERED`
+  controller that is only watching: while its ring fills and no window runs, the last recorded
+  window's four fields stand unchanged. Site preview flags
+  (`environmentAvailable`, `saddleQualifies`, `magneticFieldPresent`, `tailPresent`, `tailQualifies`)
+  are reported alongside and never gate `ComparatorModel.read` or the TRIGGERED window's opening —
+  a machine whose site reports `tailQualifies` false still records from its own local field.
+  `ComparatorGroupTest#readoutSignalFollowsRecordAndSurvivesRefusals`,
+  `ComparatorGroupTest#triggeredWatchingNeverOverwritesTheLastRecord`,
+  `ComparatorGroupTest#triggeredModeRecordsFromLocalFieldAndReloadsCleanly`
 - **CMP-13 [SYS][T] Gradient ASD scales inversely with baseline** `gradientAsdS2PerSqrtHz(L)` is
   `ASD_ref · L_ref / L` with `ASD_ref = 20e-12 s⁻²/√Hz` (20 mE/√Hz) and `L_ref = 0.5 m`; at `L = L_ref`
   it equals the benchmark gradiometer envelope `GradiometerNoise` exactly and doubling `L` halves
@@ -201,38 +223,108 @@ snapshot; this document is the authority** (methodology §7b).
   (`|residualS2()| ≥ uncertaintyS2()`), else `BEYOND_INSTRUMENT_RESOLUTION`. `resolved()` is never
   true on a refusal. A below-uncertainty reading is still recorded. `ComparatorModelTest#signalStateDistinguishesMeasuredUnresolvedNullAndNoReading`.
   FOR: C33's DIFF-4 response amplitudes and DIFF-8's verdicts that name why a series cannot tell. Hiding an unresolved reading from the carrier would bias a later regression toward apparent detections; naming it on readout and keeping it on the stick lets the reduction decide.
-- **CMP-24 [BEH][PLANNED] Radio copy over a station comms carrier is additive and never moves
-  evidence out of reach of its carrier's rule** Copying a comparator's series to a station receiver
-  over a communications network (once a station comms carrier carries measurement logs) adds
-  records by the holder merge law (`copyFrom`: add-only, better precision wins for identical meaning)
-  and never removes or overwrites them on the source stick. Physical hatch and player-carried
-  retrieval is the only delivery path until that network carrier exists.
-- **CMP-25 [BEH][PLANNED] Tier-1 station deployment, console GUI and player-path e2e** The player
-  obtains and places the controller and components from a Tier-1 station build context, watches
-  live status and series progress in a station console screen (relative layout from the screen, no
-  absolute screen coordinates stored), and retrieves a recorded carrier into personal inventory
-  and then into a reduction consumer's reach — a path pinned end to end through the client's input
-  pipeline by its own e2e.
+- **CMP-24 [BEH][T] Radio copy over a transceiver's carrier slot is additive, source-keeping and
+  idempotent** A wireless transceiver carries one measurement-carrier slot — index 0,
+  `IMeasurementCarrier` items only, one stack of at most one item, persisted under `recordCarrier`
+  and round-tripping its records through a real save and load — beside its data-buffer role. On a
+  live data network, every 20 scheduler ticks, each enabled, linked, extract-mode endpoint holding
+  a docked carrier hands its series to every enabled, linked, inject-mode endpoint holding a
+  carrier, through the holder merge law (`copyFrom`: add-only, better precision wins for identical
+  meaning): a receiving stick gains exactly the records it lacked, the source stick keeps both its
+  series and its slot, a second pass over an already-caught-up pair writes nothing, the network's
+  `DataType` buffer is neither read nor written by the copy, and endpoints that are disabled,
+  unlinked, without a carrier or refused by the slot's admission take part in neither side.
+  `WirelessTransceiverContractTest#radioRecordCopyFansOutKeepsSourceAndIsIdempotent`,
+  `WirelessTransceiverContractTest#radioRecordCopyExcludesDisabledUnlinkedAndNonCarrierEndpoints`,
+  `WirelessTransceiverContractTest#recordCarrierSlotRoundTripsThroughNbtAndAdmitsOnlyCarriers`
+- **CMP-25 [BEH][T] Survival deployment keeps its ground, its slot and its ship, runs on generator
+  power, and is craftable** While a controller stands formed with both arms measured in a bound
+  slot world and `machineEnabled` is on, it holds its own operation: a Forge chunk ticket over the
+  chunks its build spans, a `SpaceManager` occupant reference on its bound cell — so LRU slot
+  eviction cannot take the cell out from under it — and, when it stands on a VS ship hull, a load
+  hold on that ship; disabling the machine or unforming the build releases every hold, and
+  re-enabling re-acquires them. A coal generator placed against a running controller feeds its
+  battery through the energy capability with no other source present, and the machine records
+  windows on that power alone. Every comparator component — controller, arm, isolation, range —
+  is a registered crafting recipe with a positive output count. The player path — build the
+  machine, take it aboard a ship, power it, dock a carrier, record a window, retrieve the carrier
+  into personal inventory — is pinned end to end through the client's input pipeline by its own
+  e2e. `ComparatorGroupTest#enabledComparatorHoldsChunksAndSlotRefAndReleasesOnDisableOrUnform`,
+  `ComparatorGroupTest#survivalComparatorRecipesAndCoalGeneratorPowerWork`,
+  `E2ComparatorExpeditionE2ETest#playerFliesHisComparatorIntoTheMagnetotailAndRecordsThere`
+- **CMP-26 [BEH][PLANNED] A station console screen shows live status and series progress** The
+  controller's live status, window progress and recorded-series summary are readable from a station
+  console screen; the screen's layout is computed by its drawing code each frame as an anchor plus
+  offsets from it — never an absolute screen coordinate stored in config or NBT — and the screen
+  only reads: it never writes a record, docks a carrier or changes a setting.
+- **CMP-27 [BEH][T] TRIGGERED records a window on the local field's own rise and release** In
+  `TRIGGERED` mode a formed, enabled, powered controller with a docked carrier samples its site's
+  local magnetic field magnitude every environment tick — nothing else: no schedule, no event id,
+  no site predicate — into a ring of the last `comparatorTriggerRingTicks` consecutive samples.
+  While the ring is short, its samples are not consecutive (a clock jump or a reload breaks
+  continuity and empties the ring), or the refractory `comparatorTriggerRefractoryTicks` has not
+  elapsed since the last close, the machine only watches (`WATCHING`, no window, no integration
+  charge). When a full ring's pre-trigger mean is positive and the newest sample deviates from it
+  by at least the trigger fraction (CMP-28's law — a fall triggers as surely as a rise) a window
+  opens at that tick, integrates consecutive ticks charging one tick's draw each exactly as a
+  manual window, and closes on the earlier of the local release — the field returning to within
+  the release threshold of the trigger-time baseline, recording only the ticks actually observed —
+  or the planned cap (`max(1, dwellTicks)`, or the target-uncertainty window through CMP-16's
+  solver when a target is set), recording at the cap with `windowElapsedTicks` exactly the cap.
+  Each close re-arms the refractory and clears the ring; an unreachable target refuses
+  `TARGET_UNATTAINABLE` (CMP-5) and resets the trigger state with it; a `TRIGGERED` window reaches
+  the carrier exactly as a manual one (CMP-10) and never advances `planStep`; and none of the
+  trigger's transient state is persisted (CMP-11).
+  `ComparatorGroupTest#triggeredModeRecordsFromLocalFieldAndReloadsCleanly`,
+  `ComparatorGroupTest#triggeredWindowClosesAtTargetCapAndHonorsRefractory`,
+  `ComparatorGroupTest#triggeredModeAndPlanModeRoundTripThroughNbt`,
+  `E2ComparatorExpeditionE2ETest#playerFliesHisComparatorIntoTheMagnetotailAndRecordsThere`
+- **CMP-28 [SYS][T] The trigger law is a Schmitt trigger over the instrument's own samples with a
+  refractory** `EventTriggerLaw` is pure over doubles: `releaseThresholdFor(f)` answers
+  `RELEASE_FRACTION · f` with `RELEASE_FRACTION = 0.5`, refusing non-finite or negative `f`;
+  `referenceMean` answers the arithmetic mean of a non-empty list of finite non-negative
+  magnitudes and throws on anything else; `shouldTrigger(samples, minSamples, current, f)` throws
+  on `minSamples < 1`, an invalid current or an invalid threshold, answers false while the list is
+  shorter than `minSamples` or its mean is not positive, and otherwise answers
+  `|current − mean| / mean ≥ f`; `released(current, reference, threshold)` answers the strict
+  `|current − reference| / reference < threshold` and throws on a non-positive reference; and
+  `refractoryElapsed(now, lastClosed, refractory)` throws on a negative refractory, answers true
+  when no window has closed (`lastClosed < 0`), false while `now` is before `lastClosed`, and
+  otherwise `now − lastClosed ≥ refractory`. The strict `<` on release against the `≥` on trigger
+  is the dead band that keeps a closing window from chattering.
+  `ComparatorModelTest#eventTriggerLawFollowsSchmittAndRefractoryBoundaries`
+  FOR: CMP-14's and CMP-15's floors decide what a window can resolve; this law decides when one
+  window ends and the next may begin, so the recording boundary is as pure and boundary-exact as
+  the floors it serves.
+- **CMP-29 [SYS][T] A record's dwell is its whole-tick window length, its observation tick is the
+  end tick, and its stated uncertainty is the quadrature the floors compose** Through
+  `ComparatorModel.read`, a record's `dwell` condition is `max(1, windowTicks) · secondsPerTick`
+  seconds and its `observedTick` is the end tick passed in; its stated uncertainty is
+  `√(random² + systematic²)` with CMP-14's random floor `ASD(L)/√(windowS)` falling as the inverse
+  square root of the window and CMP-15's dwell-independent systematic floor, so the total falls
+  toward the systematic floor as the window grows and never below it; and an `OVER_RANGE` refusal
+  through `read` keeps the residual for diagnosis and writes no record (CMP-18).
+  `ComparatorModelTest#windowDwellAndUncertaintyFollowSquareRootRelation`
+  FOR: CMP-14's inverse-square-root random floor and CMP-15's quadrature with the systematic floor
+  become one stated number on the record — the composition through `read` is what a reduction
+  reads, so it is pinned through `read` and not only through the floor functions.
 
 ## Where the boundary runs
 
 - **Never a site-predicate gate.** `SaddlePredicate.qualifies` and `MagnetotailPredicate.qualifies`
   are preview flags on the readout and probe; `ComparatorModel.read` and the window path never call
-  them to decide whether to measure. The instrument can measure away from a saddle or outside a tail,
-  and reports the reading's own uncertainty and signal state instead.
-- **E2e deferral, stated.** The comparator's player path begins with deploying and powering it in a
-  Tier-1 station context and operating it from a station console screen. Neither the station console
-  screen for this instrument nor its station deployment path is built in this delivery, so a client
-  e2e acting only through the input pipeline has no player entry point to start from. This is a
-  scope boundary of the delivery, not a claim that a booted test cannot observe the instrument: every
-  `[BEH]` clause above is pinned by a booted server mechanics method, and CMP-2 pins the real
-  `Block#onBlockActivated` dispatch with a player and an item. The e2e is owed by CMP-25's path, not
-  waived.
-- **Radio deferral, stated.** The station comms carrier that would carry measurement logs over a
-  network is not part of the build half of this instrument; this contract does not simulate radio
-  with teleporting item NBT or direct cross-inventory writes. CMP-3's standard item hatches and
-  CMP-2's player right-click are the complete retrieval paths now, and CMP-24 remains `PLANNED`
-  until the network carrier exists.
+  them to decide whether to measure, and the TRIGGERED window's opening is no exception — it reads
+  only the local field magnitude (CMP-27), so a site the predicate rejects can still record.
+- **The e2e walks deployment and flight into the tail, not the close law's finer branches.** The
+  client-input e2e (CMP-25, CMP-27) walks build, survival generator power, click grammar (mode,
+  power, dock), piloting out of the planet into a space cell, a raw-thrust transfer to a magnetotail
+  nose site, a `TRIGGERED` window recorded on the local field there, and hand retrieval on the deck.
+  The window-close law's finer branches — early release versus planned cap, target-uncertainty
+  solving and refusal, refractory timing, continuity breaks and non-persistence — are pinned by the
+  booted server mechanics group at sites it can reach by arrangement.
+- **The station console screen is not built.** The readout reaches the player as chat and CMP-2's
+  click grammar is the whole player control surface today; CMP-26's screen is the owed surface, and
+  its layout law already binds it to the screen it will be drawn on.
 
 ## Status
 
@@ -240,10 +332,13 @@ snapshot; this document is the authority** (methodology §7b).
 |---|---|---|
 | CMP-1..CMP-12 | `[BEH][T]` | `ComparatorGroupTest` methods named in each clause (booted server mechanics) |
 | CMP-13..CMP-23 | `[SYS][T]` | `ComparatorModelTest` methods named in each clause (unit, pure law and record oracle) |
-| CMP-24 | `[PLANNED]` | Radio copy over a station comms carrier — owed with the network carrier |
-| CMP-25 | `[PLANNED]` | Tier-1 deployment, console GUI and client-input e2e — owed with the station path |
+| CMP-24 | `[BEH][T]` | `WirelessTransceiverContractTest` methods named in the clause (booted server mechanics) |
+| CMP-25 | `[BEH][T]` | `ComparatorGroupTest` methods named in the clause plus `E2ComparatorExpeditionE2ETest` (client-input e2e) |
+| CMP-26 | `[PLANNED]` | Station console screen — owed with the station path |
+| CMP-27 | `[BEH][T]` | `ComparatorGroupTest` methods named in the clause plus `E2ComparatorExpeditionE2ETest` (client-input e2e) |
+| CMP-28..CMP-29 | `[SYS][T]` | `ComparatorModelTest` methods named in each clause (unit, pure law) |
 
 ## Open questions
 
 - Which station console surface hosts the live comparator readout beside the network's other
-  instrument readouts (CMP-25's screen placement is relative to that surface once chosen)?
+  instrument readouts (CMP-26's screen placement is relative to that surface once chosen)?

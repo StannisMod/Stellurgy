@@ -1518,6 +1518,16 @@ public final class VSIntegration {
     }
 
     /**
+     * Holds ship {@code shipUuid} loaded in {@code world} independently of player proximity while
+     * {@code held} is true, or releases that hold. Server side only, idempotent: an instrument on board
+     * keeps its ship simulated and ticking while its players are elsewhere, and releasing on disable,
+     * disassembly or chunk unload hands it back to the ordinary player-distance load rule.
+     */
+    public static void setShipLoadHeld(World world, String shipUuid, boolean held) {
+        VSBridge.setShipLoadHeld(world, shipUuid, held);
+    }
+
+    /**
      * Every ship the registry knows in {@code world}, as uuid -> world position; empty when the
      * physics mod is absent. Registry-keyed, so it answers for ships nobody is near.
      */

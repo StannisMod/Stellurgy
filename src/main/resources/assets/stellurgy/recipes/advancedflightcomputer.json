@@ -1,0 +1,36 @@
+{
+    "type": "minecraft:crafting_shaped",
+    "pattern": [
+        "ctc",
+        "mbs",
+        "crc"
+    ],
+    "key": {
+        "c": {
+            "item": "stellurgy:ic",
+            "data": 1
+        },
+        "t": {
+            "type": "forge:ore_dict",
+            "ore": "plateTitaniumAluminide"
+        },
+        "m": {
+            "item": "stellurgy:memorycrystal"
+        },
+        "b": {
+            "item": "libvulpes:structuremachine"
+        },
+        "s": {
+            "item": "stellurgy:ic",
+            "data": 3
+        },
+        "r": {
+            "type": "forge:ore_dict",
+            "ore": "dustRedstone"
+        }
+    },
+    "result": {
+        "item": "stellurgy:advancedflightcomputer",
+        "count": 1
+    }
+}

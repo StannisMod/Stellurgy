@@ -195,10 +195,9 @@ implementations (→ satellite); space-station objects (→ space-stations); the
   for a body that has it (INV-DIM-19), so a world saved in that state records an Earth with no
   radius. `repairOverworldBulk` gives dim 0 the unit bulk when its SAVED state holds none, and WARNs
   (`DimensionManager.java:128`, called at the end of `createAndLoadDimensions`). **The planet-file
-  route does not reach it**: every `<planet>` must state `<mass>` and
-  `<radius>` — airless, oxygen and `DIMID="0"` alike — or the loader's applier throws and the
-  per-planet guard skips it with its nested moons (`XMLPlanetLoader.java:1009`). `[T]`
-  `ASizelessBodyInThePlanetFileIsRefusedTest`.
+  route does not reach it**: every `<planet>` must state `<mass>` and `<radius>` or the applier
+  throws (`XMLPlanetLoader.java:1020`) and the per-planet guard skips it (`:1265`). `[V]` What still
+  puts dim 0 into the registry after that refusal is in Failure modes below.
 - **MECH-DIM-22 — A star's RETINUE SIZE is the only thing that says a system has unauthored content,
   and it crosses the save boundary.** `StellarBody.setMaxRetinueBodies` bounds what
   `UniverseRegistry.withDerivedRetinue` may derive for an authored system; at zero it returns the
@@ -207,8 +206,8 @@ implementations (→ satellite); space-station objects (→ space-stations); the
   Vulpes 2, Ma-Roo 6, Alykitt 4 — so 37 of 39 bodies exist ONLY because of this number.
   It is persisted in `planetDefs.xml` as `numPlanets` (the `numGasGiants` attribute is a legacy
   sibling; both readers sum the pair and neither asks for one alone, so the total is written into the
-  first) and carried onto the star on EVERY load, not only on the first. `[T]`
-  `StarKeepsItsPlanetsAcrossARestartTest`, red-witnessed against the defect.
+  first) and carried onto the star on EVERY load, not only on the first. `[V]` Both the fresh XML branch
+  (`DimensionManager.java:1068`) and the every-load pass (`:1282`) call `setMaxRetinueBodies` on the star.
   The writer stores the real count, never a literal `"0"`: a stored zero is indistinguishable from a
   real one and every reloaded galaxy would come back with only its authored bodies.
   **Ratified as C15 ADDR-24 (rulings 2026-10-03)**: the count IS the pack's declaration, a
@@ -389,6 +388,13 @@ offers a different list than the pad on the planet below. The shape is `SpaceSta
 
 ## Failure modes & edge cases
 
+- **Fresh XML boot leaves dim 0 off the registered star's planet map, and a refused `DIMID 0` is re-seeded**
+  `[V]`: with `temp.dat` empty, `loadedFromXML = true` (`DimensionManager.java:1072`) skips
+  `overworldProperties.setStar` (`:1090`), so dim 0 stays bound to the constructor's throwaway star
+  (`:244-271`) — `dimsNamingThisStar` still counts it (`CelestialVerbs.java:1027`), while
+  `star.getPlanets()` omits it until reload runs `:1090`. And a `<planet>` at `DIMID 0` refused by
+  `XMLPlanetLoader.java:1020` is skipped (`:1265`), leaving id 0 unheld so `:1060` registers the seeded
+  unit-bulk `overworldProperties` (`:260`) through `registerDimNoUpdate`'s `dimensionList` check (`:475`).
 - `orbitThetaAt` guards a null star (`DimensionProperties.java:2253-2257`): a body with a missing
   `starId` keeps its base angle instead of failing inside the tick loop — `updateOrbit` routes
   through it (`:1217`).

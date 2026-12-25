@@ -4,6 +4,7 @@ import dev.stannismod.stellurgy.api.DataStorage;
 import dev.stannismod.stellurgy.api.DataStorage.DataType;
 import dev.stannismod.stellurgy.api.satellite.IDataHandler;
 import dev.stannismod.stellurgy.block.BlockTransceiver;
+import dev.stannismod.stellurgy.item.IMeasurementCarrier;
 import dev.stannismod.stellurgy.inventory.TextureResources;
 import dev.stannismod.stellurgy.inventory.modules.ModuleNumericTextboxWithTooltip;
 import dev.stannismod.stellurgy.inventory.modules.ModuleWirelessBufferBar;
@@ -20,6 +21,9 @@ import dev.stannismod.stellurgy.world.util.MultiData;
 import io.netty.buffer.ByteBuf;
 import net.minecraft.block.state.IBlockState;
 import net.minecraft.entity.player.EntityPlayer;
+import net.minecraft.inventory.Container;
+import net.minecraft.inventory.IInventory;
+import net.minecraft.inventory.Slot;
 import net.minecraft.item.ItemStack;
 import net.minecraft.nbt.NBTTagCompound;
 import net.minecraft.network.NetworkManager;
@@ -28,11 +32,18 @@ import net.minecraft.tileentity.TileEntity;
 import net.minecraft.util.EnumFacing;
 import net.minecraft.util.ITickable;
 import net.minecraft.util.math.BlockPos;
+import net.minecraft.util.text.ITextComponent;
 import net.minecraft.util.text.TextComponentTranslation;
 import net.minecraft.world.World;
+import net.minecraftforge.common.capabilities.Capability;
 import net.minecraftforge.fml.relauncher.Side;
+import net.minecraftforge.items.CapabilityItemHandler;
+import net.minecraftforge.items.IItemHandler;
+import net.minecraftforge.items.SlotItemHandler;
+import net.minecraftforge.items.wrapper.InvWrapper;
 
 import javax.annotation.Nonnull;
+import javax.annotation.Nullable;
 import java.util.ArrayList;
 import java.util.List;
 import dev.stannismod.stellurgy.libvulpes.util.MachineReach;
@@ -40,12 +51,15 @@ import dev.stannismod.stellurgy.libvulpes.util.MachineReach;
 /**
  * Every static field of this type is effectively final, process lifetime: built once at class initialisation.
  */
-public class TileWirelessTransceiver extends TileEntity implements INetworkMachine, IModularInventory, ILinkableTile, IDataHandler, ITickable, IToggleButton, IGuiCallback {
+public class TileWirelessTransceiver extends TileEntity implements INetworkMachine, IModularInventory, ILinkableTile, IDataHandler, ITickable, IToggleButton, IGuiCallback, IInventory {
 
     private static final int DEFAULT_TRANSFER_INTERVAL_TICKS = 20;
     private static final int DEFAULT_BUFFER_CAPACITY = 100;
     private static final int DEFAULT_PRIORITY = 0;
     private static final int UNLINKED_NETWORK_ID = -1;
+    private static final String NBT_RECORD_CARRIER = "recordCarrier";
+    private static final int RECORD_CARRIER_SLOT_X = 10;
+    private static final int RECORD_CARRIER_SLOT_Y = 64;
 
     private static final int PACKET_MODE = 0;
     private static final int PACKET_ENABLED = 1;
@@ -70,6 +84,18 @@ public class TileWirelessTransceiver extends TileEntity implements INetworkMachi
     private final ModuleToggleSwitch enabledToggle;
     private final ModuleText netIdLabel;
     private final ModuleText priorityLabel;
+    /** Side-channel measurement carrier slot — independent of the DataType data buffer. */
+    private ItemStack recordCarrier = ItemStack.EMPTY;
+    private final IItemHandler recordItemHandler = new InvWrapper(this);
+    private final ModuleBase recordCarrierModule = new ModuleBase(RECORD_CARRIER_SLOT_X, RECORD_CARRIER_SLOT_Y) {
+        @Override
+        public List<Slot> getSlots(Container container) {
+            List<Slot> slots = new ArrayList<>(1);
+            slots.add(new SlotItemHandler(recordItemHandler, 0,
+                    RECORD_CARRIER_SLOT_X, RECORD_CARRIER_SLOT_Y));
+            return slots;
+        }
+    };
 
     private ModuleNumericTextboxWithTooltip priorityTextbox;
 
@@ -456,6 +482,8 @@ public class TileWirelessTransceiver extends TileEntity implements INetworkMachi
         enabled = nbt.getBoolean("enabled");
         networkID = nbt.getInteger("networkID");
         priority = nbt.hasKey("priority") ? nbt.getInteger("priority") : DEFAULT_PRIORITY;
+        recordCarrier = nbt.hasKey(NBT_RECORD_CARRIER)
+                ? new ItemStack(nbt.getCompoundTag(NBT_RECORD_CARRIER)) : ItemStack.EMPTY;
         data.readFromNBT(nbt);
 
         syncUiBufferFromMultiData();
@@ -470,6 +498,11 @@ public class TileWirelessTransceiver extends TileEntity implements INetworkMachi
         nbt.setBoolean("enabled", enabled);
         nbt.setInteger("networkID", networkID);
         nbt.setInteger("priority", priority);
+        if (!recordCarrier.isEmpty()) {
+            nbt.setTag(NBT_RECORD_CARRIER, recordCarrier.writeToNBT(new NBTTagCompound()));
+        } else {
+            nbt.removeTag(NBT_RECORD_CARRIER);
+        }
         data.writeToNBT(nbt);
         return nbt;
     }
@@ -488,13 +521,14 @@ public class TileWirelessTransceiver extends TileEntity implements INetworkMachi
             );
         }
 
-        List<ModuleBase> modules = new ArrayList<>(6);
+        List<ModuleBase> modules = new ArrayList<>(7);
         modules.add(modeToggle);
         modules.add(enabledToggle);
         modules.add(netIdLabel);
         modules.add(priorityLabel);
         modules.add(priorityTextbox);
         modules.add(new ModuleWirelessBufferBar(14, 22, uiBuffer));
+        modules.add(recordCarrierModule);
 
         syncWidgetsFromFields();
         return modules;
@@ -678,5 +712,155 @@ public class TileWirelessTransceiver extends TileEntity implements INetworkMachi
 
         priority = parsed;
         PacketHandler.sendToServer(new PacketMachine(this, (byte) PACKET_PRIORITY));
+    }
+
+    // ── Measurement record side-channel (IInventory slot 0 + CapabilityItemHandler) ────────────
+
+    /** The stack in this transceiver's measurement-carrier side-channel slot (never consumed by radio copy). */
+    @Nonnull
+    public ItemStack getRecordCarrierStack() {
+        return recordCarrier;
+    }
+
+    /** Marks and syncs the block after a record side-channel write so clients see the new records. */
+    public void markRecordCarrierChanged() {
+        markDirtyAndSyncBlock();
+    }
+
+    @Override
+    public boolean hasCapability(Capability<?> capability, @Nullable EnumFacing facing) {
+        if (capability == CapabilityItemHandler.ITEM_HANDLER_CAPABILITY) {
+            return true;
+        }
+        return super.hasCapability(capability, facing);
+    }
+
+    @Override
+    public <T> T getCapability(Capability<T> capability, @Nullable EnumFacing facing) {
+        if (capability == CapabilityItemHandler.ITEM_HANDLER_CAPABILITY) {
+            return CapabilityItemHandler.ITEM_HANDLER_CAPABILITY.cast(recordItemHandler);
+        }
+        return super.getCapability(capability, facing);
+    }
+
+    @Override
+    public int getSizeInventory() {
+        return 1;
+    }
+
+    @Override
+    public boolean isEmpty() {
+        return recordCarrier.isEmpty();
+    }
+
+    @Override
+    @Nonnull
+    public ItemStack getStackInSlot(int index) {
+        return index == 0 ? recordCarrier : ItemStack.EMPTY;
+    }
+
+    @Override
+    @Nonnull
+    public ItemStack decrStackSize(int index, int count) {
+        if (index != 0 || recordCarrier.isEmpty() || count <= 0) {
+            return ItemStack.EMPTY;
+        }
+        ItemStack out;
+        if (recordCarrier.getCount() <= count) {
+            out = recordCarrier;
+            recordCarrier = ItemStack.EMPTY;
+        } else {
+            out = recordCarrier.splitStack(count);
+        }
+        markDirty();
+        return out;
+    }
+
+    @Override
+    @Nonnull
+    public ItemStack removeStackFromSlot(int index) {
+        if (index != 0) {
+            return ItemStack.EMPTY;
+        }
+        ItemStack out = recordCarrier;
+        recordCarrier = ItemStack.EMPTY;
+        markDirty();
+        return out;
+    }
+
+    @Override
+    public void setInventorySlotContents(int index, @Nonnull ItemStack stack) {
+        if (index != 0) {
+            return;
+        }
+        if (stack == null || stack.isEmpty()) {
+            recordCarrier = ItemStack.EMPTY;
+        } else if (isItemValidForSlot(0, stack)) {
+            recordCarrier = stack;
+            if (recordCarrier.getCount() > getInventoryStackLimit()) {
+                recordCarrier.setCount(getInventoryStackLimit());
+            }
+        }
+        markDirty();
+    }
+
+    @Override
+    public String getName() {
+        return "wirelessTransceiverRecords";
+    }
+
+    @Override
+    public boolean hasCustomName() {
+        return false;
+    }
+
+    @Override
+    public ITextComponent getDisplayName() {
+        return new TextComponentTranslation("tile.wirelessTransceiver.name");
+    }
+
+    @Override
+    public int getInventoryStackLimit() {
+        return 1;
+    }
+
+    @Override
+    public boolean isUsableByPlayer(EntityPlayer player) {
+        return player != null && world != null
+                && player.getDistance(pos.getX() + 0.5d, pos.getY() + 0.5d, pos.getZ() + 0.5d) < 64d;
+    }
+
+    @Override
+    public void openInventory(EntityPlayer playerIn) {
+    }
+
+    @Override
+    public void closeInventory(EntityPlayer playerIn) {
+    }
+
+    @Override
+    public boolean isItemValidForSlot(int index, @Nonnull ItemStack stack) {
+        return index == 0 && stack != null && !stack.isEmpty()
+                && stack.getItem() instanceof IMeasurementCarrier;
+    }
+
+    @Override
+    public int getField(int id) {
+        return 0;
+    }
+
+    @Override
+    public void setField(int id, int value) {
+    }
+
+    @Override
+    public int getFieldCount() {
+        return 0;
+    }
+
+    @Override
+    public void clear() {
+        recordCarrier = ItemStack.EMPTY;
+        markDirty();
     }
 }

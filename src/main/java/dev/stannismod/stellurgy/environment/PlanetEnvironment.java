@@ -120,6 +120,15 @@ public final class PlanetEnvironment {
         return dose;
     }
 
+    /**
+     * This body's magnetotail model (scales, Harris profile and event law), or empty where its
+     * magnetosphere rises no tail above the surface. Distinct from {@code sample(p, t).magnetotail()},
+     * which is the local member at one point and moment; a recording trigger never reads this model.
+     */
+    public Optional<Magnetotail> magnetotailModel() {
+        return Optional.ofNullable(magnetotail);
+    }
+
     private double rotationAngle(long tick) {
         return rotation.angleAt(tick);
     }

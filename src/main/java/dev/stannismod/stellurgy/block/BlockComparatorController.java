@@ -13,9 +13,10 @@ import net.minecraft.world.World;
 
 /**
  * The differential comparator's controller block: the front of the instrument faces its
- * reference arm along {@code FACING}. A right-click inserts a held measurement carrier into the
- * carrier slot, or takes the slotted carrier back out (sneak-click or empty hand). There is no
- * GUI on this block — its live readout is carried by its tile state and the carrier's tooltip.
+ * reference arm along {@code FACING}. Right-clicks dock and retrieve the measurement carrier,
+ * cycle the recording mode on an empty dock with an empty sneaking hand, switch power on an
+ * empty dock with a non-carrier item in hand, and send a local status readout to the player's
+ * chat (see {@code TileComparatorController#handlePlayerUse}). There is no GUI on this block.
  */
 public class BlockComparatorController extends BlockTile {
 

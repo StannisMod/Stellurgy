@@ -596,5 +596,55 @@ public class EntityDummy extends Entity {
         }
     }
 
+    /**
+     * Finish a terrain chunk's entity unload while keeping every ridden seat mount and its riders in
+     * the world's entity lists and out of the unloading chunk's own lists.
+     *
+     * <p>Called from the redirect on {@code Chunk.onUnload}'s hand-off to {@link World#unloadEntities}.
+     * Vanilla drops everything handed to {@code unloadEntities} from {@code loadedEntityList} without
+     * killing it or dismounting anyone, relying on the chunk's saved {@code Entities} NBT to rebuild it
+     * on a later load. Riding entities are never written at the top level of that NBT ({@code
+     * writeToNBTOptional} skips them); they are written nested under their mount's {@code Passengers}.
+     * That round-trip rebuilds a non-player passenger from the nesting, but never an {@code
+     * EntityPlayer}, which chunk loading does not instantiate. The live player therefore stays bound to
+     * an old mount instance the world has already dropped (and {@code removeAll} drops again on its
+     * next tick if Forge's dormant chunk cache re-attached it during {@code onLoad}), while a later
+     * load of that chunk's NBT spawns a second bound dummy beside it.</p>
+     *
+     * <p>Removing a ridden dummy and each entity riding a dummy from {@code entities} here keeps both
+     * out of the chunk's {@code unloadEntities} batch and out of the {@code entityLists} that
+     * {@code saveChunkData} serialises right after {@code onUnload}, so neither is evicted and no
+     * duplicate is stored in this chunk's NBT. Both stay in {@code loadedEntityList} and the world's
+     * id lookup, keep their {@code ridingEntity} / passenger links and entity ids, and stay subject to
+     * the seat's own glue. Clearing {@code addedToChunk} records that they no longer sit in a chunk's
+     * list; each one's next position write re-registers it into its current chunk. Riderless dummies
+     * and entities riding non-dummy mounts follow ordinary chunk unloading.</p>
+     */
+    public static void unloadChunkEntities(World world, java.util.Collection<Entity> entities) {
+        java.util.List<Entity> staying = new java.util.ArrayList<>();
+        for (Entity entity : entities) {
+            if (stayOnRiddenSeat(entity)) {
+                staying.add(entity);
+            }
+        }
+        for (Entity entity : staying) {
+            entities.remove(entity);
+            entity.addedToChunk = false;
+        }
+        world.unloadEntities(entities);
+    }
+
+    /**
+     * Whether {@code entity} is a non-dead seat dummy carrying riders, or a non-dead rider mounted on a
+     * dummy. Tested per entity so it holds even when a mount and its rider sit in two different vertical
+     * sections of the chunk and are visited by two separate iterations.
+     */
+    private static boolean stayOnRiddenSeat(Entity entity) {
+        if (entity.isDead) {
+            return false;
+        }
+        boolean riddenDummy = entity instanceof EntityDummy && !entity.getPassengers().isEmpty();
+        return riddenDummy || entity.getRidingEntity() instanceof EntityDummy;
+    }
 
 }

@@ -116,7 +116,7 @@ public class DifferentialResponseLawTest {
     private static PlanetEnvironment sheetEnvironment() {
         PlanetaryDipole dipole = PlanetaryDipole.of(DIPOLE_MOMENT, new Vector3d(0d, 0d, 1d),
                 new Vector3d(), EARTH_RADIUS_M, 0d, 2e-9d);
-        Optional<Magnetotail> tail = MagnetotailDerivation.derive(dipole, starOneAuAlongX());
+        Optional<Magnetotail> tail = MagnetotailDerivation.derive(dipole, starOneAuAlongX(), 1L, 0d, 3.6d);
         assertTrue("arrangement: the dipole rises above its surface", tail.isPresent());
         return PlanetEnvironment.of(Optional.of(dipole), Optional.of(earthLunaFamily()),
                 Optional.of(tail.get()), DAY_TICKS, 0d);

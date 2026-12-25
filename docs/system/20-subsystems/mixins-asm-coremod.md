@@ -4,7 +4,7 @@ owns: [mixin/, asm/]
 entrypoints: [StellurgyPlugin#getMixinConfigs, StellurgyMixinPlugin#shouldApplyMixin]
 depends-on: [dimension-planets, atmosphere-oxygen, world-gen, api-public, client-render, util-core]
 depended-by: [rocket-entity, atmosphere-oxygen, world-gen, space-stations]
-contracts: [C4, C6, C31]
+contracts: [C4, C6, C9, C31]
 confidence: high
 ---
 
@@ -68,6 +68,7 @@ per-dim weather/time (`world/weather/*`, `dimension/`), FF camera
 | `MixinEntityDeckHeld` | Connects the body's lifecycle to its own `DeckHeld` state; [C6](../30-contracts/C6-mixin-asm-at.md) owns the exact injection sites and C31 the control/request lifecycle |
 | `MixinEntityMinecartDeckWrite` | `@Inject(HEAD)` `setPosition` on `EntityMinecart` — the base method's write admission on the one deck body whose override does not call super; [C6](../30-contracts/C6-mixin-asm-at.md) owns the exact site |
 | `MixinEntityShipLocalMove` | `@Inject(HEAD)` `move`, cancellable, `priority = 0` — runs before the physics mod's own callback; a body a deck holds is replayed against the deck's blocks in the deck frame, otherwise inert unless armed through `ShipLocalMoveControl` (`MixinEntityShipLocalMove.java:31-44`) |
+| `MixinChunkUnloadKeepsRiddenSeats` | `@Redirect` `World.unloadEntities(Collection)` in `Chunk.onUnload` (`require = 1`) → `EntityDummy.unloadChunkEntities`: keeps a ridden seat mount and its riders in the world and out of the unloading chunk's saved entity list (`MECH-MIX-11`) |
 
 ## Mechanics
 
@@ -140,6 +141,18 @@ already includes ship roofs; the server's raw world rain query does not (C30 ENT
 - **MECH-MIX-10 — FF camera re-pin.** Client HEAD+RETURN inject on `handlePlayerPosLook`
   captures the pending mouse delta before, and re-pins the Free-Flight camera after, the
   server's riding-echo; all gating lives in `KeyBindings`. `mixin/MixinNetHandlerFFCameraRepin.java:26-36`
+- **MECH-MIX-11 — ridden seat mount chunk-unload retention.** `[V][T]` Redirect of the single
+  `World.unloadEntities(Collection)` call inside `Chunk.onUnload` (`require = 1`, common array,
+  always woven, no config flag) delegates to `EntityDummy.unloadChunkEntities`, which removes every
+  non-dead `EntityDummy` carrying passengers and every non-dead entity riding an `EntityDummy` from
+  the chunk section's entity set (clearing `addedToChunk` on each) before calling
+  `world.unloadEntities`. Those mounts and riders therefore never enter `unloadedEntityList` and are
+  absent from the `entityLists` that `saveChunkData` serialises immediately after `onUnload`, so
+  neither can a chunk unload leave a rider bound to a non-dead mount outside `loadedEntityList` nor
+  can a later load rebuild a duplicate bound dummy from this chunk's NBT; riderless dummies unload
+  normally. The redirect sits at the call itself rather than HEAD so vanilla keeps ownership of
+  every other side of `onUnload`. Behaviour contract: C9 SHIPCTL-25.
+  `mixin/MixinChunkUnloadKeepsRiddenSeats.java:28-34`, `entity/EntityDummy.java:623-648`
 
 ## State & persistence
 
@@ -207,6 +220,7 @@ gates this subsystem; gravity/atmosphere/GUI-bypass hooks are always woven.
 | MECH-MIX-07 | `test/unit/SleepWakeTimeTest.java`, `test/client/PlanetBedSleepClientGroupTest.java` |
 | MECH-MIX-08 | `test/client/PlanetWorldOnTheClientGroupTest.java`, `PlanetWorldOnTheClientGroupTest.java` |
 | MECH-MIX-06 | `test/server/WeatherBaselineTest.java`, `WeatherCycleDisableTest.java` |
+| MECH-MIX-11 | `test/server/VSPilotSeatDummyReuseTest.java#aRiddenSeatMountStaysWithItsRiderAcrossChunkUnload` |
 
 ## Open questions
 

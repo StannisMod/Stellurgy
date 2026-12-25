@@ -1,0 +1,33 @@
+{
+    "type": "minecraft:crafting_shaped",
+    "pattern": [
+        "pap",
+        "cmc",
+        "psp"
+    ],
+    "key": {
+        "p": {
+            "type": "forge:ore_dict",
+            "ore": "plateSteel"
+        },
+        "a": {
+            "type": "forge:ore_dict",
+            "ore": "plateAluminum"
+        },
+        "c": {
+            "type": "forge:ore_dict",
+            "ore": "coilCopper"
+        },
+        "m": {
+            "item": "libvulpes:motor",
+            "data": 0
+        },
+        "s": {
+            "item": "libvulpes:structuremachine"
+        }
+    },
+    "result": {
+        "item": "stellurgy:omnithruster",
+        "count": 2
+    }
+}

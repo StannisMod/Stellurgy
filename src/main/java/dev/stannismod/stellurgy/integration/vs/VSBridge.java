@@ -557,6 +557,28 @@ final class VSBridge {
         return new double[]{w.x, w.y, w.z};
     }
 
+    /**
+     * Adds or releases a load hold on the ship identified by {@code shipUuid} in {@code world}.
+     * Server side, game thread only; silently does nothing on a client world or an unknown ship id
+     * (releasing a hold whose ship is already gone is a no-op on the manager side too).
+     */
+    static void setShipLoadHeld(World world, String shipUuid, boolean held) {
+        if (world == null || world.isRemote || shipUuid == null || shipUuid.isEmpty()) {
+            return;
+        }
+        WorldServerShipManager manager = ValkyrienUtils.getServerShipManager(world);
+        if (manager == null) {
+            return;
+        }
+        final UUID uuid;
+        try {
+            uuid = UUID.fromString(shipUuid);
+        } catch (IllegalArgumentException notAUuid) {
+            return;
+        }
+        manager.setShipLoadHeld(uuid, held);
+    }
+
     /** The one place a seat's subspace block is mapped through a ship transform. The {@code +0.2}
      *  vertical offset mirrors the mount point {@code BlockPilotSeat} spawns at. */
     private static double[] seatWorldFrom(ShipTransform transform, BlockPos seatPos) {

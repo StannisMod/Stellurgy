@@ -220,7 +220,8 @@ sealing math (atmosphere-oxygen), station/dimension bookkeeping (space-stations,
   `ship-flight-model` MECH-SFM-04.
 - **MECH-BLK-30 Reaction wheel.** `BlockReactionWheel` (`reactionWheel`, tile
   `TileReactionWheel`): three pure-torque actuators about the ship's axes, `TORQUE` and
-  `MOMENTUM_CAPACITY` `tunable`; no recipe. `BlockReactionWheel.java` `[V]`.
+  `MOMENTUM_CAPACITY` `tunable`; craftable from a registered shaped recipe (INV-SFM-22).
+  `BlockReactionWheel.java` `[V]`.
 - **MECH-BLK-32 Comparator controller dispatch.** On the server `BlockComparatorController` delegates
   right-click to `TileComparatorController#handlePlayerUse(player, hand, held)` and returns its
   boolean, opening no GUI (`guiId` passed to `super` is `0` and unused); on the client

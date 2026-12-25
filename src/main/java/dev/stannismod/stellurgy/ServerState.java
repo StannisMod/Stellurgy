@@ -13,7 +13,12 @@ import dev.stannismod.stellurgy.util.*;
 import dev.stannismod.stellurgy.wirelessdata.HandlerDataNetwork;
 import dev.stannismod.stellurgy.wirelessdata.WirelessNetworkSavedData;
 import net.minecraft.world.World;
+import net.minecraftforge.common.ForgeChunkManager;
+import net.minecraftforge.common.ForgeChunkManager.Ticket;
 
+import java.util.HashMap;
+import java.util.Iterator;
+import java.util.Map;
 import java.util.UUID;
 import java.util.concurrent.ThreadPoolExecutor;
 
@@ -76,6 +81,25 @@ public final class ServerState {
      */
     private long spaceTick;
 
+    /** Server ticks of grace a restored comparator ticket gets before an unadopted one is released. */
+    private static final long COMPARATOR_HOLD_GRACE_TICKS = 200L;
+
+    /** Restored comparator chunk tickets not yet adopted by their controller, keyed by dim:x:y:z. */
+    private final Map<String, PendingComparatorHold> restoredComparatorHolds = new HashMap<>();
+    /** Own monotonic server-tick counter for hold grace, never moved by {@code /time} skips. */
+    private long holdClockTicks;
+
+    /** One comparator chunk ticket reloaded by Forge, with the server-tick stamp it entered grace. */
+    public static final class PendingComparatorHold {
+        public final Ticket ticket;
+        public final long registeredAtHoldTick;
+
+        PendingComparatorHold(Ticket ticket, long registeredAtHoldTick) {
+            this.ticket = ticket;
+            this.registeredAtHoldTick = registeredAtHoldTick;
+        }
+    }
+
     /** The wireless data networks, over the overworld's saved data; built when the overworld loads. */
     private HandlerDataNetwork wirelessNetworks;
 
@@ -135,14 +159,69 @@ public final class ServerState {
         }
     }
 
+    /** The pending-hold map key for a comparator controller at {@code (x, y, z)} in {@code dim}. */
+    public static String comparatorHoldKey(int dim, int x, int y, int z) {
+        return dim + ":" + x + ":" + y + ":" + z;
+    }
+
+    /**
+     * Parks a comparator ticket reloaded from {@code forcedchunks.dat} until its controller adopts it.
+     * Replacing a pending ticket at the same address releases the superseded one so it cannot leak.
+     */
+    public void registerRestoredComparatorHold(int dim, int x, int y, int z, Ticket ticket) {
+        if (ticket == null) {
+            return;
+        }
+        String key = comparatorHoldKey(dim, x, y, z);
+        PendingComparatorHold previous = restoredComparatorHolds.get(key);
+        if (previous != null && previous.ticket != ticket) {
+            ForgeChunkManager.releaseTicket(previous.ticket);
+        }
+        restoredComparatorHolds.put(key, new PendingComparatorHold(ticket, holdClockTicks));
+    }
+
+    /**
+     * Hands a restored comparator ticket to the controller at this address (removing it from the grace
+     * pool), or returns {@code null} when no restored ticket is waiting for that address. The adopted
+     * ticket stays registered with Forge and keeps the chunks it already forced.
+     */
+    public Ticket adoptRestoredComparatorHold(int dim, int x, int y, int z) {
+        PendingComparatorHold pending = restoredComparatorHolds.remove(comparatorHoldKey(dim, x, y, z));
+        return pending == null ? null : pending.ticket;
+    }
+
+    /**
+     * One server tick of comparator-hold grace, advanced once per server tick. A restored ticket that
+     * no controller has adopted after {@link #COMPARATOR_HOLD_GRACE_TICKS} server ticks is released
+     * (unforcing its chunks and removing it from Forge's live ticket table).
+     */
+    public void tickComparatorHoldGrace() {
+        holdClockTicks++;
+        if (restoredComparatorHolds.isEmpty()) {
+            return;
+        }
+        Iterator<Map.Entry<String, PendingComparatorHold>> it = restoredComparatorHolds.entrySet().iterator();
+        while (it.hasNext()) {
+            PendingComparatorHold pending = it.next().getValue();
+            if (holdClockTicks - pending.registeredAtHoldTick >= COMPARATOR_HOLD_GRACE_TICKS) {
+                ForgeChunkManager.releaseTicket(pending.ticket);
+                it.remove();
+            }
+        }
+    }
+
     /** The player has left this server: drop what it keeps keyed by him. */
     void playerLoggedOut(UUID playerId) {
         rocketGuiReturns.forget(playerId);
         deckMovement.forget(playerId);
     }
 
-    /** Withdraw the Forge dimension registrations this server made: its planets, slots and hyperspace. */
+    /** Release pending comparator chunk tickets and withdraw this server's Forge dimension registrations. */
     void release() {
+        for (PendingComparatorHold pending : restoredComparatorHolds.values()) {
+            ForgeChunkManager.releaseTicket(pending.ticket);
+        }
+        restoredComparatorHolds.clear();
         atmosphereFillPool.shutdownNow();
         dimensions.unregisterAllDimensions();
         slots.release();

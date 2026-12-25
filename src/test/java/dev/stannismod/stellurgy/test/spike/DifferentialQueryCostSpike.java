@@ -314,7 +314,7 @@ public final class DifferentialQueryCostSpike {
     private static PlanetEnvironment sheetEnvironment() {
         PlanetaryDipole dipole = PlanetaryDipole.of(DIPOLE_MOMENT_AM2, new Vector3d(0d, 0d, 1d),
                 new Vector3d(), EARTH_RADIUS_M, 0d, WIND_PRESSURE_PA);
-        Magnetotail tail = MagnetotailDerivation.derive(dipole, starOneAuAlongX())
+        Magnetotail tail = MagnetotailDerivation.derive(dipole, starOneAuAlongX(), 1L, 0d, 3.6d)
                 .orElseThrow(() -> new IllegalStateException("the dipole rises no tail"));
         return PlanetEnvironment.of(Optional.of(dipole), Optional.of(earthLunaFamily()),
                 Optional.of(tail), DAY_TICKS, 0d);

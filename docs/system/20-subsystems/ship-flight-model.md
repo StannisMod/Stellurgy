@@ -313,6 +313,14 @@ order with nobody at the stick (`ship/guidance/`, ship-guidance), which publishe
   FOR: MECH-SFM-02's mass round — a
   fleet of loaded hulls must not stack every hull walk onto the one tick a shared-clock phase would
   pick. Pinned by `ShipMotionLawsTest#aShipsRoundFiresOnItsOwnPhaseNotTheSharedClock`.
+- **INV-SFM-22** `[T][SYS]` The Tier-1 flight actuators are craftable: the omni thruster and the
+  reaction wheel each have a registered crafting recipe with a positive output count, so a Tier-1
+  ship's drive hardware is survivable-obtainable and never creative-only. Pinned by
+  `MachineDomainSmokeTest#tierOneFlightActuatorsAreCraftableFromRegisteredRecipes`.
+  FOR: maintainer recipe delegation, 2026-12-21: «Всё, что требует рецептов, заполни по своей
+  интуиции - считай это рулингом. Пусть оно будет хотя бы достижимо в выживании, претензии к
+  рецептам будут потом» (everything that needs recipes, fill by your own judgement — count that
+  as a ruling; let it at least be obtainable in survival; recipe complaints come later).
 
 ## Failure modes & edge cases
 
@@ -350,7 +358,8 @@ the means); **`ShipMotionJointsTest`** (integration — the owner's JOINTS, each
 readout ↔ delivery INV-SFM-13, mass frame ↔ readout MECH-SFM-01 / INV-SFM-07, a bill's step ↔ the
 scheme's C10 STAT-47); `PropulsionLawsTest` carries the bill's laws (C10 STAT-45, STAT-46);
 `ShipMotionLawsTest#aShipsRoundFiresOnItsOwnPhaseNotTheSharedClock` carries the round-phase law
-(INV-SFM-21); shared instruments `test/ShipMotionCases`, `test/CleanCommandLaw`; e2e for the mass round and gravity. No in-world e2e pins
+(INV-SFM-21); `MachineDomainSmokeTest#tierOneFlightActuatorsAreCraftableFromRegisteredRecipes`
+carries the Tier-1 actuator recipes (INV-SFM-22); shared instruments `test/ShipMotionCases`, `test/CleanCommandLaw`; e2e for the mass round and gravity. No in-world e2e pins
 MECH-SFM-07..10 yet.
 
 ## Open questions

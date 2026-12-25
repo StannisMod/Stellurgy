@@ -304,7 +304,25 @@ final class WorldAdminVerbs {
                     // the shield's attenuation is: the clause is that no configuration can make a
                     // ship invisible, so a test has to be able to ASK for a perfectly cold skin and
                     // watch the game refuse it.
-                    "shipHeatHullSkinFraction"));
+                    "shipHeatHullSkinFraction",
+                    // The comparator trigger's sensitivity, ring and refractory, read live by the
+                    // controller at every TRIGGERED environment tick, so a runtime flip reaches the
+                    // next tick. The threshold is here for the same reason the failure ladder's
+                    // rungs are: a scenario that arms the trigger on one specific envelope's rise
+                    // states ITS sensitivity rather than inheriting the shipped default, so the
+                    // assertion pins the Schmitt relation (arm when the ring's newest sample
+                    // deviates by the stated fraction, release at half of it) and not a tuned
+                    // number. The ring and refractory are here so the same scenario can state the
+                    // baseline and quiet windows it waits over.
+                    "comparatorTriggerRelativeThreshold",
+                    "comparatorTriggerRingTicks",
+                    "comparatorTriggerRefractoryTicks",
+                    // The comparator's power draw per integrated tick, read live by the controller
+                    // every TRIGGERED environment tick. A scenario whose window must outlast a
+                    // battery states ITS draw (a release window that runs half a spin-driven
+                    // oscillation cannot pay the shipped default per tick), so the battery budget
+                    // is the scenario's own number and not a tuned one.
+                    "comparatorPowerPerTickRF"));
 
 
     /**

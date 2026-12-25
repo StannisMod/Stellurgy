@@ -82,7 +82,11 @@ enum MechanicsInstrument {
     MID_STEP_PUBLICATION_OPEN("dev.stannismod.stellurgy.test.trace.MidStepPublicationWindow", "open", Kind.RECORDER),
     MID_STEP_PUBLICATION_CLOSE("dev.stannismod.stellurgy.test.trace.MidStepPublicationWindow", "close", Kind.RECORDER),
     WHEEL_SEED_PUBLICATION_OPEN("dev.stannismod.stellurgy.test.trace.WheelSeedPublicationWindow", "open", Kind.RECORDER),
-    WHEEL_SEED_PUBLICATION_CLOSE("dev.stannismod.stellurgy.test.trace.WheelSeedPublicationWindow", "close", Kind.RECORDER);
+    WHEEL_SEED_PUBLICATION_CLOSE("dev.stannismod.stellurgy.test.trace.WheelSeedPublicationWindow", "close", Kind.RECORDER),
+    // A window the behaviour mixin MixinWorldOrphanTileCut reads to hold removal at one position during a
+    // block cut; arms test-owned suppression only, and open and close write only the window's own summary.
+    ORPHAN_TILE_CUT_OPEN("dev.stannismod.stellurgy.test.trace.OrphanTileCutWindow", "open", Kind.ARMING),
+    ORPHAN_TILE_CUT_CLOSE("dev.stannismod.stellurgy.test.trace.OrphanTileCutWindow", "close", Kind.ARMING);
 
     /** What an instrument does; the kind is the claim a reviewer checks against the body. */
     enum Kind {

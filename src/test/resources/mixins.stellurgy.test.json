@@ -239,7 +239,10 @@
     "MixinProbeImpactEvents",
     "MixinComparatorWindowDecision",
     "MixinComparatorStatusEdge",
-    "MixinComparatorRecordHandoff"
+    "MixinComparatorRecordHandoff",
+    "MixinDataNetworkRecordCopy",
+    "MixinComparatorPlayerUse",
+    "MixinWorldOrphanTileCut"
   ],
   "client": [
     "MixinRemoteSlotReleaseEvents",

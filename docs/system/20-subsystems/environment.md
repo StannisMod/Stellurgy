@@ -53,6 +53,8 @@ holds (a measurement is the vocabulary of `DataType`).
 | `LocalGravity` | the gravity at one point: acceleration vector, tidal tensor, and their magnitudes |
 | `TwoBodySaddle` | the two-body saddle in closed form — the analytic reference the family is pinned against |
 | `Magnetotail` | the tail as a query: the Harris sheet's field, plasma and scales at a point |
+| `TailEventModel` | the tail's stateless stochastic event schedule: exact Poisson counts per quantum of `(seed, tick)`, a `sin²` envelope per live event |
+| `EventTriggerLaw` | the comparator's local trigger/release/refractory law over its own observed field magnitudes (C37 `CMP-28`) |
 | `MagnetotailDerivation` | a body's tail from its dipole and the star's position law |
 | `LocalMagnetotail` | the tail at one point: its own field contribution, its plasma, its scales |
 | `SaddlePredicate` / `MagnetotailPredicate` | the first two site predicates: conjunctions over one sample, two inputs (C24's BODY-15/16) |
@@ -155,11 +157,26 @@ holds (a measurement is the vocabulary of `DataType`).
   duration `tau` follow two-point power laws fitted through this mod's own derived anchors: an Earth-like
   bulk (nose 9.443 R⊕) maps to a 100 R⊕ tail with hour events, a Jupiter-like one (318 M⊕, 11.2 R⊕, a
   9 840-tick turn, 5.2 AU; nose 39.31 R_J) to a 9000 R_J tail with three-day events; between the anchors
-  the law interpolates, and no body type is consulted. The variability is the measured local jump at a
+  the law interpolates, and no body type is consulted. The event RATE is the same construction's third
+  law — `rate(L) = scale·L^e` through 4.8 events/day at Earth's `L` and 1/3 event/day at the
+  Jupiter-like `L`, taken by `deriveForBody` from the tail's own length (`MagnetotailDerivation.java:79-81,103-107,144-157`).
+  The schedule itself is stateless and exact: time partitions into quanta of one event duration `Q`,
+  each quantum draws an exact Poisson count of mean `rate·Q·spt` from `(seed, quantum)` alone and
+  places its events inside its own quantum, so any slicing of `[a, b)` partitions exactly, a
+  reload evaluates the identical function, a zero-rate tail has no events with no special case, and
+  one tick's work touches at most two adjacent quanta (`TailEventModel.java:62,110,143`). While an event
+  is live its `sin²(π·phase)` envelope `w` modulates the local profile without moving the structure:
+  effective half-thickness `δ·(1−0.5w)`, lobe amplitude `×(1+fieldVariability·w)`, sheet flow
+  `×(1+2w)`, each through the same `sech²` profile, while every structural scale the point reports
+  stays what the tail IS. The variability is the measured local jump at a
   dipolarization front — |ΔB| above 4 nT at 42% of fronts — stated relative to the lobe field. Pinned by
   `PlanetEnvironmentLawsTest#theTailsReachIsTheTwoAnchoredFit`,
-  `PlanetEnvironmentLawsTest#theTailsFieldAndPlasmaAreTheSheetItDrags`. `Magnetotail.java:76-126`,
-  `MagnetotailDerivation.java:30-115`. FOR: C24's BODY-15/16 — the tail-site predicate reads the
+  `PlanetEnvironmentLawsTest#theTailsFieldAndPlasmaAreTheSheetItDrags`,
+  `PlanetEnvironmentLawsTest#tailEventRateFollowsTheTwoLengthAnchors`,
+  `PlanetEnvironmentLawsTest#tailEventSchedulePartitionsExactlyAndSurvivesReload`,
+  `PlanetEnvironmentLawsTest#tailEventCountsFollowPoissonMeanAndVariance`,
+  `PlanetEnvironmentLawsTest#tailEnvelopeModulatesLocalProfileWithoutMovingStructuralScales`.
+  `Magnetotail.java:76-126`, `MagnetotailDerivation.java:30-115`, `TailEventModel.java:110-173`. FOR: C24's BODY-15/16 — the tail-site predicate reads the
   member this derivation produces, and the home
   tail stays legal and coarse — a parametric shape, not a simulation.
 - **MECH-ENV-11 [T][SYS] The sample's field is the TOTAL.** Where the point is in the tail, the bundle's
@@ -412,7 +429,7 @@ INV-ENV-01..08, MECH-ENV-06..12 → `PlanetEnvironmentLawsTest`.
 MECH-ENV-13..14, INV-ENV-09 → the predicate pins of `PlanetEnvironmentLawsTest`.
 MECH-ENV-15..19, INV-ENV-10..11, C33's DIFF-1..10 → `DifferentialResponseLawTest`.
 MECH-ENV-20 → `PointMassGravityTest`.
-MECH-ENV-21 and C37 `CMP-13`…`CMP-23` → `ComparatorModelTest` (method list in C37).
+MECH-ENV-21 and C37 `CMP-13`…`CMP-23`, `CMP-28`…`CMP-29` → `ComparatorModelTest` (method list in C37).
 
 ## Open questions
 
@@ -421,8 +438,9 @@ MECH-ENV-21 and C37 `CMP-13`…`CMP-23` → `ComparatorModelTest` (method list i
 - Only trapped particles are modelled; galactic cosmic rays and stellar particle events are not.
 - The stellar wind is a Sun-like star's at every star.
 - The tail's plasma values (sheet 0.5 cm⁻³, lobes 0.05, sheet flow 300 km/s), its half-thickness (0.16 of
-  the nose) and its radius (twice the nose) are Earth-measured, carried to every body; only the reach `L`
-  and the event duration `tau` scale with the nose.
+  the nose), its radius (twice the nose) and its event envelope's modulation depths are Earth-measured,
+  carried to every body; only the reach `L` and, through it, the event duration `tau` and the event rate
+  scale with the nose.
 - The law's electric term is carried in the form (I = B² − E²/c²) but no provider reports an electric
   field yet; the first provider that does widens `maxwellI` without touching the law's shape.
 - The retarded regime's transverse curvature uses the vacuum Yukawa relation on the coil's axis; off-axis

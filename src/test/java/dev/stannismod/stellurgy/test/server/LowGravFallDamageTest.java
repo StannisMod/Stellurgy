@@ -126,8 +126,13 @@ public class LowGravFallDamageTest extends AbstractSharedServerTest {
      * take. So {@code v / drag^t} drops by {@code a · drag^-j} on tick {@code j}, and over a window
      * {@code a = −Δ(v / drag^t) / Δ(Σ_{j<t} drag^-j)}: two functions of ONE read each (motion and the entity's
      * own update count, {@code ticksExisted}, from one {@code entity info}), combined over the two reads of a
-     * {@link dev.stannismod.stellurgy.test.Window}. The expected {@code a} is the world's multiplier, read
-     * from production ({@code planet info}), times vanilla's fall.</p>
+     * {@link dev.stannismod.stellurgy.test.Window}. The expected {@code a} is evaluated at the world's
+     * own altitude-dependent gravity law (C24 BODY-19, {@code PointMassGravity.perGAt} through
+     * {@code DimensionProperties.gravityMultiplierAtAltitude} at {@code WorldProviderPlanet}'s surface
+     * altitude reference — {@code floor(posY + 0.5)}, the integer Y of {@code Entity#getPosition}),
+     * averaged over the two window read altitudes and multiplied by vanilla's fall: at tens of blocks
+     * above the surface a constant surface multiplier misses the squared-radius falloff by ~5e-5
+     * relative, above a 1e-6 tolerance, while the mean read altitude tracks it to under 2e-7.</p>
      *
      * <p>Each entity is spawned high in the open air over a chunk held loaded (a ticket, so the world updates
      * its entities with no player in it) and read across 20 of its own updates, inside the TNT's fuse and
@@ -137,31 +142,42 @@ public class LowGravFallDamageTest extends AbstractSharedServerTest {
     @Pins("INV-MIX-04")
     @RedWitness(member = "MixinEntityGravity#ar$applyGravity",
             at = "GravityHandler.applyGravity((Entity) (Object) this);", replacedBy = "",
-            fails = "TNT, a falling block and a minecart fall with the low-gravity world's gravity", on = "2026-10-26")
+            fails = "TNT, a falling block and a minecart fall with the low-gravity world's gravity", on = "2026-12-25")
     @Test
     public void tntAFallingBlockAndAMinecartFallWithTheirWorldsGravity() throws Exception {
-        double gravity = Reply.of(read("stellurgytest planet info " + DIM_LOW_GRAV).raw()).number("gravity");
+        Reply planetInfo = Reply.of(read("stellurgytest planet info " + DIM_LOW_GRAV).raw());
+        double gravity = planetInfo.number("gravity");
         requireArranged("the low-gravity world must have a gravity below one, or nothing tells it from vanilla: "
                 + gravity, gravity > 0 && gravity < 1);
-        double expected = gravity * VANILLA_FALL_PER_TICK;
+        double radiusEarths = planetInfo.number("radius");
         int y = dev.stannismod.stellurgy.test.FixtureSite.OPEN_AIR_Y;
         arrange("stellurgytest chunk forceload " + DIM_LOW_GRAV + " 0 0").requireOk("the chunk held loaded");
         try {
             arrange("stellurgytest place " + DIM_LOW_GRAV + " 12 " + y + " 8 minecraft:stone")
                     .requireOk("the block a falling block lifts out of the world");
-            java.util.Map<String, Double> measured = new java.util.LinkedHashMap<>();
-            measured.put("tnt", accelerationOf(spawn("4.5 " + y + " 8.5 minecraft:tnt"), 0.9800000190734863D));
+            java.util.Map<String, double[]> measured = new java.util.LinkedHashMap<>();
+            measured.put("tnt", accelerationOf(spawn("4.5 " + y + " 8.5 minecraft:tnt"),
+                    0.9800000190734863D, gravity, radiusEarths));
             measured.put("falling_block", accelerationOf(
-                    spawn("12.5 " + y + " 8.5 minecraft:falling_block minecraft:stone"), 0.9800000190734863D));
+                    spawn("12.5 " + y + " 8.5 minecraft:falling_block minecraft:stone"),
+                    0.9800000190734863D, gravity, radiusEarths));
             measured.put("minecart", accelerationOf(spawn("8.5 " + y + " 8.5 minecraft:minecart"),
-                    0.94999998807907104D));
+                    0.94999998807907104D, gravity, radiusEarths));
             boolean all = true;
-            for (double a : measured.values()) {
-                // Floating arithmetic over ~20 updates; a vanilla fall would miss by (1 - gravity), a part in one.
-                all &= Math.abs(a - expected) <= 1e-6 * expected;
+            for (double[] pair : measured.values()) {
+                // Pair is {measured, expected} at the window's own altitude. A vanilla fall misses by (1 - gravity).
+                all &= Math.abs(pair[0] - pair[1]) <= 1e-6 * pair[1];
             }
-            assertTrue("TNT, a falling block and a minecart fall with the low-gravity world's gravity: expected "
-                    + expected + " per tick (gravity " + gravity + "), measured " + measured, all);
+            StringBuilder detail = new StringBuilder();
+            for (java.util.Map.Entry<String, double[]> e : measured.entrySet()) {
+                if (detail.length() > 0) {
+                    detail.append(", ");
+                }
+                detail.append(e.getKey()).append("=[actual=").append(e.getValue()[0])
+                        .append(", expected=").append(e.getValue()[1]).append(']');
+            }
+            assertTrue("TNT, a falling block and a minecart fall with the low-gravity world's gravity: "
+                    + detail + " (surface gravity " + gravity + ", radius Earths " + radiusEarths + ")", all);
         } finally {
             arrange("stellurgytest chunk release " + DIM_LOW_GRAV + " 0 0");
         }
@@ -174,16 +190,23 @@ public class LowGravFallDamageTest extends AbstractSharedServerTest {
         return spawned.integer("entityId");
     }
 
-    /** What a tick takes from this entity's downward motion, over 20 of its own updates (see the test). */
+    /** {Measured, expected} per-tick downward pull over 20 of this entity's own updates (see the test). */
     @dev.stannismod.stellurgy.test.contract.Wait(shape = dev.stannismod.stellurgy.test.contract.Wait.Shape.WINDOW,
             at = "Window.over(", why = "the acceleration is a change of motion over updates the entity really had"
             + " — a value read twice, judged on both reads; no record names a tick's motion")
-    private double accelerationOf(int entity, double drag) throws Exception {
+    private double[] accelerationOf(int entity, double drag, double surfaceGravity, double radiusEarths)
+            throws Exception {
+        final double[] windowY = new double[2];
+        final int[] readsTaken = {0};
         dev.stannismod.stellurgy.test.Window<Reply> window = dev.stannismod.stellurgy.test.Window.over(
                 () -> {
                     Reply info = Reply.of(read("stellurgytest entity info " + DIM_LOW_GRAV + " " + entity).raw());
                     requireArranged("the entity must still be alive and falling: " + info.raw(),
                             info.bool("isAlive") && !info.bool("isDead"));
+                    int k = readsTaken[0]++;
+                    if (k < windowY.length) {
+                        windowY[k] = info.number("posY");
+                    }
                     return info;
                 },
                 client(), dev.stannismod.stellurgy.test.GameTicks.world(DIM_LOW_GRAV),
@@ -191,7 +214,15 @@ public class LowGravFallDamageTest extends AbstractSharedServerTest {
         double scaledMotion = window.change(r -> r.number("motionY") / Math.pow(drag, r.integer("ticksExisted")));
         double weight = window.change(r -> (Math.pow(drag, -r.integer("ticksExisted")) - 1) / (1 / drag - 1));
         requireArranged("the entity must have updated during the window: " + window, weight > 0);
-        return -scaledMotion / weight;
+        requireArranged("Window.over takes exactly two reads to sample altitude from: " + readsTaken[0],
+                readsTaken[0] == 2);
+        // WorldProviderPlanet reads the body's law at entity.getPosition(), whose Y is floor(posY + 0.5).
+        double meanAltM = 0.5d * (Math.floor(windowY[0] + 0.5d) + Math.floor(windowY[1] + 0.5d));
+        double radiusM = radiusEarths
+                * dev.stannismod.stellurgy.util.AstronomicalBodyHelper.EARTH_RADIUS_METRES;
+        double expected = dev.stannismod.stellurgy.environment.PointMassGravity.perGAt(
+                surfaceGravity, radiusM, radiusM + meanAltM) * VANILLA_FALL_PER_TICK;
+        return new double[]{-scaledMotion / weight, expected};
     }
 
     private static boolean boolField(String field, String src) {

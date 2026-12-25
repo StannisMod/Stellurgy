@@ -3817,6 +3817,8 @@ final class SpaceVerbs {
             }
             net.minecraft.item.Item item = ForgeRegistries.ITEMS.getValue(key);
             int recipes = 0;
+            int shapedRecipes = 0;
+            int shapelessRecipes = 0;
             int outputCount = 0;
             for (net.minecraft.item.crafting.IRecipe recipe : ForgeRegistries.RECIPES) {
                 net.minecraft.item.ItemStack out = recipe.getRecipeOutput();
@@ -3825,10 +3827,17 @@ final class SpaceVerbs {
                         outputCount = out.getCount();
                     }
                     recipes++;
+                    if (recipe instanceof net.minecraft.item.crafting.ShapelessRecipes) {
+                        shapelessRecipes++;
+                    } else if (recipe instanceof net.minecraft.item.crafting.ShapedRecipes) {
+                        shapedRecipes++;
+                    }
                 }
             }
             ProbeShared.send(sender, "{\"ok\":true,\"name\":\"" + ProbeShared.escapeJson(key.toString())
                     + "\",\"meta\":" + meta + ",\"recipes\":" + recipes
+                    + ",\"shapedRecipes\":" + shapedRecipes
+                    + ",\"shapelessRecipes\":" + shapelessRecipes
                     + ",\"outputCount\":" + outputCount + "}");
             return;
         }

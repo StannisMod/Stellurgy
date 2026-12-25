@@ -1,17 +1,25 @@
 package dev.stannismod.stellurgy.tile.multiblock.machine;
 
+import dev.stannismod.stellurgy.Stellurgy;
 import dev.stannismod.stellurgy.api.StellurgyBlocks;
 import dev.stannismod.stellurgy.api.StellurgyConfiguration;
 import dev.stannismod.stellurgy.dimension.DimensionManager;
 import dev.stannismod.stellurgy.dimension.DimensionProperties;
 import dev.stannismod.stellurgy.environment.ComparatorModel;
 import dev.stannismod.stellurgy.environment.ControlConfiguration;
+import dev.stannismod.stellurgy.environment.EnvironmentSampler;
+import dev.stannismod.stellurgy.environment.EventTriggerLaw;
 import dev.stannismod.stellurgy.environment.LocalEnvironment;
+import dev.stannismod.stellurgy.environment.Magnetotail;
+import dev.stannismod.stellurgy.environment.MagnetotailPredicate;
 import dev.stannismod.stellurgy.environment.PlanetEnvironment;
 import dev.stannismod.stellurgy.environment.SaddlePredicate;
+import dev.stannismod.stellurgy.environment.TailEventModel;
+import dev.stannismod.stellurgy.integration.vs.VSIntegration;
 import dev.stannismod.stellurgy.item.IMeasurementCarrier;
 import dev.stannismod.stellurgy.libvulpes.api.IUniversalEnergy;
 import dev.stannismod.stellurgy.libvulpes.api.LibVulpesBlocks;
+import dev.stannismod.stellurgy.libvulpes.cap.ForgePowerCapability;
 import dev.stannismod.stellurgy.libvulpes.block.BlockTile;
 import dev.stannismod.stellurgy.libvulpes.block.RotatableBlock;
 import dev.stannismod.stellurgy.libvulpes.tile.TilePointer;
@@ -24,7 +32,9 @@ import dev.stannismod.stellurgy.libvulpes.util.UniversalBattery;
 import dev.stannismod.stellurgy.measurement.MeasurementLog;
 import dev.stannismod.stellurgy.satellite.SatelliteLife;
 import dev.stannismod.stellurgy.space.BlockDelta;
+import dev.stannismod.stellurgy.space.CellWorldMapper;
 import dev.stannismod.stellurgy.space.GalacticCoord;
+import dev.stannismod.stellurgy.space.SpaceManager;
 import dev.stannismod.stellurgy.space.SpaceSlotPool;
 import dev.stannismod.stellurgy.space.SpaceSubsystem;
 import dev.stannismod.stellurgy.universe.SystemBody;
@@ -43,10 +53,15 @@ import net.minecraft.tileentity.TileEntity;
 import net.minecraft.util.EnumFacing;
 import net.minecraft.util.ITickable;
 import net.minecraft.util.math.BlockPos;
+import net.minecraft.util.math.ChunkPos;
 import net.minecraft.util.text.ITextComponent;
+import net.minecraft.util.text.TextComponentString;
 import net.minecraft.util.text.TextComponentTranslation;
 import net.minecraft.world.World;
+import net.minecraftforge.common.ForgeChunkManager;
 import net.minecraftforge.common.capabilities.Capability;
+import net.minecraftforge.energy.CapabilityEnergy;
+import net.minecraftforge.energy.IEnergyStorage;
 import net.minecraftforge.items.CapabilityItemHandler;
 import net.minecraftforge.items.IItemHandler;
 import net.minecraftforge.items.wrapper.InvWrapper;
@@ -58,10 +73,14 @@ import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.Collections;
 import java.util.HashMap;
+import java.util.HashSet;
+import java.util.Iterator;
 import java.util.List;
+import java.util.Locale;
 import java.util.Map;
 import java.util.Optional;
 import java.util.OptionalLong;
+import java.util.Set;
 
 /**
  * The controller of the built differential comparator (the comparator instrument's `[BEH]`
@@ -99,9 +118,12 @@ import java.util.OptionalLong;
 public class TileComparatorController extends TileMultiBlock
         implements ITickable, IUniversalEnergy, IAdjBlockUpdate, IInventory {
 
-    /** Whether the controller repeats a declared control plan or holds one manual control. */
+    /**
+     * How the controller chooses and bounds integration windows: a fixed manual control, a declared
+     * control plan, or locally triggered windows armed from the site's own observed {@code |B|}.
+     */
     public enum PlanMode {
-        MANUAL, PLAN
+        MANUAL, PLAN, TRIGGERED
     }
 
     public static final String NBT_CARRIER = "comparatorCarrier";
@@ -179,6 +201,32 @@ public class TileComparatorController extends TileMultiBlock
     @Nullable
     private transient String cachedBodyEnvironmentKey;
 
+    /** Forge Energy view over this tile's battery so survival generators can charge it (never persisted). */
+    private final IEnergyStorage forgeEnergyStorage = new ForgePowerCapability(this);
+
+    /** Transient local pre-trigger baseline samples (tesla); never saved to NBT and never replayed. */
+    private transient final List<Double> triggerRing = new ArrayList<>();
+    /** Space tick of the newest entry in {@link #triggerRing}, or Long.MIN_VALUE when empty. */
+    private transient long lastRingSpaceTick = Long.MIN_VALUE;
+    /** Whether a locally triggered window is currently open. */
+    private transient boolean triggeredWindowRunning;
+    /** Baseline mean {@code |B|} (tesla) measured from pre-trigger samples when this window armed. */
+    private transient double triggerReferenceB;
+    /** Space tick on which the open triggered window was anchored, or -1. */
+    private transient long triggerStartSpaceTick = -1L;
+    /** Space tick on which the last triggered window closed or aborted, or -1 (none since reset). */
+    private transient long lastClosedSpaceTick = -1L;
+
+    /** Transient slot-world hold state — never written into tile NBT (the Forge ticket carries its own). */
+    private transient ForgeChunkManager.Ticket holdTicket;
+    private transient GalacticCoord heldSlotCell;
+    private transient String heldShipId;
+    private transient boolean holdTicketWarned;
+    private transient boolean holdSlotWarned;
+    private transient final Set<ChunkPos> holdForcedChunks = new HashSet<>();
+    /** Last chat readout line emitted by handlePlayerUse on the server (diagnostic/readback only). */
+    private transient String lastReadoutLine = "";
+
     public TileComparatorController() {
         super();
         StellurgyConfiguration cfg = StellurgyConfiguration.getCurrentConfig();
@@ -212,6 +260,11 @@ public class TileComparatorController extends TileMultiBlock
     public boolean attemptCompleteStructure(IBlockState state) {
         if (world == null || world.isRemote) {
             return isComplete();
+        }
+        if (state == null || state.getBlock() != StellurgyBlocks.blockComparatorController) {
+            setComplete(false);
+            canRender = false;
+            return false;
         }
         partChunkAbsent = false;
         EnumFacing front = getFrontDirection(state);
@@ -283,6 +336,7 @@ public class TileComparatorController extends TileMultiBlock
                 || (oldRef == null ? referenceArmPos != null : !oldRef.equals(referenceArmPos))
                 || (oldMeas == null ? measurementArmPos != null : !oldMeas.equals(measurementArmPos))) {
             resetWindowProgress();
+            resetTriggerState();
         }
 
         boolean wantState = isComplete() && machineEnabled;
@@ -330,6 +384,7 @@ public class TileComparatorController extends TileMultiBlock
 
     @Override
     public void deconstructMultiBlock(World w, BlockPos destroyedPos, boolean blockBroken, IBlockState state) {
+        releaseHold();
         unlinkHatches();
         resetCache();
         setComplete(false);
@@ -340,11 +395,25 @@ public class TileComparatorController extends TileMultiBlock
         isolationUnits = 0;
         rangeModules = 0;
         resetWindowProgress();
+        resetTriggerState();
         markDirty();
         if (!w.isRemote) {
             IBlockState now = w.getBlockState(pos);
             w.notifyBlockUpdate(pos, now, now, 3);
         }
+    }
+
+    @Override
+    public void invalidate() {
+        releaseHold();
+        resetTriggerState();
+        super.invalidate();
+    }
+
+    @Override
+    public void onChunkUnload() {
+        releaseHold();
+        super.onChunkUnload();
     }
 
     private int countComponentNeighbours(BlockPos centre, Block component) {
@@ -395,6 +464,11 @@ public class TileComparatorController extends TileMultiBlock
         if (world == null || world.isRemote) {
             return;
         }
+        // Ship discard deletes chunk storage without invalidating tiles still in tickableTileEntities.
+        if (world.getBlockState(pos).getBlock() != StellurgyBlocks.blockComparatorController) {
+            releaseHold();
+            return;
+        }
         if (ticksSinceStructureCheck <= 0 || (referenceArmPos == null && isComplete())) {
             ticksSinceStructureCheck = STRUCTURE_RECHECK_INTERVAL;
             attemptCompleteStructure(world.getBlockState(pos));
@@ -410,28 +484,36 @@ public class TileComparatorController extends TileMultiBlock
         if (!isComplete() || referenceArmPos == null || measurementArmPos == null || partChunkAbsent) {
             setOperatingStatus("UNFORMED");
             resetWindowProgress();
+            resetTriggerState();
         } else if (!machineEnabled) {
             setOperatingStatus("DISABLED");
             resetWindowProgress();
+            resetTriggerState();
         } else {
             ControlConfiguration control = currentWindowControl();
             if (control == ControlConfiguration.REVERSED_CURRENT || control == ControlConfiguration.DUMMY_LOAD) {
                 setOperatingStatus("UNSUPPORTED_CONTROL");
                 resetWindowProgress();
+                resetTriggerState();
             } else if (getCarrier().isEmpty()) {
                 setOperatingStatus("NO_CARRIER");
                 resetWindowProgress();
+                resetTriggerState();
             } else {
                 int power = Math.max(1, cfg.comparatorPowerPerTickRF);
                 if (batteries.getUniversalEnergyStored() < power) {
                     setOperatingStatus("NO_POWER");
                     resetWindowProgress();
+                    resetTriggerState();
+                } else if (planMode == PlanMode.TRIGGERED) {
+                    triggeredPoweredTick(cfg, power, nowSpaceTick, control);
                 } else {
                     integratePoweredTick(cfg, power, nowSpaceTick, control);
                 }
             }
         }
 
+        updateHold();
         pumpPorts();
         syncIfStateChanged();
     }
@@ -572,6 +654,155 @@ public class TileComparatorController extends TileMultiBlock
         plannedWindowTicks = 0L;
     }
 
+    private void clearTriggerRing() {
+        triggerRing.clear();
+        lastRingSpaceTick = Long.MIN_VALUE;
+    }
+
+    /** Drops all transient trigger state — never restores a saved ring, baseline or refractory clock. */
+    private void resetTriggerState() {
+        clearTriggerRing();
+        triggeredWindowRunning = false;
+        triggerReferenceB = 0d;
+        triggerStartSpaceTick = -1L;
+        lastClosedSpaceTick = -1L;
+    }
+
+    /** Physical local field magnitude |B| in tesla from one sample; an absent field is physically B = 0. */
+    private static double localFieldMagnitudeT(LocalEnvironment env) {
+        if (env == null || !env.magneticField().isPresent()) {
+            return 0d;
+        }
+        return env.magneticField().get().length();
+    }
+
+    /**
+     * TRIGGERED mode's powered step. It reads ONLY the site's own local magnetic field magnitude sampled
+     * through {@link EnvironmentSampler} — never a schedule, an event id, {@code phi} or a predicate.
+     * While watching ({@code WATCHING}), it maintains a finite ring of consecutive space-tick samples
+     * and arms when the prior full ring's mean is exceeded by the current sample beyond the configured
+     * fraction (and the refractory gap has elapsed). An open window uses the same single-tick continuity
+     * and power-charge discipline as manual/plan, and closes either at {@code targetPlanned} or early on
+     * local release ({@code |B|} back within half the trigger threshold of the trigger-time baseline mean),
+     * integrating only the ticks actually observed.
+     */
+    private void triggeredPoweredTick(StellurgyConfiguration cfg, int power, long nowSpaceTick,
+                                      ControlConfiguration control) {
+        SiteContext site = siteContext(nowSpaceTick);
+        if (site == null) {
+            setOperatingStatus("NO_ENVIRONMENT");
+            resetWindowProgress();
+            resetTriggerState();
+            return;
+        }
+        LocalEnvironment envNow = site.sampler.sample(site.positionM, nowSpaceTick);
+        double tAxial = axialOf(envNow, site.axisEnv);
+        lastSystematicFloorS2 = ComparatorModel.systematicFloorS2(isolationUnits, tAxial,
+                cfg.comparatorLeakFractionBase);
+
+        long targetPlanned;
+        if (targetUncertaintyS2 > 0d) {
+            OptionalLong byTarget = ComparatorModel.windowTicksForTargetUncertainty(targetUncertaintyS2,
+                    baselineM, isolationUnits, tAxial, cfg.comparatorLeakFractionBase,
+                    AstronomicalBodyHelper.SECONDS_PER_TICK);
+            if (!byTarget.isPresent()) {
+                setOperatingStatus("TARGET_UNATTAINABLE");
+                resetWindowProgress();
+                resetTriggerState();
+                return;
+            }
+            targetPlanned = byTarget.getAsLong();
+        } else {
+            targetPlanned = Math.max(1L, dwellTicks);
+        }
+
+        double currentB = localFieldMagnitudeT(envNow);
+        double releaseThreshold = EventTriggerLaw.releaseThresholdFor(cfg.comparatorTriggerRelativeThreshold);
+
+        if (triggeredWindowRunning) {
+            plannedWindowTicks = targetPlanned;
+            if (lastIntegratedSpaceTick == Long.MIN_VALUE) {
+                lastIntegratedSpaceTick = nowSpaceTick;
+                windowElapsedTicks = 0L;
+                setOperatingStatus("INTEGRATING");
+                return;
+            }
+            long delta = nowSpaceTick - lastIntegratedSpaceTick;
+            if (delta != 1L) {
+                if (delta != 0L) {
+                    lastIntegratedSpaceTick = nowSpaceTick;
+                    windowElapsedTicks = 0L;
+                }
+                setOperatingStatus("INTEGRATING");
+                return;
+            }
+            if (EventTriggerLaw.released(currentB, triggerReferenceB, releaseThreshold)) {
+                if (windowElapsedTicks >= 1L) {
+                    finishWindow(site, windowElapsedTicks, nowSpaceTick - 1L, control, cfg);
+                } else {
+                    // Released before any consecutive tick was integrated: nothing to record.
+                    resetWindowProgress();
+                }
+                triggeredWindowRunning = false;
+                lastClosedSpaceTick = nowSpaceTick;
+                triggerReferenceB = 0d;
+                triggerStartSpaceTick = -1L;
+                clearTriggerRing();
+                setOperatingStatus("WATCHING");
+                return;
+            }
+
+            batteries.extractEnergy(power, false);
+            integrationTicksTotal++;
+            lastIntegratedSpaceTick = nowSpaceTick;
+            windowElapsedTicks++;
+            if (windowElapsedTicks < targetPlanned) {
+                setOperatingStatus("INTEGRATING");
+                return;
+            }
+            finishWindow(site, windowElapsedTicks, nowSpaceTick, control, cfg);
+            triggeredWindowRunning = false;
+            lastClosedSpaceTick = nowSpaceTick;
+            triggerReferenceB = 0d;
+            triggerStartSpaceTick = -1L;
+            clearTriggerRing();
+            setOperatingStatus("WATCHING");
+            return;
+        }
+
+        plannedWindowTicks = 0L;
+        List<Double> priorSamples = triggerRing.isEmpty()
+                ? new ArrayList<Double>() : new ArrayList<>(triggerRing);
+        if (lastRingSpaceTick == Long.MIN_VALUE || nowSpaceTick != lastRingSpaceTick + 1L) {
+            // A clock jump or reload breaks observation continuity: pre-gap samples are not a baseline.
+            triggerRing.clear();
+            priorSamples.clear();
+        }
+        triggerRing.add(currentB);
+        int ringCap = Math.max(1, cfg.comparatorTriggerRingTicks);
+        while (triggerRing.size() > ringCap) {
+            triggerRing.remove(0);
+        }
+        lastRingSpaceTick = nowSpaceTick;
+        setOperatingStatus("WATCHING");
+
+        if (priorSamples.size() < ringCap
+                || !EventTriggerLaw.refractoryElapsed(nowSpaceTick, lastClosedSpaceTick,
+                        cfg.comparatorTriggerRefractoryTicks)) {
+            return;
+        }
+        if (EventTriggerLaw.shouldTrigger(priorSamples, ringCap, currentB,
+                cfg.comparatorTriggerRelativeThreshold)) {
+            triggeredWindowRunning = true;
+            triggerReferenceB = EventTriggerLaw.referenceMean(priorSamples);
+            triggerStartSpaceTick = nowSpaceTick;
+            lastIntegratedSpaceTick = nowSpaceTick;
+            windowElapsedTicks = 0L;
+            clearTriggerRing();
+            setOperatingStatus("INTEGRATING");
+        }
+    }
+
     /** Current control a window would run under — manual choice, or the plan's current step. */
     public ControlConfiguration currentWindowControl() {
         if (planMode == PlanMode.PLAN) {
@@ -654,7 +885,7 @@ public class TileComparatorController extends TileMultiBlock
      */
     @Nullable
     public SiteContext siteContext(long tick) {
-        if (referenceArmPos == null || measurementArmPos == null) {
+        if (referenceArmPos == null || measurementArmPos == null || world == null) {
             return null;
         }
         GalacticCoord cell = SpaceSlotPool.cellCoordFor(world.provider.getDimension());
@@ -679,22 +910,83 @@ public class TileComparatorController extends TileMultiBlock
             return null;
         }
 
-        double mx = (referenceArmPos.getX() + measurementArmPos.getX() + 1) * 0.5d;
-        double my = (referenceArmPos.getY() + measurementArmPos.getY() + 1) * 0.5d;
-        double mz = (referenceArmPos.getZ() + measurementArmPos.getZ() + 1) * 0.5d;
-        GalacticCoord coord = cell.cellCentre().withLocal(Math.round(mx), Math.round(my), Math.round(mz));
+        double[] refWorld = armWorldPoint(referenceArmPos);
+        double[] measWorld = armWorldPoint(measurementArmPos);
+        if (refWorld == null || measWorld == null) {
+            return null;
+        }
+        double mx = (refWorld[0] + measWorld[0]) * 0.5d;
+        double my = (refWorld[1] + measWorld[1]) * 0.5d;
+        double mz = (refWorld[2] + measWorld[2]) * 0.5d;
+        GalacticCoord coord = CellWorldMapper.coordOfPoseWithin(cell, mx, my, mz);
         BlockDelta apart = reg.absoluteOf(coord, tick).minus(primary.absoluteAt(tick));
         Vector3d positionM = new Vector3d(apart.dx(), -apart.dz(), apart.dy())
                 .mul(AstronomicalBodyHelper.METRES_PER_CHART_BLOCK);
 
-        double wx = measurementArmPos.getX() - referenceArmPos.getX();
-        double wy = measurementArmPos.getY() - referenceArmPos.getY();
-        double wz = measurementArmPos.getZ() - referenceArmPos.getZ();
+        double wx = measWorld[0] - refWorld[0];
+        double wy = measWorld[1] - refWorld[1];
+        double wz = measWorld[2] - refWorld[2];
         Vector3d axisEnv = new Vector3d(wx, -wz, wy);
         if (axisEnv.lengthSquared() == 0d) {
             return null;
         }
         return new SiteContext(env.get()::sample, positionM, axisEnv);
+    }
+
+    /**
+     * World-frame centre of an arm block: for a block standing on a VS ship, its SUBSPACE position mapped
+     * through that ship's current transform (read from the registry, so it works while the ship is loaded
+     * and asks no physics object); for an ordinary block, its block centre. Returns {@code null} when the
+     * block claims a ship mapping that cannot be resolved — never falls back to raw subspace coordinates
+     * masquerading as world coordinates.
+     */
+    @Nullable
+    private double[] armWorldPoint(BlockPos armPos) {
+        if (VSIntegration.shipIdOfBlock(world, armPos) != null) {
+            return VSIntegration.getRegisteredSubspacePointWorldPosition(world, armPos,
+                    armPos.getX() + 0.5d, armPos.getY() + 0.5d, armPos.getZ() + 0.5d);
+        }
+        return new double[]{armPos.getX() + 0.5d, armPos.getY() + 0.5d, armPos.getZ() + 0.5d};
+    }
+
+    /**
+     * This tail site's event model (rate, duration quantum and schedule — for rate/probability readout
+     * and test probes only, never consulted by the recording trigger), or {@code null} when the site has
+     * no magnetotail model or no environment.
+     */
+    @Nullable
+    public TailEventModel siteTailEventModel() {
+        if (world == null || world.isRemote || !isComplete()) {
+            return null;
+        }
+        Optional<PlanetEnvironment> env = environmentHere();
+        if (env == null || !env.isPresent() || !env.get().magnetotailModel().isPresent()) {
+            return null;
+        }
+        return env.get().magnetotailModel().get().events();
+    }
+
+    /** The primary body's {@link PlanetEnvironment} in this bound slot world, or null/empty when absent. */
+    @Nullable
+    private Optional<PlanetEnvironment> environmentHere() {
+        GalacticCoord cell = SpaceSlotPool.cellCoordFor(world.provider.getDimension());
+        if (cell == null) {
+            return null;
+        }
+        UniverseRegistry reg = UniverseRegistry.get(world.getMinecraftServer());
+        if (reg == null) {
+            return null;
+        }
+        SystemBody primary = primaryBodyOf(reg, cell);
+        if (primary == null) {
+            return null;
+        }
+        DimensionProperties props = DimensionManager.getInstance()
+                .getDimensionPropertiesOrNull(primary.dimId());
+        if (props == null) {
+            return null;
+        }
+        return planetEnvironmentOf(props, primary, reg);
     }
 
     private Optional<PlanetEnvironment> planetEnvironmentOf(DimensionProperties props, SystemBody primary,
@@ -716,8 +1008,13 @@ public class TileComparatorController extends TileMultiBlock
         return Optional.of(cachedBodyEnvironment);
     }
 
+    /**
+     * The cell's primary body: the most massive frame-defining body, else the most massive non-star.
+     * The site frame is read relative to this body; also read by site-placement readouts, which must
+     * name the same body the instrument itself would.
+     */
     @Nullable
-    private static SystemBody primaryBodyOf(UniverseRegistry reg, GalacticCoord cell) {
+    public static SystemBody primaryBodyOf(UniverseRegistry reg, GalacticCoord cell) {
         SystemBody bestFraming = null;
         SystemBody bestMassive = null;
         for (SystemBody b : reg.bodiesAt(cell)) {
@@ -753,25 +1050,31 @@ public class TileComparatorController extends TileMultiBlock
         public final boolean available;
         public final boolean saddleQualifies;
         public final boolean tailPresent;
+        /** Preview of the tail site predicate ({@link MagnetotailPredicate}); readout only, never gates recording. */
+        public final boolean tailQualifies;
         public final boolean magneticFieldPresent;
+        /** Local {@code |B|} at the baseline midpoint in tesla (0 where no field is present). */
+        public final double localFieldT;
         public final double tAxialS2;
         public final double tidalMagnitudeS2;
         public final double pullMagnitudeMS2;
 
         private SitePreview(boolean available, boolean saddleQualifies, boolean tailPresent,
-                            boolean magneticFieldPresent, double tAxialS2, double tidalMagnitudeS2,
-                            double pullMagnitudeMS2) {
+                            boolean tailQualifies, boolean magneticFieldPresent, double localFieldT,
+                            double tAxialS2, double tidalMagnitudeS2, double pullMagnitudeMS2) {
             this.available = available;
             this.saddleQualifies = saddleQualifies;
             this.tailPresent = tailPresent;
+            this.tailQualifies = tailQualifies;
             this.magneticFieldPresent = magneticFieldPresent;
+            this.localFieldT = localFieldT;
             this.tAxialS2 = tAxialS2;
             this.tidalMagnitudeS2 = tidalMagnitudeS2;
             this.pullMagnitudeMS2 = pullMagnitudeMS2;
         }
 
         static SitePreview unavailable() {
-            return new SitePreview(false, false, false, false,
+            return new SitePreview(false, false, false, false, false, Double.NaN,
                     Double.NaN, Double.NaN, Double.NaN);
         }
     }
@@ -791,10 +1094,203 @@ public class TileComparatorController extends TileMultiBlock
             return SitePreview.unavailable();
         }
         double tAxial = axialOf(env, site.axisEnv);
+        boolean tailQualifies = MagnetotailPredicate.qualifies(env, baselineM);
         return new SitePreview(true, SaddlePredicate.qualifies(env, baselineM),
-                env.magnetotail().isPresent(), env.magneticField().isPresent(),
+                env.magnetotail().isPresent(), tailQualifies, env.magneticField().isPresent(),
+                localFieldMagnitudeT(env),
                 tAxial, env.gravity().get().tidalGradientMagnitude(),
                 env.gravity().get().accelerationMagnitude());
+    }
+
+    // ── Slot-world / ship / chunk hold (active while enabled and formed in a bound slot world) ──
+
+    /** Whether this controller currently holds a Forge chunk ticket. */
+    public boolean isHoldChunkTicketActive() {
+        return holdTicket != null;
+    }
+
+    /** Whether this controller currently holds a SpaceManager slot materialize refcount. */
+    public boolean isHoldSlotRefActive() {
+        return heldSlotCell != null;
+    }
+
+    /** Ship UUID held loaded by this controller, or {@code null} when not on a ship (or not holding). */
+    @Nullable
+    public String getHeldShipId() {
+        return heldShipId;
+    }
+
+    /** Whether at least one of the three holds (ticket, slot refcount, ship load) is active. */
+    public boolean isAnyHoldActive() {
+        return holdTicket != null || heldSlotCell != null || heldShipId != null;
+    }
+
+    /**
+     * Maintains the instrument's holds while it is enabled and formed in a bound slot world, and releases
+     * every hold once that stops being true. Holds are:
+     * <ul>
+     *   <li>a Forge {@code Type.NORMAL} chunk ticket forcing the chunks of the controller and both arms,
+     *       persisted through ticket {@code modData} (re-forced by {@code WorldEvents.ticketsLoaded} and
+     *       adopted here from {@code ServerState});</li>
+     *   <li>one {@code SpaceManager.materialize(cell)} occupant refcount on the cell, so LRU slot eviction
+     *       cannot evict a cell this instrument is working in; and</li>
+     *   <li>a VS ship load hold when the controller stands on a ship hull, so VS never unloads the hull
+     *       (and its blocks) for lack of nearby players.</li>
+     * </ul>
+     * Failure to obtain a ticket or slot refcount (quota / pool exhausted) is announced in the log and
+     * reflected in the hold booleans above — never silently reported as held.
+     */
+    private void updateHold() {
+        if (world == null || world.isRemote) {
+            return;
+        }
+        GalacticCoord cell = SpaceSlotPool.cellCoordFor(world.provider.getDimension());
+        boolean wantHold = machineEnabled && isComplete() && referenceArmPos != null
+                && measurementArmPos != null && cell != null;
+        if (!wantHold) {
+            releaseHold();
+            return;
+        }
+
+        if (holdTicket == null) {
+            ForgeChunkManager.Ticket ticket = null;
+            try {
+                ticket = Stellurgy.serverState().adoptRestoredComparatorHold(
+                        world.provider.getDimension(), pos.getX(), pos.getY(), pos.getZ());
+            } catch (IllegalStateException noServerState) {
+                // Outside a running server no ticket is persisted either; fall through to a fresh request.
+            }
+            if (ticket == null) {
+                ticket = ForgeChunkManager.requestTicket(Stellurgy.instance, world,
+                        ForgeChunkManager.Type.NORMAL);
+            }
+            if (ticket == null) {
+                if (!holdTicketWarned) {
+                    holdTicketWarned = true;
+                    Stellurgy.logger.warn("[COMPARATOR] chunk-hold ticket could not be allocated for controller at "
+                            + "{} in dim {} (ticket quota exhausted): chunk hold is NOT active",
+                            pos.toString(), world.provider.getDimension());
+                }
+            } else {
+                holdTicket = ticket;
+                holdTicketWarned = false;
+            }
+        }
+        if (holdTicket != null) {
+            forceHoldChunks(holdTicket, holdTicket.getModData());
+        }
+
+        if (heldSlotCell == null) {
+            SpaceSubsystem space = Stellurgy.spaceSubsystem();
+            if (space != null) {
+                try {
+                    space.manager.materialize(cell);
+                    heldSlotCell = cell;
+                    holdSlotWarned = false;
+                } catch (SpaceManager.PoolExhaustedException poolFull) {
+                    if (!holdSlotWarned) {
+                        holdSlotWarned = true;
+                        Stellurgy.logger.warn("[COMPARATOR] slot pool exhausted while taking materialize hold "
+                                + "on cell {} for controller at {}: slot eviction protection is NOT active",
+                                cell.cellKey(), pos.toString());
+                    }
+                }
+            }
+        }
+
+        String shipId = VSIntegration.shipIdOfBlock(world, pos);
+        if (shipId != null) {
+            if (!shipId.equals(heldShipId)) {
+                releaseShipHoldOnly();
+                VSIntegration.setShipLoadHeld(world, shipId, true);
+                heldShipId = shipId;
+            }
+        } else {
+            releaseShipHoldOnly();
+        }
+    }
+
+    /** Forces (idempotently, only chunks not already requested) the arm/controller chunk box and records it in modData. */
+    private void forceHoldChunks(ForgeChunkManager.Ticket ticket, NBTTagCompound modData) {
+        int minCx = pos.getX() >> 4;
+        int maxCx = pos.getX() >> 4;
+        int minCz = pos.getZ() >> 4;
+        int maxCz = pos.getZ() >> 4;
+        for (BlockPos p : new BlockPos[]{referenceArmPos, measurementArmPos}) {
+            if (p == null) {
+                continue;
+            }
+            minCx = Math.min(minCx, p.getX() >> 4);
+            maxCx = Math.max(maxCx, p.getX() >> 4);
+            minCz = Math.min(minCz, p.getZ() >> 4);
+            maxCz = Math.max(maxCz, p.getZ() >> 4);
+        }
+        modData.setBoolean("comparatorHold", true);
+        modData.setInteger("dim", world.provider.getDimension());
+        modData.setInteger("x", pos.getX());
+        modData.setInteger("y", pos.getY());
+        modData.setInteger("z", pos.getZ());
+        modData.setInteger("minCx", minCx);
+        modData.setInteger("maxCx", maxCx);
+        modData.setInteger("minCz", minCz);
+        modData.setInteger("maxCz", maxCz);
+        Set<ChunkPos> wanted = new HashSet<>();
+        for (int cx = minCx; cx <= maxCx; cx++) {
+            for (int cz = minCz; cz <= maxCz; cz++) {
+                ChunkPos cp = new ChunkPos(cx, cz);
+                wanted.add(cp);
+                if (holdForcedChunks.add(cp)) {
+                    ForgeChunkManager.forceChunk(ticket, cp);
+                }
+            }
+        }
+        Iterator<ChunkPos> it = holdForcedChunks.iterator();
+        while (it.hasNext()) {
+            ChunkPos stale = it.next();
+            if (!wanted.contains(stale)) {
+                ForgeChunkManager.unforceChunk(ticket, stale);
+                it.remove();
+            }
+        }
+    }
+
+    private void releaseShipHoldOnly() {
+        if (heldShipId != null && world != null && !world.isRemote) {
+            VSIntegration.setShipLoadHeld(world, heldShipId, false);
+        }
+        heldShipId = null;
+    }
+
+    /** Releases every hold this controller currently owns (idempotent, server side). */
+    public void releaseHold() {
+        if (world != null && !world.isRemote) {
+            if (holdTicket == null) {
+                try {
+                    ForgeChunkManager.Ticket pending = Stellurgy.serverState().adoptRestoredComparatorHold(
+                            world.provider.getDimension(), pos.getX(), pos.getY(), pos.getZ());
+                    if (pending != null) {
+                        ForgeChunkManager.releaseTicket(pending);
+                    }
+                } catch (IllegalStateException noServerState) {
+                    // No server state: no pending restored ticket can be parked either.
+                }
+            }
+            if (holdTicket != null) {
+                ForgeChunkManager.releaseTicket(holdTicket);
+            }
+            if (heldSlotCell != null) {
+                SpaceSubsystem space = Stellurgy.spaceSubsystem();
+                if (space != null) {
+                    space.manager.dematerialize(heldSlotCell);
+                }
+            }
+        }
+        holdTicket = null;
+        heldSlotCell = null;
+        holdForcedChunks.clear();
+        releaseShipHoldOnly();
+        holdTicketWarned = false;
+        holdSlotWarned = false;
     }
 
     // ── Production setters and player use ──────────────────────────────────────────
@@ -808,6 +1304,8 @@ public class TileComparatorController extends TileMultiBlock
         this.machineEnabled = enabled;
         if (!enabled) {
             resetWindowProgress();
+            resetTriggerState();
+            releaseHold();
         }
         if (world != null && !world.isRemote) {
             IBlockState state = world.getBlockState(pos);
@@ -831,6 +1329,7 @@ public class TileComparatorController extends TileMultiBlock
         if (this.planMode != mode) {
             this.planMode = mode;
             resetWindowProgress();
+            resetTriggerState();
         }
         markDirty();
     }
@@ -985,9 +1484,23 @@ public class TileComparatorController extends TileMultiBlock
     }
 
     /**
-     * Player use on the controller: insert a held measurement carrier into an empty slot, or
-     * take the slotted carrier out with sneak or an empty hand. Copying never happens here and
-     * nothing is consumed except the inserted one item from the player's hand.
+     * Player use on the controller (never copies a carrier, never consumes anything but the one
+     * inserted carrier):
+     * <ul>
+     *   <li>carrier in hand on an EMPTY dock: insert it (shrink 1 outside creative), {@code true};</li>
+     *   <li>carrier in hand on an occupied dock: refuse, {@code false};</li>
+     *   <li>occupied dock with sneak or empty hand (and carrier not held): take the slotted carrier
+     *       into the player's inventory (spawning it beside the controller if full), {@code true};</li>
+     *   <li>empty hand on an EMPTY dock, not sneaking: chat readout, {@code false};</li>
+     *   <li>empty hand on an EMPTY dock, sneaking: cycle {@code MANUAL → PLAN → TRIGGERED → MANUAL}
+     *       and send chat readout, {@code true} (dock unchanged);</li>
+     *   <li>non-carrier item in hand on an EMPTY dock: toggle {@code machineEnabled} and send chat
+     *       readout, {@code true}; on an occupied dock: send chat readout, {@code false} (leaves the
+     *       docked stick untouched).</li>
+     * </ul>
+     * Every branch is reachable through vanilla {@code processRightClickBlock}: sneaking with an
+     * EMPTY main-hand stack bypasses {@code doesSneakBypassUse} and reaches {@code onBlockActivated},
+     * and non-sneaking always reaches it (non-carrier toggle uses a non-sneak click).
      */
     public boolean handlePlayerUse(EntityPlayer player, net.minecraft.util.EnumHand hand,
                                    ItemStack held) {
@@ -1008,23 +1521,113 @@ public class TileComparatorController extends TileMultiBlock
             }
             return true;
         }
-        if (!carrier.isEmpty() && (player.isSneaking() || held == null || held.isEmpty())) {
-            ItemStack taken = carrier.copy();
-            setInventorySlotContents(0, ItemStack.EMPTY);
-            if (!player.addItemStackToInventory(taken)) {
-                InventoryHelper.spawnItemStack(world, pos.getX() + 0.5d, pos.getY() + 0.5d,
-                        pos.getZ() + 0.5d, taken);
+        boolean emptyHand = held == null || held.isEmpty();
+        if (!carrier.isEmpty()) {
+            if (player.isSneaking() || emptyHand) {
+                ItemStack taken = carrier.copy();
+                setInventorySlotContents(0, ItemStack.EMPTY);
+                if (!player.addItemStackToInventory(taken)) {
+                    InventoryHelper.spawnItemStack(world, pos.getX() + 0.5d, pos.getY() + 0.5d,
+                            pos.getZ() + 0.5d, taken);
+                }
+                return true;
             }
-            return true;
+            sendReadout(player);
+            return false;
         }
-        return false;
+        // Empty dock from here down.
+        if (emptyHand) {
+            if (player.isSneaking()) {
+                setPlanMode(nextPlanMode(planMode));
+            }
+            sendReadout(player);
+            return player.isSneaking();
+        }
+        setMachineEnabled(!machineEnabled);
+        sendReadout(player);
+        return true;
+    }
+
+    private static PlanMode nextPlanMode(PlanMode mode) {
+        switch (mode) {
+            case MANUAL:
+                return PlanMode.PLAN;
+            case PLAN:
+                return PlanMode.TRIGGERED;
+            default:
+                return PlanMode.MANUAL;
+        }
+    }
+
+    /** Sends the instrument's own local readout to the player's chat on the server and keeps a readback copy. */
+    private void sendReadout(EntityPlayer player) {
+        StringBuilder line = new StringBuilder();
+        line.append("Comparator [").append(operatingStatus).append("] mode=").append(planMode.name())
+                .append(" enabled=").append(machineEnabled)
+                .append(" powerFE=").append(getUniversalEnergyStored()).append('/').append(getMaxEnergyStored())
+                .append(" baselineM=").append(String.format(Locale.ROOT, "%.2f", baselineM));
+        if (lastRecordedTick >= 0L) {
+            line.append(" lastRec=").append(String.format(Locale.ROOT, "%.3e", lastRecordedValue))
+                    .append("±").append(String.format(Locale.ROOT, "%.3e", lastRecordedUncertainty))
+                    .append(" s^-2 (").append(lastRecordedSignal).append(") dwellEnd=").append(lastRecordedTick);
+        } else {
+            line.append(" lastRec=none");
+        }
+        SitePreview preview = sitePreview();
+        if (preview.available) {
+            line.append(" tailPresent=").append(preview.tailPresent)
+                    .append(" tailQualifies=").append(preview.tailQualifies)
+                    .append(" localB_nT=").append(String.format(Locale.ROOT, "%.3f", preview.localFieldT * 1e9d));
+            TailEventModel model = siteTailEventModel();
+            if (model != null) {
+                line.append(" tailRate_per_day=")
+                        .append(String.format(Locale.ROOT, "%.3f", model.ratePerSecond() * 86_400d));
+            }
+        } else {
+            line.append(" siteEnv=unavailable");
+        }
+        if (planMode == PlanMode.TRIGGERED) {
+            StellurgyConfiguration cfg = StellurgyConfiguration.getCurrentConfig();
+            line.append(" trigRing=").append(triggerRing.size()).append('/')
+                    .append(Math.max(1, cfg.comparatorTriggerRingTicks))
+                    .append(" trigRunning=").append(triggeredWindowRunning);
+        }
+        String text = line.toString();
+        lastReadoutLine = text;
+        player.sendMessage(new TextComponentString(text));
+    }
+
+    /** The last chat readout line produced on this tile (empty before the first readout click). */
+    public String getLastReadoutLine() {
+        return lastReadoutLine;
+    }
+
+    public boolean isTriggeredWindowRunning() {
+        return triggeredWindowRunning;
+    }
+
+    public double getTriggerReferenceB() {
+        return triggerReferenceB;
+    }
+
+    public long getTriggerStartSpaceTick() {
+        return triggerStartSpaceTick;
+    }
+
+    public int getTriggerRingSize() {
+        return triggerRing.size();
+    }
+
+    public long getLastClosedSpaceTick() {
+        return lastClosedSpaceTick;
     }
 
     // ── IInventory (one measurement-carrier slot) and capabilities ─────────────────
 
     @Override
     public boolean hasCapability(Capability<?> capability, @Nullable EnumFacing facing) {
-        if (capability == CapabilityItemHandler.ITEM_HANDLER_CAPABILITY) {
+        if (capability == CapabilityItemHandler.ITEM_HANDLER_CAPABILITY
+                || capability == CapabilityEnergy.ENERGY) {
             return true;
         }
         return super.hasCapability(capability, facing);
@@ -1034,6 +1637,9 @@ public class TileComparatorController extends TileMultiBlock
     public <T> T getCapability(Capability<T> capability, @Nullable EnumFacing facing) {
         if (capability == CapabilityItemHandler.ITEM_HANDLER_CAPABILITY) {
             return CapabilityItemHandler.ITEM_HANDLER_CAPABILITY.cast(itemHandler);
+        }
+        if (capability == CapabilityEnergy.ENERGY) {
+            return CapabilityEnergy.ENERGY.cast(forgeEnergyStorage);
         }
         return super.getCapability(capability, facing);
     }
@@ -1263,7 +1869,7 @@ public class TileComparatorController extends TileMultiBlock
                 ? new ItemStack(nbt.getCompoundTag(NBT_CARRIER)) : ItemStack.EMPTY;
         machineEnabled = nbt.getBoolean(NBT_ENABLED);
         String mode = nbt.getString(NBT_PLAN_MODE);
-        planMode = PlanMode.PLAN.name().equals(mode) ? PlanMode.PLAN : PlanMode.MANUAL;
+        planMode = parsePlanModeOr(mode, PlanMode.MANUAL);
         StellurgyConfiguration cfg = StellurgyConfiguration.getCurrentConfig();
         dwellTicks = nbt.hasKey(NBT_DWELL_TICKS)
                 ? Math.max(1L, nbt.getLong(NBT_DWELL_TICKS))
@@ -1302,9 +1908,21 @@ public class TileComparatorController extends TileMultiBlock
         lastWindowResidualS2 = nbt.hasKey(NBT_LAST_WINDOW_RESIDUAL)
                 ? nbt.getDouble(NBT_LAST_WINDOW_RESIDUAL) : Double.NaN;
 
-        // Never credit an unloaded interval as integration and never replay a saved window.
+        // Never credit an unloaded interval as integration and never replay a saved window or trigger ring.
         resetWindowProgress();
+        resetTriggerState();
         ticksSinceStructureCheck = 0;
+    }
+
+    private static PlanMode parsePlanModeOr(String name, PlanMode fallback) {
+        if (name != null && !name.isEmpty()) {
+            try {
+                return PlanMode.valueOf(name);
+            } catch (IllegalArgumentException ignored) {
+                // Fall through to the stated fallback (unknown disk value never crashes chunk load).
+            }
+        }
+        return fallback;
     }
 
     private static ControlConfiguration parseControlOr(String name, ControlConfiguration fallback) {

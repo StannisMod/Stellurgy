@@ -601,6 +601,15 @@ Assumptions: one of 24 (`[A]` on the tile-id domain above) — within the 10 % b
   bills such a machine for its refusals too. `tile/TileEntityRFConsumer.java:119-124`; the service
   station is the zero-declarer (0 without an assembler). Pinned by
   `RepairWelderTest#everyRefusalOfTheServiceStationIsItsOwnAnswerAndCostsNothing`.
+- **INV-LVP-40 [T][SYS]** Every hatch variant is craftable: a registered shaped recipe produces
+  `libvulpes:hatch` metadata 0 (item input), 1 (item output), 2 (fluid input) and 3 (fluid
+  output) — chest or bucket over a structure machine — with a positive output count, so no
+  hatch variant is creative-only. Pinned by
+  `MachineLibraryGroupTest#hatchShapedRecipesProduceEachMetaVariant`.
+  FOR: maintainer recipe delegation, 2026-12-21: «Всё, что требует рецептов, заполни по своей
+  интуиции - считай это рулингом. Пусть оно будет хотя бы достижимо в выживании, претензии к
+  рецептам будут потом» (everything that needs recipes, fill by your own judgement — count that
+  as a ruling; let it at least be obtainable in survival; recipe complaints come later).
 
 ## Failure modes & edge cases
 
@@ -613,6 +622,13 @@ Assumptions: one of 24 (`[A]` on the tile-id domain above) — within the 10 % b
   writes Forge registries.
 - **`HashedBlockPosition.y` is a `short`** (`util/HashedBlockPosition.java:11,16,22`); heights beyond ±32767 wrap silently.
 - **`ModuleProgress.setTooltip(null/"")` dereferences an unset list** (`inventory/modules/ModuleProgress.java:23,38-40`).
+- **The four hatch recipe files each concatenate two top-level JSON objects** — the shaped recipe
+  first, a shapeless meta-conversion second. The loader reads one object per file and silently
+  ignores the trailing bytes, so the shaped recipes register (INV-LVP-40) and the four shapeless
+  conversions between hatch variants do not: a player who crafted the wrong variant must craft
+  another. Pinned as it stands by
+  `MachineLibraryGroupTest#hatchShapelessMetaConversionsAreCurrentlyDropped`; splitting each file
+  into two single-object files is the owed fix.
 
 ## Integration seams
 
@@ -659,6 +675,7 @@ The file is libVulpes' own (`<REGISTRY_DOMAIN>.cfg`, not the host's) and is read
 | INV-LVP-22 | `WeaponClientGroupTest#aPlayerNamesTheBatteryItsTargetByLookingAtItThroughALinker` (client) |
 | teardown does not throw | `SpaceElevatorUnlinkedDeconstructTest.java:71` (a machine whose master was never linked) |
 | INV-LVP-30 … INV-LVP-35 (formation, teardown, re-form, claims, fluid draw) | `MachineLibraryGroupTest` (server) |
+| INV-LVP-40 | `MachineLibraryGroupTest#hatchShapedRecipesProduceEachMetaVariant`; documents-known-bug companion `…#hatchShapelessMetaConversionsAreCurrentlyDropped` (server) |
 | INV-LVP-23; parts of INV-LVP-06, -08, -10, -12 (named at each clause) | `MachineLibraryGroupTest` (server) |
 | INV-LVP-13, INV-LVP-25, INV-LVP-26, MECH-LVP-09 | `MachineEnergyBoundaryTest` (unit) |
 | INV-LVP-05, INV-LVP-28, INV-LVP-29, MECH-LVP-12, MECH-LVP-16 (projector) | `ClientPacketSenderServerGroupTest` (server); `RocketPacketSenderClientGroupTest` (client) |

@@ -2,6 +2,7 @@ package dev.stannismod.stellurgy.test.server;
 
 import dev.stannismod.stellurgy.test.*;
 import dev.stannismod.stellurgy.test.contract.Pins;
+import dev.stannismod.stellurgy.test.contract.RedWitness;
 import org.junit.Test;
 
 import java.util.LinkedHashMap;
@@ -707,5 +708,112 @@ public class MachineDomainSmokeTest extends AbstractSharedServerTest {
 
     private static int extractInt(String s, String field) {
         return Reply.of(s).integer(field);
+    }
+
+    // ── Survival recipes: the flight computer and the tier-one actuators ─────────
+
+    /**
+     * The advanced flight computer is craftable: a registered shaped recipe produces
+     * `stellurgy:advancedflightcomputer` with a positive output count, and every name that recipe
+     * keys on — its two ore names and its three exact items — resolves, so the compute member a
+     * jumping ship's navigation computer links to aboard the same hull is survivable-obtainable
+     * and never creative-only.
+     *
+     * <p>Contract: fails if the recipe sheet stops registering (a folder the loader never scans, a
+     * respelled result or a broken key registers nothing and changes no census row) or if one of
+     * its ore-dict ingredients loses its provider, which registers fine and matches nothing. Every
+     * read is a registry census taken after a real boot; the whole verdict is one pass with no
+     * waits.</p>
+     */
+    @Pins("INV-HYP-10")
+    @RedWitness(member = "assets/stellurgy/recipes/advancedflightcomputer.json#result",
+            at = "\"item\": \"stellurgy:advancedflightcomputer\",",
+            replacedBy = "\"item\": \"stellurgy:memorycrystal\",",
+            fails = "the advanced flight computer is not craftable from a registered recipe",
+            on = "2026-12-23")
+    @Test
+    public void advancedFlightComputerIsCraftableFromRegisteredRecipe() throws Exception {
+        Reply census = read("stellurgytest registry recipes stellurgy:advancedflightcomputer 0");
+        assertTrue("the advanced flight computer is not craftable from a registered recipe — the"
+                + " census probe errored: " + census, census.ok());
+        assertTrue("the advanced flight computer is not craftable from a registered recipe — "
+                        + census.integerOr("recipes", -1) + " recipe(s) registered, at least one"
+                        + " shaped with a positive output expected: " + census,
+                census.integerOr("recipes", -1) >= 1 && census.integerOr("shapedRecipes", -1) >= 1
+                        && census.integerOr("outputCount", -1) >= 1);
+        Reply lookup = read("stellurgytest registry lookup stellurgy:advancedflightcomputer");
+        assertTrue("the advanced flight computer is not craftable from a registered recipe — the"
+                + " lookup probe errored: " + lookup, lookup.ok());
+        assertTrue("the advanced flight computer is not craftable from a registered recipe — the"
+                + " item itself is not registered: " + lookup, lookup.bool("itemRegistered"));
+        assertTrue("the advanced flight computer is not craftable from a registered recipe — no"
+                + " registered recipe resolves to it: " + lookup, lookup.bool("craftable"));
+        for (String ore : new String[]{"plateTitaniumAluminide", "dustRedstone"}) {
+            Reply members = read("stellurgytest registry ore " + ore);
+            assertTrue("the advanced flight computer is not craftable from a registered recipe — its"
+                    + " ingredient ore " + ore + " has no member, so the sheet can never match: "
+                    + members, members.ok() && members.integerOr("members", -1) >= 1);
+        }
+        for (String item : new String[]{"stellurgy:ic", "stellurgy:memorycrystal",
+                "libvulpes:structuremachine"}) {
+            Reply key = read("stellurgytest registry lookup " + item);
+            assertTrue("the advanced flight computer is not craftable from a registered recipe — its"
+                    + " exact-item ingredient " + item + " is not registered: " + key,
+                    key.ok() && key.bool("itemRegistered"));
+        }
+    }
+
+    /**
+     * The tier-one flight actuators are craftable: the omni thruster and the reaction wheel each
+     * have a registered crafting recipe with a positive output count, and every name their sheets
+     * key on resolves, so a tier-one ship's drive hardware is survivable-obtainable and never
+     * creative-only.
+     *
+     * <p>Contract: fails if either sheet stops registering or if one of its ore-dict ingredients
+     * loses its provider. Registry census reads after a real boot, one pass, no waits.</p>
+     */
+    @Pins("INV-SFM-22")
+    @RedWitness(verdict = "the omni thruster is not craftable from a registered recipe",
+            member = "assets/stellurgy/recipes/omnithruster.json#result",
+            at = "\"item\": \"stellurgy:omnithruster\",",
+            replacedBy = "\"item\": \"stellurgy:memorycrystal\",",
+            fails = "the tier-one flight actuators are not craftable from registered recipes",
+            on = "2026-12-23")
+    @RedWitness(verdict = "the reaction wheel is not craftable from a registered recipe",
+            member = "assets/stellurgy/recipes/reactionwheel.json#result",
+            at = "\"item\": \"stellurgy:reactionwheel\",",
+            replacedBy = "\"item\": \"stellurgy:memorycrystal\",",
+            fails = "the tier-one flight actuators are not craftable from registered recipes",
+            on = "2026-12-23")
+    @Test
+    public void tierOneFlightActuatorsAreCraftableFromRegisteredRecipes() throws Exception {
+        for (String actuator : new String[]{"stellurgy:omnithruster", "stellurgy:reactionwheel"}) {
+            Reply census = read("stellurgytest registry recipes " + actuator + " 0");
+            assertTrue("the tier-one flight actuators are not craftable from registered recipes — the"
+                    + " " + actuator + " census probe errored: " + census, census.ok());
+            assertTrue("the tier-one flight actuators are not craftable from registered recipes — the"
+                            + " " + actuator + " has " + census.integerOr("recipes", -1)
+                            + " recipe(s), at least one shaped with a positive output expected: "
+                            + census,
+                    census.integerOr("recipes", -1) >= 1 && census.integerOr("shapedRecipes", -1) >= 1
+                            && census.integerOr("outputCount", -1) >= 1);
+            Reply lookup = read("stellurgytest registry lookup " + actuator);
+            assertTrue("the tier-one flight actuators are not craftable from registered recipes — the"
+                    + " " + actuator + " lookup probe errored: " + lookup, lookup.ok());
+            assertTrue("the tier-one flight actuators are not craftable from registered recipes — the"
+                    + " " + actuator + " is not craftable: " + lookup, lookup.bool("craftable"));
+        }
+        for (String ore : new String[]{"plateSteel", "plateAluminum", "stickSteel", "coilCopper"}) {
+            Reply members = read("stellurgytest registry ore " + ore);
+            assertTrue("the tier-one flight actuators are not craftable from registered recipes — the"
+                    + " ingredient ore " + ore + " has no member, so a sheet keying on it can never"
+                    + " match: " + members, members.ok() && members.integerOr("members", -1) >= 1);
+        }
+        for (String item : new String[]{"libvulpes:motor", "libvulpes:structuremachine"}) {
+            Reply key = read("stellurgytest registry lookup " + item);
+            assertTrue("the tier-one flight actuators are not craftable from registered recipes — the"
+                    + " exact-item ingredient " + item + " is not registered: " + key,
+                    key.ok() && key.bool("itemRegistered"));
+        }
     }
 }

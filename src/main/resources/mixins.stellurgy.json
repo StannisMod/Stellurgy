@@ -45,6 +45,7 @@
     "MixinWorldServerMulti",
     "MixinWorldServerTimeSkip",
     "MixinWorldSetBlockState",
+    "MixinChunkUnloadKeepsRiddenSeats",
     "WorldServerSleepAccessor"
   ],
   "client": [

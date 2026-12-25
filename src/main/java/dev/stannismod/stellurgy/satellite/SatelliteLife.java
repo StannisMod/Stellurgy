@@ -297,7 +297,8 @@ public final class SatelliteLife {
                 environmentSeed(props, reg));
         SystemBody dominantStar = dominantStarOf(reg, body);
         Optional<Magnetotail> tail = dipole.flatMap(d ->
-                MagnetotailDerivation.derive(d, starPositionOf(body, dominantStar)));
+                MagnetotailDerivation.deriveForBody(d, starPositionOf(body, dominantStar),
+                        environmentSeed(props, reg), AstronomicalBodyHelper.SECONDS_PER_TICK));
         return Optional.of(PlanetEnvironment.of(dipole, Optional.of(gravityOf(reg, body, dominantStar)),
                 tail, rotation.siderealTicks(), rotation.angleAt(0L)));
     }
@@ -330,9 +331,10 @@ public final class SatelliteLife {
      * The system's most massive star, or {@code null} where the system names none. One star is named,
      * and the dominant one is the choice that cannot swap mid-orbit the way the nearest one can in a
      * binary — gravity follows mass. Light from the nearest star is a different consumer's question
-     * and stays {@link #starDirection}'s per-tick nearest answer.
+     * and stays {@link #starDirection}'s per-tick nearest answer. Read by site-placement readouts,
+     * which must name the same star the tail's own axis law reads.
      */
-    private static SystemBody dominantStarOf(UniverseRegistry reg, SystemBody body) {
+    public static SystemBody dominantStarOf(UniverseRegistry reg, SystemBody body) {
         SystemBody dominant = null;
         for (SystemBody other : reg.systemBodiesAt(body.name())) {
             if (other == null || other.kind() != SystemBodyKind.STAR || !(other.massEarths() > 0d)) {

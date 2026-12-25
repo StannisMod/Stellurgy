@@ -2,6 +2,10 @@ package dev.stannismod.stellurgy.wirelessdata;
 
 import dev.stannismod.stellurgy.api.DataStorage.DataType;
 import dev.stannismod.stellurgy.api.satellite.IDataHandler;
+import dev.stannismod.stellurgy.item.IMeasurementCarrier;
+import dev.stannismod.stellurgy.measurement.MeasurementLog;
+import dev.stannismod.stellurgy.tile.TileWirelessTransceiver;
+import net.minecraft.item.ItemStack;
 import net.minecraft.tileentity.TileEntity;
 import net.minecraft.util.EnumFacing;
 
@@ -80,6 +84,105 @@ public class DataNetwork {
     public void removeFromAll(TileEntity tile) {
         removeFromSet(sources, tile);
         removeFromSet(sinks, tile);
+    }
+
+    /** Live snapshot of the non-null tiles registered in this network's source set. */
+    public List<TileEntity> snapshotSources() {
+        List<TileEntity> out = new ArrayList<>();
+        for (EndpointRef entry : sources) {
+            if (entry.tile != null) {
+                out.add(entry.tile);
+            }
+        }
+        return out;
+    }
+
+    /** Live snapshot of the non-null tiles registered in this network's sink set. */
+    public List<TileEntity> snapshotSinks() {
+        List<TileEntity> out = new ArrayList<>();
+        for (EndpointRef entry : sinks) {
+            if (entry.tile != null) {
+                out.add(entry.tile);
+            }
+        }
+        return out;
+    }
+
+    /**
+     * One pass of the measurement-record side channel between this network's transceivers. Runs on the
+     * scheduler's own fixed record cadence, independent of DataType demand, priority bands, idle backoff
+     * and any transceiver's wired neighbour. Sources are enabled, linked {@code extractMode} transceivers
+     * carrying a stick/crystal in their {@code recordCarrier} slot; sinks are enabled, linked
+     * {@code !extractMode} transceivers with a carrier in that slot. Copy is add-only via
+     * {@link MeasurementLog#copyFrom}: better uncertainty wins per record meaning, every sink gains what
+     * it lacks, and the source stack is NEVER modified or consumed. Returns total records changed
+     * across all sink slots this pass.
+     */
+    public int tickMeasurementRecords() {
+        List<TileWirelessTransceiver> recordSources = new ArrayList<>();
+        List<TileWirelessTransceiver> recordSinks = new ArrayList<>();
+        for (TileEntity tile : snapshotSources()) {
+            if (tile instanceof TileWirelessTransceiver) {
+                TileWirelessTransceiver t = (TileWirelessTransceiver) tile;
+                if (eligibleRecordEndpoint(t) && t.isExtractModeWireless() && hasCarrierStack(t)) {
+                    recordSources.add(t);
+                }
+            }
+        }
+        for (TileEntity tile : snapshotSinks()) {
+            if (tile instanceof TileWirelessTransceiver) {
+                TileWirelessTransceiver t = (TileWirelessTransceiver) tile;
+                if (eligibleRecordEndpoint(t) && !t.isExtractModeWireless() && hasCarrierStack(t)) {
+                    recordSinks.add(t);
+                }
+            }
+        }
+        if (recordSources.isEmpty() || recordSinks.isEmpty()) {
+            return 0;
+        }
+        java.util.Comparator<TileWirelessTransceiver> byPos =
+                (a, b) -> Long.compare(a.getPos().toLong(), b.getPos().toLong());
+        Collections.sort(recordSources, byPos);
+        Collections.sort(recordSinks, byPos);
+
+        int totalChanged = 0;
+        for (TileWirelessTransceiver source : recordSources) {
+            for (TileWirelessTransceiver sink : recordSinks) {
+                if (source != sink) {
+                    totalChanged += exchangeMeasurementRecords(source, sink);
+                }
+            }
+        }
+        return totalChanged;
+    }
+
+    private static boolean eligibleRecordEndpoint(TileWirelessTransceiver t) {
+        return t.getWorld() != null && !t.getWorld().isRemote && !t.isInvalid()
+                && t.isEnabledWireless() && t.isLinkedWireless();
+    }
+
+    private static boolean hasCarrierStack(TileWirelessTransceiver t) {
+        ItemStack stack = t.getRecordCarrierStack();
+        return stack != null && !stack.isEmpty() && stack.getItem() instanceof IMeasurementCarrier;
+    }
+
+    /** Copies one source carrier's log into one sink carrier's log add-only; never touches source NBT. */
+    private int exchangeMeasurementRecords(TileWirelessTransceiver source, TileWirelessTransceiver sink) {
+        ItemStack sourceStack = source.getRecordCarrierStack();
+        ItemStack targetStack = sink.getRecordCarrierStack();
+        if (!(sourceStack.getItem() instanceof IMeasurementCarrier)
+                || !(targetStack.getItem() instanceof IMeasurementCarrier)) {
+            return 0;
+        }
+        IMeasurementCarrier sourceHolder = (IMeasurementCarrier) sourceStack.getItem();
+        IMeasurementCarrier targetHolder = (IMeasurementCarrier) targetStack.getItem();
+        MeasurementLog targetLog = targetHolder.measurementsOf(targetStack);
+        int changed = targetLog.copyFrom(sourceHolder.measurementsOf(sourceStack));
+        if (changed > 0) {
+            targetHolder.writeMeasurements(targetStack, targetLog);
+            sink.markRecordCarrierChanged();
+        }
+        return changed;
     }
 
     private void removeFromSet(CopyOnWriteArraySet<EndpointRef> set, TileEntity tile) {

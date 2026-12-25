@@ -4,7 +4,7 @@ owns: [wirelessdata/, tile/TileWirelessTransceiver.java]
 entrypoints: [HandlerDataNetwork#tickAllNetworks, TileWirelessTransceiver#update, TileWirelessTransceiver#onLinkComplete]
 depends-on: [api-public, util-core, network-wire, event-handlers]
 depended-by: [satellite, blocks, event-handlers]
-contracts: [C1, C2, C3, C5]
+contracts: [C1, C2, C3, C5, C37]
 confidence: high
 ---
 
@@ -15,7 +15,10 @@ TEMPERATURE, COMPOSITION, ATMOSPHEREDENSITY, MASS). A `TileWirelessTransceiver` 
 data pulled from / pushed to one adjacent wired `IDataHandler`, and transceivers sharing
 a numeric **network id** exchange that buffer wirelessly through a server-global
 `HandlerDataNetwork` scheduler. Networks are anonymous integer channels linked with the
-libVulpes linker item; only the id and id-merge redirects persist.
+libVulpes linker item; only the id and id-merge redirects persist. Each transceiver also
+docks one measurement carrier (the `recordCarrier` slot) whose recorded series the same
+scheduler copies between endpoints — a side channel independent of the `DataType` buffer
+(C37 `CMP-24`).
 
 ## Responsibility boundary
 
@@ -31,7 +34,7 @@ two Forge event handlers that drive registration & ticking (event-handlers), or 
 
 | type | role |
 |------|------|
-| `TileWirelessTransceiver` | tile: buffer, mode/enabled/priority state, GUI, wired hop, network (de)registration |
+| `TileWirelessTransceiver` | tile: buffer, mode/enabled/priority state, GUI, wired hop, network (de)registration, one-carrier record slot |
 | `HandlerDataNetwork` | the server's manager (one per server, a field of `ServerState`): id allocation, redirect resolution, per-network scheduling & backoff |
 | `DataNetwork` | one channel: source/sink membership, priority-band selection, fair budget allocation, commit |
 | `ServerState.wirelessNetworks(world)` | there is no static registry; it builds and holds the server's `HandlerDataNetwork` over the overworld's saved data (`ServerState.java:80,113-117`) |
@@ -70,6 +73,15 @@ two Forge event handlers that drive registration & ticking (event-handlers), or 
   unused by both `networks` and `redirects`; `getNewNetworkID(int)` reuses/creates a network
   for a persisted id; `resolveNetworkID` follows the redirect chain to its terminus with a
   visited-set cycle guard and path-compresses the result. `HandlerDataNetwork.java:38-172`. [V]
+- **MECH-WDT-07 Record-copy side channel** — every 20 scheduler ticks, before any backoff
+  skip, `tickAllNetworks` runs `tickMeasurementRecords` on each non-empty network
+  (`HandlerDataNetwork.java:14,119-123`): eligible endpoints (server-side, valid, enabled,
+  linked) holding a carrier in slot 0 split by mode — extract is a source, inject a sink
+  (`DataNetwork.java:121-157`) — and each source's series is copied into each sink add-only
+  through `MeasurementLog.copyFrom` (better uncertainty wins; the source stack is never
+  modified) with the sink marked dirty only when something changed
+  (`DataNetwork.java:170-186`). Runs independent of `DataType` demand, priority bands and
+  idle backoff. [V]
 
 ## State & persistence
 
@@ -81,7 +93,10 @@ is clamped `max(1, …)` on read and write, and redirect keys are stringified in
 
 NOT persisted: `DataNetwork` source/sink membership (rebuilt from tile `onLoad`),
 `schedulerTick`, `phase`, idle-age tracking, fair cursors. `state` appears only as a
-transient wire field in `readDataFromNetwork` (never written to disk).
+transient wire field in `readDataFromNetwork` (never written to disk). The docked carrier
+persists under `recordCarrier` — slot 0, `IMeasurementCarrier` items only, one stack of at
+most one item (`TileWirelessTransceiver.java:60,495-506,842-845`); see C1's "Wireless
+transceiver record slot".
 
 ## Invariants
 
@@ -122,6 +137,14 @@ transient wire field in `readDataFromNetwork` (never written to disk).
   across two integrated-server sessions: the manager belongs to the server's `ServerState`, built
   lazily on first ask and dropped with it — there is no `clear()` any more because there is no
   static to clear. `TileWirelessTransceiver.java:155-157` FOR: design decision, maintainer ruling 2026-10-01: «все static поля в моде обязаны быть effective final, не важно, final они там в коде или нет» (every static field in the mod must be effectively final, whether or not it is declared final).
+- **INV-WDT-12 [T][BEH]** A record pass never consumes, overwrites or bypasses: the source
+  keeps its docked stick and series, a sink gains only what it lacked (`copyFrom` add-only),
+  a caught-up pair changes nothing, the `DataType` buffer is untouched by the copy, and a
+  disabled, unlinked, carrier-less or non-carrier-item endpoint takes part in neither side.
+  `DataNetwork.java:121-186`, `TileWirelessTransceiver.java:792-805,842-845`. Pinned by
+  `WirelessTransceiverContractTest#radioRecordCopyFansOutKeepsSourceAndIsIdempotent`,
+  `…#radioRecordCopyExcludesDisabledUnlinkedAndNonCarrierEndpoints` and
+  `…#recordCarrierSlotRoundTripsThroughNbtAndAdmitsOnlyCarriers`.
 
 ## Failure modes & edge cases
 
@@ -136,6 +159,12 @@ transient wire field in `readDataFromNetwork` (never written to disk).
   `onChunkUnload`/`invalidate` firing would linger in the `networks` map until re-resolved.
 - Fair-split remainder ordering depends on runtime `sinkFairCursor`/`sourceFairCursor`, which
   reset to 0 on server restart (throughput fairness, not correctness).
+- Record-pass eligibility is evaluated per pass from live tile state: a sink disabled
+  mid-series stays in the network's sink set but is skipped until re-enabled, and an
+  unlinked endpoint is on no network at all.
+- A non-carrier item pushed at the record slot is refused by `isItemValidForSlot` inside
+  `setInventorySlotContents` (`TileWirelessTransceiver.java:792-805`) — the push is a
+  no-op, not an error, and the previously docked carrier stands.
 
 ## Integration seams
 
@@ -148,10 +177,15 @@ transient wire field in `readDataFromNetwork` (never written to disk).
   (`getUpdatePacket`). No subsystem-owned custom packet.
 - **Registry (C3):** block/tile registered as `wirelessTransceiver` (`Stellurgy.java:760,1014`).
 - **Capabilities/interfaces:** implements libVulpes `ILinkableTile`, `INetworkMachine`,
-  `IModularInventory`, `IToggleButton`, `IGuiCallback`, and Stellurgy `IDataHandler`.
+  `IModularInventory`, `IToggleButton`, `IGuiCallback`, and Stellurgy `IDataHandler`. It is
+  also a one-slot `IInventory` for the record carrier — GUI slot at `(10,64)` through
+  `ModuleBase` (`TileWirelessTransceiver.java:61-62,90`), stack limit one — exposed as
+  `CapabilityItemHandler` through an `InvWrapper` (`:89,740-743`).
 - **Harness:** the server tests link with `/stellurgytest vulpes link` (a player's two linker clicks), load a buffer
   with `pipe wireless-load` and read it in `pipe wireless-info`'s `data`; `/stellurgytest` probes `wireless-role-on-network`, pair/info verbs
-  (`SatelliteVerbs.java:1709`) back the contract tests.
+  (`SatelliteVerbs.java:1709`) back the contract tests. The record slot is arranged with
+  `pipe wireless-move-held-carrier` (moves the held carrier stack into slot 0) and read
+  through `pipe wireless-info`'s carrier fields.
 
 ## Config surface
 
@@ -165,6 +199,7 @@ priority (0) are `tunable` compile-time constants, not pinned.
 |-----------|------|
 | INV-WDT-02..04, -09, -10; part of -07 | `WirelessTransceiverContractTest` (server), methods named at each clause |
 | INV-WDT-05 | `WirelessTransceiverRestartTest#modeEnabledAndNetworkIdSurviveRestartWithRoleReRegistration:74` |
+| INV-WDT-12 | `WirelessTransceiverContractTest` (server), methods named at the clause |
 | transmit smoke | none — `PipeNetworkSmokeTest` pins only `forgeEnergyStorageContractMatches` (`PipeNetworkSmokeTest.java:27`) |
 
 ## Open questions

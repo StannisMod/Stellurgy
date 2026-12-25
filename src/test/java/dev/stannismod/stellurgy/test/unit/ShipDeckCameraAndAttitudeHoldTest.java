@@ -2,6 +2,10 @@ package dev.stannismod.stellurgy.test.unit;
 
 import dev.stannismod.stellurgy.api.FreeFlightPhysics;
 import dev.stannismod.stellurgy.api.FreeFlightPhysics.Quat;
+import dev.stannismod.stellurgy.test.contract.Pins;
+import dev.stannismod.stellurgy.test.contract.RedWitness;
+import org.joml.AxisAngle4d;
+import org.joml.Quaterniond;
 import org.junit.Test;
 
 import static org.junit.Assert.*;
@@ -339,5 +343,40 @@ public class ShipDeckCameraAndAttitudeHoldTest {
         assertEquals("acceleration is parallel to the error axis (points straight at the target)",
                 1.0, dot(normalize(a), axis), 1e-9);
         assertEquals("no sideways component", 0.0, mag(cross(a, axis)), 1e-9);
+    }
+
+    /**
+     * Documents a known open production defect (NOT fixed here): on physics steps where the attitude
+     * target and the current transform hold bit-identical quaternion components, the caller's error
+     * quaternion {@code target * current.conjugate()} normalizes to {@code w = 1.0}. JOML's
+     * {@code AxisAngle4d.set} divides by {@code sqrt(1 - w*w)} without an infinite guard, so it yields
+     * a {@code NaN} axis at {@code angle = 0}. Fed that axis with non-zero residual spin, the hold law
+     * multiplies {@code speed = 0} by the NaN axis ({@code 0 * NaN = NaN}) and returns {@code null} at
+     * its non-finite-output guard instead of the {@code -omega/dt} brake its javadoc promises. This
+     * pins the CURRENT wrong answer so a future fix flips the last assertion deliberately; the fixed
+     * behaviour is asserted by {@link #zeroErrorWithResidualSpinCommandsAccelerationOpposingTheSpin}.
+     */
+    @Test
+    @Pins("MOTION-1")
+    @RedWitness(member = "FreeFlightPhysics#attitudeHoldAngAccel(double,double,double,double,double,double,double,double,double,double,double,double,double,double)",
+            at = "if (Double.isNaN(am) || Double.isInfinite(am)) return null;",
+            replacedBy = "if (Double.isNaN(am) || Double.isInfinite(am)) return new double[]{0.0, 0.0, 0.0};",
+            fails = "identity-error NaN axis suppresses the residual-spin brake",
+            on = "2026-12-24")
+    public void identityErrorFromJomlAxisAngleSuppressesTheResidualSpinBrake() {
+        Quaterniond q = new Quaterniond(0.3d, -0.4d, 0.5d, 0.7d).normalize();
+        Quaterniond err = new Quaterniond(q).mul(new Quaterniond(q).conjugate()).normalize();
+        AxisAngle4d aa = new AxisAngle4d().set(err);
+
+        assertEquals("identity error has zero angle", 0.0d, aa.angle, 1e-12d);
+        assertTrue("pinned JOML 1.9.25 behavior: axis at exact identity is non-finite: " + aa,
+                (Double.isNaN(aa.x) || Double.isInfinite(aa.x))
+                        && (Double.isNaN(aa.y) || Double.isInfinite(aa.y))
+                        && (Double.isNaN(aa.z) || Double.isInfinite(aa.z)));
+
+        double[] a = FreeFlightPhysics.attitudeHoldAngAccel(
+                aa.x, aa.y, aa.z, aa.angle, 0.4d, -0.2d, 0.1d, 0.05d, 4.0d, 2.0d, 10.0d);
+        assertNull("identity-error NaN axis suppresses the residual-spin brake (current defect)"
+                + " - finite-axis form returns -omega/dt while NaN axis returns null", a);
     }
 }

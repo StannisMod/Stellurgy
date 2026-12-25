@@ -3,6 +3,7 @@ package dev.stannismod.stellurgy.test.unit;
 import dev.stannismod.stellurgy.environment.ComparatorModel;
 import dev.stannismod.stellurgy.environment.ControlConfiguration;
 import dev.stannismod.stellurgy.environment.EnvironmentSampler;
+import dev.stannismod.stellurgy.environment.EventTriggerLaw;
 import dev.stannismod.stellurgy.environment.GravityCompanion;
 import dev.stannismod.stellurgy.environment.GravityFamily;
 import dev.stannismod.stellurgy.environment.LocalEnvironment;
@@ -26,6 +27,8 @@ import org.junit.Test;
 
 import java.lang.reflect.Method;
 import java.util.ArrayList;
+import java.util.Arrays;
+import java.util.Collections;
 import java.util.List;
 import java.util.Optional;
 import java.util.OptionalLong;
@@ -37,7 +40,7 @@ import static org.junit.Assert.assertTrue;
 import static org.junit.Assert.fail;
 
 /**
- * Pins C37's pure measurement model (`CMP-13`..`CMP-23`). The analytic oracle computes the tidal
+ * Pins C37's pure measurement model (`CMP-13`..`CMP-23`, `CMP-28`..`CMP-29`). The analytic oracle computes the tidal
  * tensor from `mu/r^3 (3 d_i d_j / r^2 - delta_ij)` summed over stated point masses, contracts `K = T:T`
  * as an explicit nine-term Frobenius sum, takes central second differences over a stated 10 km step,
  * computes `B` from the point dipole field `B = 1e-7 m (3(m^r_hat) r_hat - m_hat) / |r|^3` and combines
@@ -681,5 +684,242 @@ public class ComparatorModelTest {
         assertFalse("CMP23 refusal never resolved", refused.resolved());
         assertEquals("CMP23 refusal signal NO_READING", ComparatorModel.SignalState.NO_READING,
                 refused.signalState());
+    }
+
+    // ── CMP-28 ────────────────────────────────────────────────────────────────────
+
+    /**
+     * CMP-28: the trigger law is a Schmitt trigger over the instrument's own samples with a
+     * refractory. Power-of-two arithmetic — a baseline mean of 64, fractions 0.25 and 0.125 — keeps
+     * every boundary comparison exact in doubles, so the inclusive {@code >=} on trigger and the
+     * strict {@code <} on release are pinned at their exact edges (a fall triggers as surely as a
+     * rise; release holds at exactly the release threshold), and every invalid input is refused by
+     * name rather than substituted.
+     */
+    @Test
+    @Pins("CMP-28")
+    @RedWitness(member = "EventTriggerLaw#shouldTrigger",
+            at = "return Math.abs(currentB - mean) / mean >= relativeThreshold;",
+            replacedBy = "return Math.abs(currentB - mean) / mean > relativeThreshold;",
+            fails = "CMP28 the trigger fires at the exact threshold boundary",
+            on = "2026-12-23")
+    public void eventTriggerLawFollowsSchmittAndRefractoryBoundaries() {
+        assertEquals("CMP28 the release fraction is half the trigger fraction", 0.5d,
+                EventTriggerLaw.RELEASE_FRACTION, 0d);
+        assertEquals("CMP28 the release threshold is half the trigger threshold", 0.125d,
+                EventTriggerLaw.releaseThresholdFor(0.25d), 0d);
+        assertEquals("CMP28 a zero trigger fraction releases at zero", 0d,
+                EventTriggerLaw.releaseThresholdFor(0d), 0d);
+        for (double bad : new double[]{Double.NaN, Double.POSITIVE_INFINITY, -0.25d}) {
+            try {
+                EventTriggerLaw.releaseThresholdFor(bad);
+                fail("CMP28 an invalid trigger fraction must throw: " + bad);
+            } catch (IllegalArgumentException expected) {
+                assertTrue("CMP28 the refusal names the threshold",
+                        expected.getMessage().contains("threshold"));
+            }
+        }
+
+        assertEquals("CMP28 the baseline mean is the arithmetic mean", 4d,
+                EventTriggerLaw.referenceMean(Arrays.asList(2d, 4d, 6d)), 0d);
+        for (List<Double> bad : Arrays.asList(null, Collections.<Double>emptyList())) {
+            try {
+                EventTriggerLaw.referenceMean(bad);
+                fail("CMP28 a null or empty baseline must throw");
+            } catch (IllegalArgumentException expected) {
+                assertTrue("CMP28 the refusal names the baseline",
+                        expected.getMessage().contains("baseline")
+                                || expected.getMessage().contains("sample"));
+            }
+        }
+        for (double bad : new double[]{Double.NaN, Double.POSITIVE_INFINITY, -1d}) {
+            try {
+                EventTriggerLaw.referenceMean(Arrays.asList(1d, bad));
+                fail("CMP28 an invalid baseline sample must throw: " + bad);
+            } catch (IllegalArgumentException expected) {
+                assertTrue("CMP28 the refusal names the samples",
+                        expected.getMessage().contains("sample"));
+            }
+        }
+
+        List<Double> baseline = Arrays.asList(64d, 64d, 64d, 64d);
+        assertTrue("CMP28 the trigger fires at the exact threshold boundary (a rise of exactly the"
+                + " fraction)", EventTriggerLaw.shouldTrigger(baseline, 4, 80d, 0.25d));
+        assertFalse("CMP28 a rise under the fraction never triggers",
+                EventTriggerLaw.shouldTrigger(baseline, 4, 79.9d, 0.25d));
+        assertTrue("CMP28 a fall triggers as surely as a rise",
+                EventTriggerLaw.shouldTrigger(baseline, 4, 48d, 0.25d));
+        assertFalse("CMP28 a fall under the fraction never triggers",
+                EventTriggerLaw.shouldTrigger(baseline, 4, 48.1d, 0.25d));
+        assertFalse("CMP28 a short buffer never arms",
+                EventTriggerLaw.shouldTrigger(Arrays.asList(64d, 64d, 64d), 4, 80d, 0.25d));
+        assertFalse("CMP28 a null buffer never arms",
+                EventTriggerLaw.shouldTrigger(null, 4, 80d, 0.25d));
+        assertFalse("CMP28 a zero-mean baseline never arms",
+                EventTriggerLaw.shouldTrigger(Arrays.asList(0d, 0d, 0d, 0d), 4, 80d, 0.25d));
+        try {
+            EventTriggerLaw.shouldTrigger(baseline, 0, 80d, 0.25d);
+            fail("CMP28 a zero minimum sample count must throw");
+        } catch (IllegalArgumentException expected) {
+            assertTrue("CMP28 the refusal names the sample count",
+                    expected.getMessage().contains("minSamples"));
+        }
+        for (double bad : new double[]{Double.NaN, Double.POSITIVE_INFINITY, -1d}) {
+            try {
+                EventTriggerLaw.shouldTrigger(baseline, 4, bad, 0.25d);
+                fail("CMP28 an invalid current magnitude must throw: " + bad);
+            } catch (IllegalArgumentException expected) {
+                assertTrue("CMP28 the refusal names the current",
+                        expected.getMessage().contains("current"));
+            }
+        }
+        for (double bad : new double[]{Double.NaN, Double.POSITIVE_INFINITY, -0.25d}) {
+            try {
+                EventTriggerLaw.shouldTrigger(baseline, 4, 80d, bad);
+                fail("CMP28 an invalid trigger fraction must throw: " + bad);
+            } catch (IllegalArgumentException expected) {
+                assertTrue("CMP28 the refusal names the threshold",
+                        expected.getMessage().contains("threshold"));
+            }
+        }
+
+        assertFalse("CMP28 release holds at the exact release boundary (strict less-than)",
+                EventTriggerLaw.released(72d, 64d, 0.125d));
+        assertTrue("CMP28 release fires just inside the boundary",
+                EventTriggerLaw.released(71.9d, 64d, 0.125d));
+        assertFalse("CMP28 release holds at the exact fall-side boundary",
+                EventTriggerLaw.released(56d, 64d, 0.125d));
+        assertTrue("CMP28 release fires just inside the fall-side boundary",
+                EventTriggerLaw.released(56.1d, 64d, 0.125d));
+        for (double bad : new double[]{Double.NaN, Double.POSITIVE_INFINITY, -1d}) {
+            try {
+                EventTriggerLaw.released(bad, 64d, 0.125d);
+                fail("CMP28 an invalid current magnitude must throw on release: " + bad);
+            } catch (IllegalArgumentException expected) {
+                assertTrue("CMP28 the refusal names the current",
+                        expected.getMessage().contains("current"));
+            }
+        }
+        for (double bad : new double[]{0d, -64d, Double.NaN, Double.POSITIVE_INFINITY}) {
+            try {
+                EventTriggerLaw.released(72d, bad, 0.125d);
+                fail("CMP28 a non-positive reference must throw: " + bad);
+            } catch (IllegalArgumentException expected) {
+                assertTrue("CMP28 the refusal names the reference",
+                        expected.getMessage().contains("reference"));
+            }
+        }
+        for (double bad : new double[]{Double.NaN, Double.POSITIVE_INFINITY, -0.125d}) {
+            try {
+                EventTriggerLaw.released(72d, 64d, bad);
+                fail("CMP28 an invalid release threshold must throw: " + bad);
+            } catch (IllegalArgumentException expected) {
+                assertTrue("CMP28 the refusal names the threshold",
+                        expected.getMessage().contains("threshold"));
+            }
+        }
+
+        assertTrue("CMP28 the refractory is elapsed when no window has closed",
+                EventTriggerLaw.refractoryElapsed(0L, -1L, 100L));
+        assertFalse("CMP28 the refractory holds while now is before the close",
+                EventTriggerLaw.refractoryElapsed(50L, 100L, 10L));
+        assertTrue("CMP28 the refractory elapses at exactly the gap",
+                EventTriggerLaw.refractoryElapsed(110L, 100L, 10L));
+        assertFalse("CMP28 the refractory holds one tick before the gap",
+                EventTriggerLaw.refractoryElapsed(109L, 100L, 10L));
+        try {
+            EventTriggerLaw.refractoryElapsed(0L, -1L, -1L);
+            fail("CMP28 a negative refractory must throw");
+        } catch (IllegalArgumentException expected) {
+            assertTrue("CMP28 the refusal names the refractory",
+                    expected.getMessage().contains("refractory"));
+        }
+    }
+
+    // ── CMP-29 ────────────────────────────────────────────────────────────────────
+
+    /**
+     * CMP-29: a record's dwell is its whole-tick window length (a zero-tick window dwells one
+     * tick), its observation tick is the end tick passed in, and its stated uncertainty is the
+     * quadrature CMP-14's and CMP-15's floors compose — falling toward the dwell-independent
+     * systematic floor as the window grows and never below it, and falling as the inverse square
+     * root of the window when isolation crushes the systematic floor. An {@code OVER_RANGE}
+     * refusal through {@code read} keeps the residual for diagnosis and writes no record.
+     */
+    @Test
+    @Pins("CMP-29")
+    @RedWitness(member = "ComparatorModel#windowSeconds",
+            at = "return Math.max(1L, windowTicks) * secondsPerTick;",
+            replacedBy = "return Math.max(2L, windowTicks) * secondsPerTick;",
+            fails = "CMP29 a zero-tick window still dwells one tick",
+            on = "2026-12-23")
+    public void windowDwellAndUncertaintyFollowSquareRootRelation() {
+        assertEquals("CMP29 four ticks of window are four ticks of dwell", 14.4d,
+                ComparatorModel.windowSeconds(4L, SECONDS_PER_TICK), 1e-12d);
+        assertEquals("CMP29 a zero-tick window still dwells one tick", SECONDS_PER_TICK,
+                ComparatorModel.windowSeconds(0L, SECONDS_PER_TICK), 0d);
+
+        OracleFixture fx = standardFixture();
+        double px = 1.4e7d, py = 2.2e6d, pz = -3.1e6d;
+        double[] axis = {0.4d, 1.0d, -0.3d};
+        double[] oracle = fx.responseAt(px, py, pz, axis, false);
+        double tAxial = oracle[2];
+        double yExpected = oracle[3];
+        assertTrue("arrangement: the fixture's reading is nonzero", Math.abs(yExpected) > 0d);
+        Vector3d p = new Vector3d(px, py, pz);
+        Vector3d nAxis = new Vector3d(axis[0], axis[1], axis[2]);
+        // The oracle's dipole is evaluated unrotated, so the reading must sit at rotation phase
+        // zero: the fixture's environment turns the dipole with the body, and any other tick
+        // reads a field the oracle never modelled.
+        long tick = 0L;
+        double baseline = 4d;
+        double iso = 3d;
+        double leak = 0.02d;
+        double floor = (leak / (1d + iso)) * Math.abs(tAxial);
+        assertTrue("arrangement: the systematic floor is positive", floor > 0d);
+
+        double previous = Double.POSITIVE_INFINITY;
+        for (long w : new long[]{0L, 1L, 4L, 16L, 64L}) {
+            long effective = Math.max(1L, w);
+            ComparatorModel.Outcome out = ComparatorModel.read(fx.sampler(), p, nAxis, tick, baseline,
+                    iso, w, SECONDS_PER_TICK, ControlConfiguration.NOMINAL, 1d, leak, 0d, null);
+            assertEquals("CMP29 the window records (w=" + w + ")", ComparatorModel.Status.RECORDED,
+                    out.status());
+            MeasurementRecord rec = out.record();
+            assertNotNull("CMP29 the record is held (w=" + w + ")", rec);
+            assertEquals("CMP29 the observation tick is the end tick", tick, rec.observedTick());
+            MeasurementCondition dwell = conditionOf(rec, "dwell");
+            assertNotNull("CMP29 the dwell condition is present", dwell);
+            assertEquals("CMP29 a zero-tick window still dwells one tick (dwell, w=" + w + ")",
+                    effective * SECONDS_PER_TICK, dwell.value().getAsDouble(), 1e-12d);
+            assertEquals("CMP29 the stated uncertainty is the floors' quadrature (w=" + w + ")",
+                    analyticUncertainty(baseline, effective, iso, tAxial, leak), rec.uncertainty(),
+                    Math.max(rec.uncertainty() * 1e-9d, 1e-30d));
+            assertTrue("CMP29 the uncertainty never falls below the systematic floor (w=" + w + ")",
+                    rec.uncertainty() >= floor);
+            assertTrue("CMP29 the uncertainty falls as the window grows (w=" + w + ")",
+                    w == 0L || rec.uncertainty() < previous);
+            if (w > 0L) {
+                previous = rec.uncertainty();
+            }
+        }
+
+        ComparatorModel.Outcome oneIsolated = ComparatorModel.read(fx.sampler(), p, nAxis, tick,
+                baseline, 1e9d, 1L, SECONDS_PER_TICK, ControlConfiguration.NOMINAL, 1d, leak, 0d, null);
+        ComparatorModel.Outcome sixtyFourIsolated = ComparatorModel.read(fx.sampler(), p, nAxis, tick,
+                baseline, 1e9d, 64L, SECONDS_PER_TICK, ControlConfiguration.NOMINAL, 1d, leak, 0d, null);
+        assertEquals("CMP29 with the systematic floor crushed, one tick against sixty-four differ"
+                + " by the square root of sixty-four", 8d,
+                oneIsolated.record().uncertainty() / sixtyFourIsolated.record().uncertainty(),
+                8d * 1e-5d);
+
+        ComparatorModel.Outcome overRange = ComparatorModel.read(fx.sampler(), p, nAxis, tick, baseline,
+                iso, 40L, SECONDS_PER_TICK, ControlConfiguration.NOMINAL,
+                Math.abs(yExpected) * 0.5d, leak, 0d, null);
+        assertEquals("CMP29 an over-range refusal is refused", ComparatorModel.Status.OVER_RANGE,
+                overRange.status());
+        assertEquals("CMP29 an over-range refusal writes no record", null, overRange.record());
+        assertEquals("CMP29 an over-range refusal keeps the residual for diagnosis", yExpected,
+                overRange.residualS2(), Math.abs(yExpected) * 1e-6d);
     }
 }

@@ -449,7 +449,7 @@ the record — `MissionResourceCollection.java:198-200` write, `:226-228` read) 
 `dim`, `dimensions`, `doWeatherCycle`.
 
 **wirelessdata** — `WirelessNetworkSavedData` (**global-SavedData**): `nextNetworkId`, `redirects`.
-`TileWirelessTransceiver`: `state`, `mode`, `enabled`, `priority`, `networkID`.
+`TileWirelessTransceiver`: `state`, `mode`, `enabled`, `priority`, `networkID`, `recordCarrier`.
 
 **util-core** — `ItemAirUtils` (**shared-stack-tag** stack): `air`. `SpacePosition`: `x`/`y`/`z`, `pitch`/
 `yaw`/`roll`, `star`, `world`, `spacePosition`, `isInInterplanetarySpace`. `NBTHelper` (generic
@@ -619,45 +619,65 @@ machine's screen reads — never a cache the gate consults.
 ## Comparator controller keys
 
 Root compound of `TileComparatorController` (`StellurgyComparatorController`). Key string constants
-are declared at `TileComparatorController.java:107-128`; writes are `writeToNBT`
-(`TileComparatorController.java:1224-1257`) and reads `readFromNBT` (`TileComparatorController.java:1260-1308`). All 22 keys are
+are declared at `TileComparatorController.java:129-150`; writes are `writeToNBT`
+(`TileComparatorController.java:1825-1858`) and reads `readFromNBT` (`TileComparatorController.java:1861-1910`). All 22 keys are
 symmetric in place (0.1.0 schema; no legacy migration). Carrier records inside the docked stack obey
 the **Held-measurement keys** table above, never a second record layout.
 
 | key | NBT type | written | read / absent-key behaviour |
 |---|---|---|---|
-| `comparatorCarrier` | `NBTTagCompound` (`ItemStack.writeToNBT`: `id`, `Count`, `Damage`, optional `tag` holding `heldMeasurements`) | only while dock is non-empty; `removeTag` when empty | `hasKey` guard: builds `new ItemStack(nbt.getCompoundTag(...))` when present, else `ItemStack.EMPTY` (`TileComparatorController.java:1262-1263`) — reload never fabricates or drops a docked carrier |
+| `comparatorCarrier` | `NBTTagCompound` (`ItemStack.writeToNBT`: `id`, `Count`, `Damage`, optional `tag` holding `heldMeasurements`) | only while dock is non-empty; `removeTag` when empty | `hasKey` guard: builds `new ItemStack(nbt.getCompoundTag(...))` when present, else `ItemStack.EMPTY` (`TileComparatorController.java:1863-1864`) — reload never fabricates or drops a docked carrier |
 | `comparatorEnabled` | `boolean` | `machineEnabled` | `getBoolean` (absent = `false`); reloaded enabled tile resumes only after a fresh anchor on its next tick |
-| `comparatorPlanMode` | `String` | `planMode.name()` (`MANUAL` / `PLAN`) | `PLAN` iff string equals `"PLAN"`, else `MANUAL` (`TileComparatorController.java:1265-1266`) |
-| `comparatorDwellTicks` | `long` | `dwellTicks` | `hasKey` guard: `max(1L, read)` when present, else `max(1L, cfg.comparatorDefaultDwellTicks)` (`TileComparatorController.java:1268-1270`) |
+| `comparatorPlanMode` | `String` | `planMode.name()` (`MANUAL` / `PLAN` / `TRIGGERED`) | `parsePlanModeOr` — a valid `PlanMode` name, else `MANUAL` (`TileComparatorController.java:1866-1867,1912-1921`) |
+| `comparatorDwellTicks` | `long` | `dwellTicks` | `hasKey` guard: `max(1L, read)` when present, else `max(1L, cfg.comparatorDefaultDwellTicks)` (`TileComparatorController.java:1869-1871`) |
 | `comparatorTargetUncertainty` | `double` | `targetUncertaintyS2` | `getDouble` (absent = `0.0` = fixed-dwell mode, C37 `CMP-5`) |
-| `comparatorManualControl` | `String` | `manualControl.name()` | `parseControlOr` — valid `ControlConfiguration` enum name, else `NOMINAL` (`TileComparatorController.java:1272-1273,1310-1319`) |
-| `comparatorPlanControls` | `NBTTagList` of `NBTTagString` (id 8) | each `planControls` element's `name()` | reads `getTagList(..., 8)`, parses known names, removes nulls; if list ends empty refills `[NOMINAL, FIELD_OFF]` (`TileComparatorController.java:1275-1283`) |
+| `comparatorManualControl` | `String` | `manualControl.name()` | `parseControlOr` — valid `ControlConfiguration` enum name, else `NOMINAL` (`TileComparatorController.java:1873-1874,1923-1932`) |
+| `comparatorPlanControls` | `NBTTagList` of `NBTTagString` (id 8) | each `planControls` element's `name()` | reads `getTagList(..., 8)`, parses known names, removes nulls; if list ends empty refills `[NOMINAL, FIELD_OFF]` (`TileComparatorController.java:1875-1884`) |
 | `comparatorPlanStep` | `int` | `planStep` | `getInt` (`getInteger`) (absent = `0`; used via `Math.floorMod` in window control selection) |
-| `comparatorStoredFe` | `int` | `batteries.getUniversalEnergyStored()` | `batteries.clear()`, new `UniversalBattery(cfg.comparatorBatteryCapacityRF)` added, `setEnergyStored(nbt.getInteger(...))` (`TileComparatorController.java:1285-1288`) |
+| `comparatorStoredFe` | `int` | `batteries.getUniversalEnergyStored()` | `batteries.clear()`, new `UniversalBattery(cfg.comparatorBatteryCapacityRF)` added, `setEnergyStored(nbt.getInteger(...))` (`TileComparatorController.java:1886-1889`) |
 | `comparatorLastWindowStatus` | `String` | `lastWindowStatus` (`""` before first window) | `getString` |
 | `comparatorLastWindowReason` | `String` | `lastWindowReason` (`""` before first window) | `getString` |
 | `comparatorLastWindowOverrange` | `boolean` | `lastWindowOverrange` | `getBoolean` |
 | `comparatorLastWindowEndTick` | `long` | `lastWindowEndTick` (`-1` before first window) | `getLong` |
 | `comparatorLastRecordedValue` | `double` | `lastRecordedValue` | `getDouble`; meaningful only when `comparatorLastRecordedTick ≥ 0` (C37 `CMP-12`) |
 | `comparatorLastRecordedUncertainty` | `double` | `lastRecordedUncertainty` | `getDouble` (same tick condition) |
-| `comparatorLastRecordedSignal` | `String` | `lastRecordedSignal` (`SignalState.name()`) | `getString`; empty string maps back to `NO_READING` (`TileComparatorController.java:1295-1296`) |
+| `comparatorLastRecordedSignal` | `String` | `lastRecordedSignal` (`SignalState.name()`) | `getString`; empty string maps back to `NO_READING` (`TileComparatorController.java:1896-1897`) |
 | `comparatorLastRecordedTick` | `long` | `lastRecordedTick` (`-1` before first recorded window) | `getLong` |
 | `comparatorRecordsWritten` | `long` | `recordsWritten` | `getLong` |
 | `comparatorIntegrationTicks` | `long` | `integrationTicksTotal` | `getLong` |
 | `comparatorOverrangeRefusals` | `long` | `overrangeRefusals` | `getLong` |
 | `comparatorLastSystematicFloor` | `double` | `lastSystematicFloorS2` | `getDouble` (live ticks recompute it each `integratePoweredTick`) |
-| `comparatorLastWindowResidual` | `double` | `lastWindowResidualS2` (`NaN` before first completed window) | `hasKey` guard: `getDouble` when present, else `Double.NaN` (`TileComparatorController.java:1302-1303`); JSON probes report `NaN` as `null` |
+| `comparatorLastWindowResidual` | `double` | `lastWindowResidualS2` (`NaN` before first completed window) | `hasKey` guard: `getDouble` when present, else `Double.NaN` (`TileComparatorController.java:1903-1904`); JSON probes report `NaN` as `null` |
 
 **Never written to NBT (transient, deliberately reset on load):** `windowElapsedTicks`,
 `lastIntegratedSpaceTick`, `plannedWindowTicks` — cleared by `resetWindowProgress()` at the end of
-`readFromNBT` (`TileComparatorController.java:1306,569-573`), so an unloaded or offline interval is never credited as integration
-(C37 `CMP-11`). Formation geometry (`referenceArmPos`, `measurementArmPos`, `baselineM`,
+`readFromNBT` (`TileComparatorController.java:1907,651-655`), so an unloaded or offline interval is never credited as integration
+(C37 `CMP-11`) — and the TRIGGERED mode's whole trigger state — `triggerRing`, `lastRingSpaceTick`,
+`triggeredWindowRunning`, `triggerReferenceB`, `triggerStartSpaceTick`, `lastClosedSpaceTick` —
+cleared by `resetTriggerState()` in the same place (`TileComparatorController.java:1908,663-669`): no saved ring is ever
+replayed and no refractory survives a reload. Formation geometry (`referenceArmPos`, `measurementArmPos`, `baselineM`,
 `isolationUnits`, `rangeModules`, `partChunkAbsent`), `linkedHatches`, `operatingStatus` (fresh tile
-default `"UNFORMED"`, `TileComparatorController.java:148`) and `ticksSinceStructureCheck` (set to `0` at `TileComparatorController.java:1307` to force a fresh
-`attemptCompleteStructure` on the first `update`, `TileComparatorController.java:398-403`) are not persisted either: structure
+default `"UNFORMED"`, `TileComparatorController.java:170`) and `ticksSinceStructureCheck` (set to `0` at `TileComparatorController.java:1909` to force a fresh
+`attemptCompleteStructure` on the first `update`, `TileComparatorController.java:472-477`) are not persisted either: structure
 state is re-measured from real blocks on load/first tick. `completeStructure` itself rides libVulpes
 `TileMultiBlock`'s own NBT via `super.writeToNBT`/`super.readFromNBT`.
+
+**Forge chunk-ticket `ModData` (not tile NBT):** while a controller holds its chunks,
+`forceHoldChunks` writes `comparatorHold` (`boolean`, `true`), `dim`, `x`, `y`, `z` (the controller's
+position) and the forced chunk box `minCx`/`maxCx`/`minCz`/`maxCz` into the `ForgeChunkManager`
+ticket's `ModData` compound — the `forcedchunks.dat` store (`TileComparatorController.java:1209-1250`,
+writes at `:1223-1231`). On a restart `WorldEvents#ticketsLoaded` re-forces the persisted box and
+parks the ticket with `ServerState` for the controller to adopt once its own chunk loads
+(`WorldEvents.java:18-52`); the tile's NBT never carries a hold.
+
+## Wireless transceiver record slot
+
+Root compound of `TileWirelessTransceiver`. Beside the data-buffer keys the wirelessdata bullet
+above lists, one key carries the docked measurement carrier.
+
+| key | NBT type | written | read / absent-key behaviour |
+|---|---|---|---|
+| `recordCarrier` | `NBTTagCompound` (`ItemStack.writeToNBT`: `id`, `Count`, `Damage`, optional `tag` holding `heldMeasurements`) | only while the slot is non-empty; `removeTag` when empty (`TileWirelessTransceiver.java:501-504`) | `hasKey` guard: `new ItemStack(nbt.getCompoundTag(...))` when present, else `ItemStack.EMPTY` (`TileWirelessTransceiver.java:485-486`) — reload never fabricates or drops a docked carrier |
 
 ## Ship thermal keys
 

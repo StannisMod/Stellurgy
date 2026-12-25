@@ -3,6 +3,7 @@ package dev.stannismod.stellurgy.test.client;
 import com.google.gson.JsonObject;
 import dev.stannismod.stellurgy.test.*;
 import dev.stannismod.stellurgy.test.contract.LegacyWitness;
+import dev.stannismod.stellurgy.test.contract.ServerOnly;
 import dev.stannismod.stellurgy.test.contract.Pins;
 import dev.stannismod.stellurgy.test.contract.RedWitness;
 import dev.stannismod.stellurgy.test.contract.Wait;
@@ -825,6 +826,18 @@ public class VSShipEntryClientGroupTest extends AbstractSharedVsClientTest {
         // tilt. The lift is asserted, including that the craft came up level.
         liftClearOfThePad(shipUuid, PAD_CLEARANCE_BLOCKS);
 
+        // The lift's own cruise hold can be disarmed on the first unparked physics step after teleport:
+        // rigid teleport parks the ship before physics adopts the written pose, and the collider's
+        // accumulated support from the pad is read by the controller before post-collision applies the
+        // teleport and clears velocity, so the touchdown rule fires once in open air and clears
+        // stationKeeping. Those stale contacts and the adoption have both run during the lift's own
+        // unparked ticks; re-arming the zero cruise now arms a hover that nothing stale can disarm, and
+        // a short window brakes the fall already picked up before anyone measures a resting altitude.
+        String hoverArmed = arrange("stellurgytest vs ff-cruise-by-id 0 " + shipUuid + " 0 0 0").raw();
+        scenario().requireArranged("re-arming hover after lift clearance must resolve the flight"
+                + " computer: " + hoverArmed, Reply.of(hoverArmed).boolOr("afcResolved", false));
+        settleHoverWindow();
+
         // Board post-assembly (the proven path - boarding variants have their own test).
         SeatMount mountInfo = SeatMount.onShip(c -> arrange(c).raw(), 0, shipUuid);
         long seatMark = clientEvents().mark();
@@ -835,6 +848,17 @@ public class VSShipEntryClientGroupTest extends AbstractSharedVsClientTest {
                 SEAT_LINK_BUDGET_TICKS, " | server said: " + mount);
 
         return shipUuid;
+    }
+
+    @Wait(shape = Wait.Shape.WINDOW, at = "GameTicks.advanceWorld(serverClient(), 0, 30);",
+            why = "a hover braking the residual fall velocity left by lift clearance settles over physics"
+                    + " steps and publishes no completion record; thirty server ticks are 1.5 seconds of"
+                    + " game time, and more ticks only add held hover ticks")
+    @ServerOnly(at = "GameTicks.advanceWorld(serverClient(), 0, 30);",
+            why = "the hover is integrated on the server's ship world; the resting altitude read afterwards"
+                    + " is the server's own ship report")
+    private void settleHoverWindow() throws Exception {
+        GameTicks.advanceWorld(serverClient(), 0, 30);
     }
 
     private String assembleFixture(FixtureSite site, String variant) throws Exception {

@@ -1672,6 +1672,15 @@ public class MotionIntentGroupTest extends AbstractSharedServerTest {
             AssembledCraft target = build(plot().inDimension(spaceDim).site(), "with-pilot-seat",
                     "the ship it is sent to, on the far side of the shell's edge");
             built.add(target.durable);
+            // Unlike an empty cell's void, this cell holds a body: StellurgyWorldGravity pulls the fresh
+            // hull radially (mostly sideways from this launchpad) while build waits for its usable link,
+            // so it slides on the pad and tips against it before build returns. Straighten it on the
+            // controller's zero-velocity identity-attitude hold before measuring an unrotated reach.
+            Reply straighten = arrange("stellurgytest vs point-at " + spaceDim + " "
+                    + target.afcX + " " + target.afcY + " " + target.afcZ + " 1 0 0 0");
+            requireArranged("the target's identity attitude hold must be accepted: " + straighten,
+                    straighten.bool("commanded"));
+            straightenTargetWindow();
             double targetReach = hullReach(spaceDim, target.physicsId, "the target");
 
             // Where the body is, from where the craft entered: its centre, and the two places either side.
@@ -1865,6 +1874,14 @@ public class MotionIntentGroupTest extends AbstractSharedServerTest {
      * {@link #AT_REST_WINDOW_TICKS} apart on the server's clock, and the verdict is how far it went
      * per tick that actually passed.
      */
+    @Wait(shape = Wait.Shape.WINDOW, at = "GameTicks.advance(client(), GameTicks.server(), 60);",
+            why = "an attitude slewing to identity under torque and damping converges over physics steps"
+                    + " and publishes no completion record; sixty server ticks are three seconds of game"
+                    + " time at twenty ticks a second, and longer only adds held ticks")
+    private void straightenTargetWindow() throws Exception {
+        GameTicks.advance(client(), GameTicks.server(), 60);
+    }
+
     @Wait(shape = Wait.Shape.WINDOW, at = "return Window.over(",
             why = "rest is the absence of motion over time after the arrival; the arrival record says the craft"
                     + " was at rest when it was posted, not that it stays so, and nothing is published per tick")

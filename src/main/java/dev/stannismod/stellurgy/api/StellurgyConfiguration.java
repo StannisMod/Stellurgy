@@ -283,6 +283,12 @@ public class StellurgyConfiguration {
     public static final int DEFAULT_COMPARATOR_MAX_BASELINE_BLOCKS = 16;
     /** Default of {@link #comparatorArmMassKg}: 1 kg per stated proof-mass component. */
     public static final double DEFAULT_COMPARATOR_ARM_MASS_KG = 1.0d;
+    /** Default of {@link #comparatorTriggerRingTicks}: 150 environment ticks (540 physical seconds of baseline). */
+    public static final int DEFAULT_COMPARATOR_TRIGGER_RING_TICKS = 150;
+    /** Default of {@link #comparatorTriggerRelativeThreshold}: 5% fractional local field deviation from baseline. */
+    public static final double DEFAULT_COMPARATOR_TRIGGER_RELATIVE_THRESHOLD = 0.05d;
+    /** Default of {@link #comparatorTriggerRefractoryTicks}: 100 environment ticks (360 physical seconds). */
+    public static final int DEFAULT_COMPARATOR_TRIGGER_REFRACTORY_TICKS = 100;
 
     /**
      * Base classical-tide leakage fraction before reference-arm isolation (dimensionless, 0..1).
@@ -318,6 +324,36 @@ public class StellurgyConfiguration {
     /** RF drawn from the controller's battery on each powered game tick of an integration window. */
     @ConfigProperty
     public int comparatorPowerPerTickRF = DEFAULT_COMPARATOR_POWER_PER_TICK_RF;
+    /**
+     * Size of the transient pre-trigger baseline ring buffer in consecutive environment ticks, and
+     * minimum number of consecutive samples required before TRIGGERED mode can arm. In play: 150
+     * environment ticks is 540 s of physical pre-trigger baseline at 3.6 s/tick (7.5 real seconds at
+     * 20 TPS) — short enough to refill quickly after a power cut or reload, yet long enough against a
+     * ~1000-tick substorm rise that its trailing mean still measures the quiet baseline (a 20-tick ring
+     * follows a sine-squared rise so closely its mean deviation stays near 3%, under the 5% default
+     * threshold). Not persisted.
+     */
+    @ConfigProperty
+    public int comparatorTriggerRingTicks = DEFAULT_COMPARATOR_TRIGGER_RING_TICKS;
+    /**
+     * Fractional deviation of local {@code |B|} from the pre-trigger baseline mean that arms a
+     * TRIGGERED window ({@code |B − mean|/mean >= threshold}, dimensionless 0..1). Release is at half
+     * this value (Schmitt hysteresis). In play: 5% sits far above quiet field drift over a 540 s baseline
+     * yet fires early in a substorm — at the Earth-like off-centre sheet neighbourhood an event lifts
+     * {@code |B|} by well over 100%, crossing 5% within about a tenth of the event. Setting 0 makes the
+     * trigger sensitive to ANY non-zero deviation (noise included); it is a sensitivity setting, not a
+     * disable switch — recording is turned off on the instrument itself.
+     */
+    @ConfigProperty
+    public double comparatorTriggerRelativeThreshold = DEFAULT_COMPARATOR_TRIGGER_RELATIVE_THRESHOLD;
+    /**
+     * Quiet environment-tick interval after a triggered window closes (or aborts at zero dwell) before
+     * another window may arm, dimensionless count of environment ticks. In play: 100 environment ticks
+     * (360 s) lets the sheet relax after one event so one substorm's tail is not split into a train of
+     * tiny fragments; pre-trigger baseline must refill afterwards too.
+     */
+    @ConfigProperty
+    public int comparatorTriggerRefractoryTicks = DEFAULT_COMPARATOR_TRIGGER_REFRACTORY_TICKS;
     /** Internal battery capacity of the controller in RF. */
     @ConfigProperty
     public int comparatorBatteryCapacityRF = DEFAULT_COMPARATOR_BATTERY_CAPACITY_RF;
@@ -1249,6 +1285,9 @@ public class StellurgyConfiguration {
         stellurgyConfig.comparatorBatteryCapacityRF = config.get(COMPARATOR, "comparatorBatteryCapacityRF", DEFAULT_COMPARATOR_BATTERY_CAPACITY_RF, "Internal energy buffer capacity of the comparator controller in Forge Energy (100000 FE holds 5000 ticks at the default 20 FE/tick draw).", 1, Integer.MAX_VALUE).getInt();
         stellurgyConfig.comparatorMaxBaselineBlocks = config.get(COMPARATOR, "comparatorMaxBaselineBlocks", DEFAULT_COMPARATOR_MAX_BASELINE_BLOCKS, "Largest distance in blocks of the measurement arm behind the controller along its facing. The reference arm is one block in front, so baseline in metres is this distance plus one (default max 17 m baseline, minimum 3 m).", 2, 64).getInt();
         stellurgyConfig.comparatorArmMassKg = config.get(COMPARATOR, "comparatorArmMassKg", DEFAULT_COMPARATOR_ARM_MASS_KG, "Mass in kilograms of each stated proof-mass component at +/- baseline/2 in the apparatus self-tide bias budget (C33 DIFF-6). It fills only the record's matterSystematic condition and never changes the reading value. 0 states no proof-mass model.", 0.0, 1e6).getDouble();
+        stellurgyConfig.comparatorTriggerRingTicks = config.get(COMPARATOR, "comparatorTriggerRingTicks", DEFAULT_COMPARATOR_TRIGGER_RING_TICKS, "Consecutive environment ticks held in the transient pre-trigger baseline ring and required before TRIGGERED mode arms (one environment tick is 3.6 s, so 150 ticks = 540 s of baseline; sized against the ~1000-tick substorm duration so the ring mean still tracks quiet field at the default 0.05 threshold). Not saved to NBT; refilled from live consecutive samples after reload, power loss or clock jump.", 1, 1000).getInt();
+        stellurgyConfig.comparatorTriggerRelativeThreshold = config.get(COMPARATOR, "comparatorTriggerRelativeThreshold", DEFAULT_COMPARATOR_TRIGGER_RELATIVE_THRESHOLD, "Fractional deviation |B - mean|/mean from the pre-trigger local field baseline that starts a TRIGGERED window. Release is at half this fraction. Default 0.05 fires on substorm-scale local field changes well above quiet drift. A sensitivity setting, not an off switch — 0 makes any non-zero deviation trigger; stop recording on the instrument via its plan mode or enable switch.", 0.0, 1.0).getDouble();
+        stellurgyConfig.comparatorTriggerRefractoryTicks = config.get(COMPARATOR, "comparatorTriggerRefractoryTicks", DEFAULT_COMPARATOR_TRIGGER_REFRACTORY_TICKS, "Environment ticks of quiet after a triggered window closes (or aborts) before TRIGGERED mode may arm again (100 ticks = 360 s at 3.6 s/tick), preventing one event from fragmenting into back-to-back windows.", 0, 100000).getInt();
 
         //Load laser dimid blacklists
         for (String s : str) {

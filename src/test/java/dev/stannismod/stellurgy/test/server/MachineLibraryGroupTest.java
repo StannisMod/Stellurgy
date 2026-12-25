@@ -976,4 +976,79 @@ public class MachineLibraryGroupTest extends AbstractSharedServerTest {
                         + recipeTime + " ticks) — the first motor's multiplier must not still be applied",
                 quarterTime, machine(reactor).reply().integer("totalProgress"));
     }
+
+    // ── Survival recipes of the hatch variants ───────────────────────────────────
+
+    /**
+     * Every hatch variant is craftable: for each of the four metadata variants — 0 item input,
+     * 1 item output, 2 fluid input, 3 fluid output — exactly one registered shaped recipe
+     * outputs `libvulpes:hatch` at that metadata with a positive output count, chest or bucket
+     * over a structure machine, so no hatch variant is creative-only.
+     *
+     * <p>Contract: fails if any variant's shaped sheet stops registering (a folder the loader
+     * never scans, a respelled result or a broken key registers nothing and changes no census
+     * row) or gains a second recipe. Registry census reads after a real boot, one pass, no
+     * waits.</p>
+     */
+    @Pins("INV-LVP-40")
+    @RedWitness(member = "assets/stellurgy/recipes/libvulpes/inputhatch.json#result",
+            at = "\"type\": \"minecraft:crafting_shaped\",",
+            replacedBy = "\"type\": \"minecraft:crafting_shapeless\",",
+            fails = "a hatch variant is not craftable from a registered shaped recipe",
+            on = "2026-12-23")
+    @Test
+    public void hatchShapedRecipesProduceEachMetaVariant() throws Exception {
+        for (int meta = 0; meta <= 3; meta++) {
+            Reply census = read("stellurgytest registry recipes libvulpes:hatch " + meta);
+            assertTrue("a hatch variant is not craftable from a registered shaped recipe — the meta "
+                    + meta + " census probe errored: " + census, census.ok());
+            assertEquals("a hatch variant is not craftable from a registered shaped recipe — meta "
+                    + meta + " has " + census.integerOr("recipes", -1) + " recipe(s), exactly one"
+                    + " expected: " + census, 1, census.integerOr("recipes", -1));
+            assertEquals("a hatch variant is not craftable from a registered shaped recipe — meta "
+                    + meta + " has " + census.integerOr("shapedRecipes", -1) + " shaped recipe(s),"
+                    + " the one expected: " + census, 1, census.integerOr("shapedRecipes", -1));
+            assertEquals("a hatch variant is not craftable from a registered shaped recipe — meta "
+                    + meta + " outputs a batch of " + census.integerOr("outputCount", -1) + ", a"
+                    + " positive count expected: " + census, 1, census.integerOr("outputCount", -1));
+        }
+        Reply lookup = read("stellurgytest registry lookup libvulpes:hatch");
+        assertTrue("a hatch variant is not craftable from a registered shaped recipe — the lookup"
+                + " probe errored: " + lookup, lookup.ok());
+        assertTrue("a hatch variant is not craftable from a registered shaped recipe — no registered"
+                + " recipe resolves to the hatch item: " + lookup, lookup.bool("craftable"));
+    }
+
+    /**
+     * KNOWN BUG, pinned as it stands: the four hatch recipe files each concatenate two top-level
+     * JSON objects — the shaped recipe first, a shapeless one-item meta-conversion second — and
+     * the recipe loader reads one object per file, silently ignoring the trailing bytes. The
+     * shaped recipes register; the four shapeless conversions between hatch variants do not, so a
+     * player who crafted the wrong variant must craft another instead of converting. This pins
+     * the present state — zero shapeless recipes for every variant, read against the positive
+     * control of the one shaped recipe — and goes red the day the files are split into
+     * single-object sheets and the conversions start registering.
+     */
+    @Pins("INV-LVP-40")
+    @RedWitness(member = "assets/stellurgy/recipes/libvulpes/inputhatch.json#result",
+            at = "\"data\": 0 } } { \"type\": \"minecraft:crafting_shapeless\",",
+            replacedBy = "\"data\": 4 } } { \"type\": \"minecraft:crafting_shapeless\",",
+            fails = "the hatch shapeless meta conversions are not pinned as they stand",
+            on = "2026-12-23")
+    @Test
+    public void hatchShapelessMetaConversionsAreCurrentlyDropped() throws Exception {
+        for (int meta = 0; meta <= 3; meta++) {
+            Reply census = read("stellurgytest registry recipes libvulpes:hatch " + meta);
+            assertTrue("the hatch shapeless meta conversions are not pinned as they stand — the meta "
+                    + meta + " census probe errored: " + census, census.ok());
+            assertEquals("the hatch shapeless meta conversions are not pinned as they stand — the"
+                    + " positive control breaks: meta " + meta + " has "
+                    + census.integerOr("shapedRecipes", -1) + " shaped recipe(s), the one expected: "
+                    + census, 1, census.integerOr("shapedRecipes", -1));
+            assertEquals("the hatch shapeless meta conversions are not pinned as they stand — meta "
+                    + meta + " has " + census.integerOr("shapelessRecipes", -1) + " shapeless"
+                    + " recipe(s) registered, none expected while the loader drops the trailing"
+                    + " object: " + census, 0, census.integerOr("shapelessRecipes", -1));
+        }
+    }
 }

@@ -1,0 +1,30 @@
+{
+    "type": "minecraft:crafting_shaped",
+    "pattern": [
+        "psp",
+        "cmc",
+        "psp"
+    ],
+    "key": {
+        "p": {
+            "type": "forge:ore_dict",
+            "ore": "plateSteel"
+        },
+        "s": {
+            "type": "forge:ore_dict",
+            "ore": "stickSteel"
+        },
+        "c": {
+            "type": "forge:ore_dict",
+            "ore": "coilCopper"
+        },
+        "m": {
+            "item": "libvulpes:motor",
+            "data": 0
+        }
+    },
+    "result": {
+        "item": "stellurgy:reactionwheel",
+        "count": 1
+    }
+}

@@ -17,6 +17,7 @@ import dev.stannismod.stellurgy.environment.PlanetEnvironment;
 import dev.stannismod.stellurgy.environment.PlanetaryDipole;
 import dev.stannismod.stellurgy.environment.SaddlePredicate;
 import dev.stannismod.stellurgy.environment.SolarDay;
+import dev.stannismod.stellurgy.environment.TailEventModel;
 import dev.stannismod.stellurgy.environment.Trajectory;
 import dev.stannismod.stellurgy.environment.TwoBodySaddle;
 import dev.stannismod.stellurgy.api.satellite.SatelliteOrbit;
@@ -41,6 +42,7 @@ import org.joml.Vector3d;
 import org.joml.Vector3dc;
 import org.junit.Test;
 
+import java.util.ArrayList;
 import java.util.Collections;
 import java.util.List;
 import java.util.Objects;
@@ -54,8 +56,8 @@ import static org.junit.Assert.fail;
 
 /**
  * The laws of the environment query (`environment`): INV-ENV-01..08, and of a body's turn and day:
- * MECH-ENV-06..07, its gravity family and saddle MECH-ENV-08..09, its magnetotail MECH-ENV-10..11,
- * and the chain its wiring names MECH-ENV-12.
+ * MECH-ENV-06..07, its gravity family and saddle MECH-ENV-08..09, its magnetotail MECH-ENV-10..11
+ * and its stochastic tail events BODY-20..22, and the chain its wiring names MECH-ENV-12.
  *
  * <p>Where the law is about the sample's own arithmetic, every body is built by this test from
  * physical inputs it states — Earth's real eccentric dipole where the law is about Earth, bodies
@@ -721,16 +723,16 @@ public class PlanetEnvironmentLawsTest {
      * constant that drifted from them would miss however self-consistent it stayed.
      */
     @Pins("MECH-ENV-10")
-    @RedWitness(member = "MagnetotailDerivation#derive",
-            at = "double lengthM = LENGTH_SCALE_M * Math.pow(noseM, LENGTH_EXPONENT);",
-            replacedBy = "double lengthM = 2d * noseM;",
-            fails = "MECH-ENV-10: the Earth-like tail's reach", on = "2026-12-20")
+    @RedWitness(member = "MagnetotailDerivation#lengthMOfNose",
+            at = "return LENGTH_SCALE_M * Math.pow(noseM, LENGTH_EXPONENT);",
+            replacedBy = "return 2d * noseM;",
+            fails = "MECH-ENV-10: the Earth-like tail's reach", on = "2026-12-23")
     @Test
     public void theTailsReachIsTheTwoAnchoredFit() {
         Optional<PlanetaryDipole> earthlike = MagnetosphereDerivation.derive(1d, 1d, DAY_TICKS,
                 false, true, 1d, 1L);
         assertTrue("arrangement: the Earth-like bulk derives a dipole", earthlike.isPresent());
-        Optional<Magnetotail> tail = MagnetotailDerivation.derive(earthlike.get(), starOneAuAlongX());
+        Optional<Magnetotail> tail = MagnetotailDerivation.derive(earthlike.get(), starOneAuAlongX(), 1L, 0d, 3.6d);
         assertTrue("arrangement: the Earth-like dipole rises above its surface", tail.isPresent());
         double nose = tailStart(tail.get(), EARTH_RADIUS_M, 20d * EARTH_RADIUS_M);
         assertEquals("MECH-ENV-10: the Earth-like nose, where the tail begins",
@@ -745,7 +747,7 @@ public class PlanetEnvironmentLawsTest {
         Optional<PlanetaryDipole> jupiterlike = MagnetosphereDerivation.derive(318d, 11.2d, 9_840L,
                 true, true, 5.2d, 1L);
         assertTrue("arrangement: the Jupiter-like bulk derives a dipole", jupiterlike.isPresent());
-        Optional<Magnetotail> giant = MagnetotailDerivation.derive(jupiterlike.get(), starOneAuAlongX());
+        Optional<Magnetotail> giant = MagnetotailDerivation.derive(jupiterlike.get(), starOneAuAlongX(), 1L, 0d, 3.6d);
         assertTrue("arrangement: the Jupiter-like dipole rises above its surface", giant.isPresent());
         assertEquals("MECH-ENV-10: the Jupiter-like nose, where the tail begins",
                 39.30933329436018d * jupiterRadiusM,
@@ -768,15 +770,15 @@ public class PlanetEnvironmentLawsTest {
      */
     @Pins("MECH-ENV-10")
     @RedWitness(member = "Magnetotail#at",
-            at = "double tanh = Math.tanh(sheetCoordinate / sheetHalfThicknessM);",
-            replacedBy = "double tanh = Math.tanh(sheetCoordinate / sheetHalfThicknessM / 4d);",
+            at = "double tanh = Math.tanh(sheetCoordinate / effectiveHalfThicknessM);",
+            replacedBy = "double tanh = Math.tanh(sheetCoordinate / effectiveHalfThicknessM / 4d);",
             fails = "MECH-ENV-10: the lobe field's magnitude four half-thicknesses from the sheet",
             on = "2026-12-20")
     @Test
     public void theTailsFieldAndPlasmaAreTheSheetItDrags() {
         PlanetaryDipole dipole = PlanetaryDipole.of(7.72e22d, new Vector3d(0d, 0d, 1d), new Vector3d(),
                 EARTH_RADIUS_M, 0d, 2e-9d);
-        Optional<Magnetotail> tail = MagnetotailDerivation.derive(dipole, starOneAuAlongX());
+        Optional<Magnetotail> tail = MagnetotailDerivation.derive(dipole, starOneAuAlongX(), 1L, 0d, 3.6d);
         assertTrue("arrangement: the dipole rises above its surface", tail.isPresent());
         double nose = tailStart(tail.get(), EARTH_RADIUS_M, 20d * EARTH_RADIUS_M);
 
@@ -832,7 +834,7 @@ public class PlanetEnvironmentLawsTest {
     public void theTailIsAbsentOutsideItsReachAndWhereNoStarLightsIt() {
         PlanetaryDipole dipole = PlanetaryDipole.of(7.72e22d, new Vector3d(0d, 0d, 1d), new Vector3d(),
                 EARTH_RADIUS_M, 0d, 2e-9d);
-        Optional<Magnetotail> tail = MagnetotailDerivation.derive(dipole, starOneAuAlongX());
+        Optional<Magnetotail> tail = MagnetotailDerivation.derive(dipole, starOneAuAlongX(), 1L, 0d, 3.6d);
         assertTrue("arrangement: the dipole rises above its surface", tail.isPresent());
         double nose = 9.44343186116869d * EARTH_RADIUS_M;
         Vector3dc axis = new Vector3d(0d, 0d, 1d);
@@ -844,7 +846,7 @@ public class PlanetEnvironmentLawsTest {
         assertTrue("INV-ENV-08: wider than the tail's radius, no tail", !tail
                 .get().at(new Vector3d(-20d * EARTH_RADIUS_M, 0d, 3d * nose), 0L, axis).isPresent());
 
-        Optional<Magnetotail> unlit = MagnetotailDerivation.derive(dipole, tick -> new Vector3d());
+        Optional<Magnetotail> unlit = MagnetotailDerivation.derive(dipole, tick -> new Vector3d(), 1L, 0d, 3.6d);
         assertTrue("arrangement: a starless tail is still derived — its axis is what is missing",
                 unlit.isPresent());
         assertTrue("INV-ENV-08: no star to drag the tail, no tail", !unlit
@@ -852,7 +854,7 @@ public class PlanetEnvironmentLawsTest {
 
         PlanetaryDipole poleOn = PlanetaryDipole.of(7.72e22d, new Vector3d(1d, 0d, 0d), new Vector3d(),
                 EARTH_RADIUS_M, 0d, 2e-9d);
-        Optional<Magnetotail> axial = MagnetotailDerivation.derive(poleOn, starOneAuAlongX());
+        Optional<Magnetotail> axial = MagnetotailDerivation.derive(poleOn, starOneAuAlongX(), 1L, 0d, 3.6d);
         assertTrue("arrangement: the pole-on dipole rises above its surface", axial.isPresent());
         assertTrue("INV-ENV-08: a pole-on body's tail has no sheet to face", !axial
                 .get().at(new Vector3d(-20d * EARTH_RADIUS_M, 0d, 0d), 0L, new Vector3d(1d, 0d, 0d))
@@ -878,7 +880,7 @@ public class PlanetEnvironmentLawsTest {
     public void theSamplesFieldIsTheDipoleAndTheTailTogether() {
         PlanetaryDipole dipole = PlanetaryDipole.of(7.72e22d, new Vector3d(0d, 0d, 1d), new Vector3d(),
                 EARTH_RADIUS_M, 0d, 2e-9d);
-        Optional<Magnetotail> tail = MagnetotailDerivation.derive(dipole, starOneAuAlongX());
+        Optional<Magnetotail> tail = MagnetotailDerivation.derive(dipole, starOneAuAlongX(), 1L, 0d, 3.6d);
         assertTrue("arrangement: the dipole rises above its surface", tail.isPresent());
         PlanetEnvironment magnetOnly = PlanetEnvironment.of(Optional.of(dipole), Optional.empty(),
                 Optional.empty(), DAY_TICKS, 0d);
@@ -1224,7 +1226,7 @@ public class PlanetEnvironmentLawsTest {
     public void onePredicateAnswersBothSidesItIsGiven() {
         PlanetaryDipole dipole = PlanetaryDipole.of(7.72e22d, new Vector3d(0d, 0d, 1d), new Vector3d(),
                 EARTH_RADIUS_M, 0d, 2e-9d);
-        Optional<Magnetotail> tail = MagnetotailDerivation.derive(dipole, starOneAuAlongX());
+        Optional<Magnetotail> tail = MagnetotailDerivation.derive(dipole, starOneAuAlongX(), 1L, 0d, 3.6d);
         assertTrue("arrangement: the dipole rises above its surface", tail.isPresent());
         GravityFamily mirrored = GravityFamily.of(MU_EARTH_DE440, Collections.singletonList(
                 GravityCompanion.fixed(MU_LUNA_DE440, new Vector3d(-EARTH_LUNA_SEPARATION_M, 0d, 0d))));
@@ -1270,7 +1272,7 @@ public class PlanetEnvironmentLawsTest {
     public void theTailPredicateTakesTheSheetsNeighbourhoodNotTheLobes() {
         PlanetaryDipole dipole = PlanetaryDipole.of(7.72e22d, new Vector3d(0d, 0d, 1d), new Vector3d(),
                 EARTH_RADIUS_M, 0d, 2e-9d);
-        Optional<Magnetotail> tail = MagnetotailDerivation.derive(dipole, starOneAuAlongX());
+        Optional<Magnetotail> tail = MagnetotailDerivation.derive(dipole, starOneAuAlongX(), 1L, 0d, 3.6d);
         assertTrue("arrangement: the dipole rises above its surface", tail.isPresent());
         PlanetEnvironment env = PlanetEnvironment.of(Optional.of(dipole), Optional.empty(),
                 Optional.of(tail.get()), DAY_TICKS, 0d);
@@ -1317,7 +1319,7 @@ public class PlanetEnvironmentLawsTest {
     public void theTailSiteMovesWithTheBodysTurn() {
         PlanetaryDipole tilted = PlanetaryDipole.of(7.72e22d, direction(45d, 0d), new Vector3d(),
                 EARTH_RADIUS_M, 0d, 2e-9d);
-        Optional<Magnetotail> tail = MagnetotailDerivation.derive(tilted, starOneAuAlongX());
+        Optional<Magnetotail> tail = MagnetotailDerivation.derive(tilted, starOneAuAlongX(), 1L, 0d, 3.6d);
         assertTrue("arrangement: the tilted dipole rises above its surface", tail.isPresent());
         PlanetEnvironment env = PlanetEnvironment.of(Optional.of(tilted), Optional.empty(),
                 Optional.of(tail.get()), DAY_TICKS, 0d);
@@ -1364,7 +1366,7 @@ public class PlanetEnvironmentLawsTest {
         Optional<PlanetaryDipole> jupiterlike = MagnetosphereDerivation.derive(318d, 11.2d, 9_840L,
                 true, true, 5.2d, 1L);
         assertTrue("arrangement: the Jupiter-like bulk derives a dipole", jupiterlike.isPresent());
-        Optional<Magnetotail> tail = MagnetotailDerivation.derive(jupiterlike.get(), starOneAuAlongX());
+        Optional<Magnetotail> tail = MagnetotailDerivation.derive(jupiterlike.get(), starOneAuAlongX(), 1L, 0d, 3.6d);
         assertTrue("arrangement: the Jupiter-like dipole rises above its surface", tail.isPresent());
         double jupiterRadiusM = 11.2d * EARTH_RADIUS_M;
         PlanetEnvironment env = PlanetEnvironment.of(Optional.of(jupiterlike.get()), Optional.empty(),
@@ -1376,5 +1378,330 @@ public class PlanetEnvironmentLawsTest {
         assertTrue("MECH-ENV-14: a giant's sheet column qualifies",
                 MagnetotailPredicate.qualifies(env.sample(
                         new Vector3d(-100d * jupiterRadiusM, 0d, 0d), 0L), 0.5d));
+    }
+
+    // ---- BODY-20..22: the tail's stochastic events ---------------------------------------------
+
+    /**
+     * BODY-20: the event rate is the two-anchored power law of the tail's length, read through the
+     * production derivation. Earth's {@code L = 100 R⊕} carries 4.8 events a day, the Jupiter-like
+     * {@code L = 9000 · 11.2 R⊕} one event per three days, and a longer tail substorms less often;
+     * a body's derived tail takes its rate from its own {@code L} through {@code deriveForBody} —
+     * one source, never a second law — and a non-positive or non-finite length is refused.
+     */
+    @Pins("BODY-20")
+    @RedWitness(member = "MagnetotailDerivation#eventRatePerSecond",
+            at = "return RATE_SCALE_PER_S * Math.pow(lengthM, RATE_EXPONENT);",
+            replacedBy = "return 2d * RATE_SCALE_PER_S * Math.pow(lengthM, RATE_EXPONENT);",
+            fails = "BODY-20: the Earth anchor's rate", on = "2026-12-23")
+    @Test
+    public void tailEventRateFollowsTheTwoLengthAnchors() {
+        double earthL = 100d * EARTH_RADIUS_M;
+        double giantL = 9000d * 11.2d * EARTH_RADIUS_M;
+        assertEquals("BODY-20: the Earth anchor's rate (4.8 events a day at L = 100 R⊕)",
+                4.8d / DAY_SECONDS, MagnetotailDerivation.eventRatePerSecond(earthL),
+                4.8d / DAY_SECONDS * 1e-9d);
+        assertEquals("BODY-20: the Jupiter-like anchor's rate (one event per three days)",
+                1d / 3d / DAY_SECONDS, MagnetotailDerivation.eventRatePerSecond(giantL),
+                1d / 3d / DAY_SECONDS * 1e-9d);
+        assertTrue("BODY-20: a longer tail substorms less often",
+                MagnetotailDerivation.eventRatePerSecond(giantL)
+                        < MagnetotailDerivation.eventRatePerSecond(earthL));
+
+        Optional<PlanetaryDipole> earthlike = MagnetosphereDerivation.derive(1d, 1d, DAY_TICKS,
+                false, true, 1d, 1L);
+        assertTrue("arrangement: the Earth-like bulk derives a dipole", earthlike.isPresent());
+        Optional<Magnetotail> tail = MagnetotailDerivation.deriveForBody(earthlike.get(),
+                starOneAuAlongX(), 5L, 3.6d);
+        assertTrue("arrangement: the Earth-like dipole rises above its surface", tail.isPresent());
+        double derivedL = tailMember(tail.get(), 20d * EARTH_RADIUS_M).coherentRegionScaleM();
+        assertEquals("BODY-20: a body's tail takes its rate from its own L",
+                MagnetotailDerivation.eventRatePerSecond(derivedL),
+                tail.get().events().ratePerSecond(), 0d);
+        assertEquals("BODY-20: the Earth-like body's derived rate is the anchor's",
+                4.8d / DAY_SECONDS, tail.get().events().ratePerSecond(),
+                4.8d / DAY_SECONDS * 1e-8d);
+
+        Optional<PlanetaryDipole> jupiterlike = MagnetosphereDerivation.derive(318d, 11.2d, 9_840L,
+                true, true, 5.2d, 1L);
+        assertTrue("arrangement: the Jupiter-like bulk derives a dipole", jupiterlike.isPresent());
+        Optional<Magnetotail> giant = MagnetotailDerivation.deriveForBody(jupiterlike.get(),
+                starOneAuAlongX(), 5L, 3.6d);
+        assertTrue("arrangement: the Jupiter-like dipole rises above its surface", giant.isPresent());
+        double giantDerivedL = tailMember(giant.get(), 100d * 11.2d * EARTH_RADIUS_M)
+                .coherentRegionScaleM();
+        assertEquals("BODY-20: the giant's tail takes its rate from its own L",
+                MagnetotailDerivation.eventRatePerSecond(giantDerivedL),
+                giant.get().events().ratePerSecond(), 0d);
+
+        for (double bad : new double[]{0d, -100d * EARTH_RADIUS_M, Double.NaN,
+                Double.POSITIVE_INFINITY}) {
+            try {
+                MagnetotailDerivation.eventRatePerSecond(bad);
+                fail("BODY-20: a non-positive or non-finite length must throw: " + bad);
+            } catch (IllegalArgumentException expected) {
+                assertTrue("BODY-20: the refusal names the length",
+                        expected.getMessage().contains("length"));
+            }
+        }
+    }
+
+    /**
+     * BODY-21: the schedule partitions exactly and survives reload. The same construction inputs
+     * built twice answer identically (a reload evaluates the same function, never a reroll); for
+     * every slicing — boundary-aligned cuts, interior cuts, the window's own ends, and the starts
+     * of real events — the starts in {@code [a, b)} and {@code [b, c)} are exactly the starts in
+     * {@code [a, c)}, including negative ticks; a zero-rate tail has no events, no liveness and no
+     * envelope anywhere; and a degenerate interval is empty.
+     */
+    @Pins("BODY-21")
+    @RedWitness(member = "TailEventModel#eventStartsBetween",
+            at = "if (s >= fromInclusive && s < toExclusive) {",
+            replacedBy = "if (s >= fromInclusive && s <= toExclusive) {",
+            fails = "BODY-21: the schedule partitions exactly", on = "2026-12-23")
+    @Test
+    public void tailEventSchedulePartitionsExactlyAndSurvivesReload() {
+        long q = 1000L;
+        double rate = 0.5d / (q * 3.6d);
+        TailEventModel model = TailEventModel.of(7L, rate, 3600d, 3.6d);
+        assertEquals("arrangement: the quantum is one thousand ticks", q, model.durationTicks());
+
+        TailEventModel reloaded = TailEventModel.of(7L, rate, 3600d, 3.6d);
+        for (long[] span : new long[][]{{-3L * q, 12L * q}, {0L, 5L * q}, {-12_345L, -1L},
+                {q - 5L, 2L * q + 7L}}) {
+            assertEquals("BODY-21: a reload evaluates the identical function on [" + span[0]
+                            + ", " + span[1] + ")", model.eventStartsBetween(span[0], span[1]),
+                    reloaded.eventStartsBetween(span[0], span[1]));
+        }
+
+        long lo = -3L * q;
+        long hi = 12L * q;
+        List<Long> whole = model.eventStartsBetween(lo, hi);
+        requireArranged("the span holds events to cut at (found " + whole.size() + ")",
+                !whole.isEmpty());
+        List<Long> cuts = new ArrayList<>();
+        for (long k = -3L; k <= 12L; k++) {
+            cuts.add(k * q);
+        }
+        cuts.add(lo + 1L);
+        cuts.add(lo + q / 2L);
+        cuts.add(0L);
+        cuts.add(hi - 1L);
+        cuts.addAll(whole);
+        for (Long cut : cuts) {
+            long b = cut;
+            List<Long> left = model.eventStartsBetween(lo, b);
+            List<Long> right = model.eventStartsBetween(b, hi);
+            List<Long> merged = new ArrayList<>(left);
+            merged.addAll(right);
+            Collections.sort(merged);
+            assertEquals("BODY-21: the schedule partitions exactly at cut " + b + " ("
+                    + left.size() + "+" + right.size() + " against " + whole.size() + ")",
+                    whole, merged);
+        }
+        // three consecutive slices of the same window
+        long c1 = lo + q / 2L;
+        long c2 = lo + q + 137L;
+        List<Long> triple = new ArrayList<>(model.eventStartsBetween(lo, c1));
+        triple.addAll(model.eventStartsBetween(c1, c2));
+        triple.addAll(model.eventStartsBetween(c2, hi));
+        Collections.sort(triple);
+        assertEquals("BODY-21: three consecutive slices partition the same window", whole, triple);
+        assertTrue("BODY-21: a degenerate interval is empty",
+                model.eventStartsBetween(c1, c1).isEmpty() && model.eventStartsBetween(c2, c1).isEmpty());
+
+        TailEventModel quiet = TailEventModel.of(7L, 0d, 3600d, 3.6d);
+        assertTrue("BODY-21: a zero-rate tail has no events anywhere",
+                quiet.eventStartsBetween(-10L * q, 10L * q).isEmpty());
+        assertTrue("BODY-21: a zero-rate tail is live nowhere",
+                !quiet.eventLiveAt(0L) && !quiet.eventLiveAt(-4_321L));
+        assertEquals("BODY-21: a zero-rate tail carries no envelope", 0d, quiet.envelopeAt(123L), 0d);
+    }
+
+    /**
+     * BODY-21: per-quantum counts follow the Poisson mean and variance in both draw paths. With
+     * one tick per quantum the starts themselves are the per-quantum counts; the small-mean leg
+     * (mu = 0.2, twenty thousand quanta) walks the Knuth product path and the large-mean leg
+     * (mu = 25, five thousand quanta) the transformed-rejection path, each held inside ten
+     * standard errors of its mean and variance.
+     */
+    @Pins("BODY-21")
+    @RedWitness(member = "TailEventModel#drawPoisson",
+            at = "double limit = Math.exp(-muPerQuantum);",
+            replacedBy = "double limit = Math.exp(-2d * muPerQuantum);",
+            fails = "BODY-21: the small-mu (Knuth) counts' mean is the quantum mean", on = "2026-12-23")
+    @Test
+    public void tailEventCountsFollowPoissonMeanAndVariance() {
+        int nSmall = 20_000;
+        double muSmall = 0.2d;
+        TailEventModel small = TailEventModel.of(11L, muSmall / 3.6d, 3.6d, 3.6d);
+        assertEquals("arrangement: the small-mean model's quantum is one tick", 1L,
+                small.durationTicks());
+        int[] countsSmall = new int[nSmall];
+        for (Long start : small.eventStartsBetween(0L, nSmall)) {
+            countsSmall[start.intValue()]++;
+        }
+        assertPoissonMeanAndVariance("small-mu (Knuth)", countsSmall, nSmall, muSmall);
+
+        int nLarge = 5_000;
+        double muLarge = 25d;
+        TailEventModel large = TailEventModel.of(13L, muLarge / 3.6d, 3.6d, 3.6d);
+        assertEquals("arrangement: the large-mean model's quantum is one tick", 1L,
+                large.durationTicks());
+        int[] countsLarge = new int[nLarge];
+        for (Long start : large.eventStartsBetween(0L, nLarge)) {
+            countsLarge[start.intValue()]++;
+        }
+        assertPoissonMeanAndVariance("large-mu (PTRS)", countsLarge, nLarge, muLarge);
+    }
+
+    /** Ten-standard-error bounds on a per-quantum count array's mean and sample variance. */
+    private static void assertPoissonMeanAndVariance(String label, int[] counts, int n, double mu) {
+        double sum = 0d;
+        for (int count : counts) {
+            sum += count;
+        }
+        double mean = sum / n;
+        double variance = 0d;
+        for (int count : counts) {
+            variance += (count - mean) * (count - mean);
+        }
+        variance /= (n - 1);
+        assertTrue("BODY-21: the " + label + " counts' mean is the quantum mean: mean " + mean
+                + " against mu " + mu, Math.abs(mean - mu) <= 10d * Math.sqrt(mu / n));
+        assertTrue("BODY-21: the " + label + " counts' variance is the quantum mean: variance "
+                + variance + " against mu " + mu,
+                Math.abs(variance - mu) <= 10d * Math.sqrt(2d * mu * mu / (n - 1)));
+    }
+
+    /**
+     * BODY-22: an event modulates the local profile without moving the structure. One hand-built
+     * Earth dipole, one quiet tail (rate 0) and one evented tail of the same geometry; an isolated
+     * event's start tick is live with a zero envelope, the envelope peaks at unity mid-event, and
+     * at that peak the sheet thins to half its quiet width, the lobe amplitude rises by the
+     * variability and the flow triples — each through the same sech² profile, against this test's
+     * own Harris arithmetic — while every structural scale the member reports is what the tail IS,
+     * a quiet tick of the evented tail is bit-identical to the zero-rate tail, and the sheet
+     * neighbourhood keeps qualifying through the event.
+     */
+    @Pins("BODY-22")
+    @RedWitness(verdict = "the sheet thins", member = "Magnetotail#at",
+            at = "double effectiveHalfThicknessM = sheetHalfThicknessM * (1d - 0.5d * envelope);",
+            replacedBy = "double effectiveHalfThicknessM = sheetHalfThicknessM;",
+            fails = "BODY-22: the sheet thins at envelope peak", on = "2026-12-23")
+    @RedWitness(verdict = "the lobe rises", member = "Magnetotail#at",
+            at = "double effectiveLobeFieldT = lobeFieldT * (1d + fieldVariability * envelope);",
+            replacedBy = "double effectiveLobeFieldT = lobeFieldT;",
+            fails = "BODY-22: the lobe amplitude rises with the envelope", on = "2026-12-23")
+    @RedWitness(verdict = "the flow quickens", member = "Magnetotail#at",
+            at = "double flowKmPerS = sheetFlowKmPerS * (1d + 2d * envelope) * sechSquared;",
+            replacedBy = "double flowKmPerS = sheetFlowKmPerS * (1d + envelope) * sechSquared;",
+            fails = "BODY-22: the sheet flow quickens with the envelope", on = "2026-12-23")
+    @Test
+    public void tailEnvelopeModulatesLocalProfileWithoutMovingStructuralScales() {
+        PlanetaryDipole dipole = PlanetaryDipole.of(7.72e22d, new Vector3d(0d, 0d, 1d), new Vector3d(),
+                EARTH_RADIUS_M, 0d, 2e-9d);
+        Optional<Magnetotail> quietTail = MagnetotailDerivation.derive(dipole, starOneAuAlongX(),
+                1L, 0d, 3.6d);
+        assertTrue("arrangement: the dipole rises above its surface", quietTail.isPresent());
+        double nose = tailStart(quietTail.get(), EARTH_RADIUS_M, 20d * EARTH_RADIUS_M);
+        double lobeField = 0.22d * 2d * 1e-7d * 7.72e22d / (nose * nose * nose);
+
+        long q = 1000L;
+        Optional<Magnetotail> evented = MagnetotailDerivation.derive(dipole, starOneAuAlongX(), 1L,
+                0.5d / (q * 3.6d), 3.6d);
+        assertTrue("arrangement: the evented tail derives", evented.isPresent());
+        assertEquals("arrangement: the event duration is one hour", 3600d,
+                evented.get().events().durationS(), 1e-9d);
+        assertEquals("arrangement: the quantum is one thousand ticks", q,
+                evented.get().events().durationTicks());
+
+        List<Long> starts = evented.get().events().eventStartsBetween(0L, 400L * q);
+        List<Long> isolated = new ArrayList<>();
+        for (Long start : starts) {
+            if (evented.get().events().eventStartsBetween(start - 2L * q, start + 3L * q).size() == 1) {
+                isolated.add(start);
+            }
+        }
+        requireArranged("the seeded schedule holds an isolated event (of " + starts.size()
+                + " starts)", !isolated.isEmpty());
+        long start = isolated.get(0);
+        long peak = start + q / 2L;
+        List<Long> quietTicks = new ArrayList<>();
+        for (long candidate = start - 2L * q;
+             candidate > start - 40L * q && quietTicks.size() < 5;
+             candidate -= q / 4L) {
+            if (!evented.get().events().eventLiveAt(candidate)) {
+                quietTicks.add(candidate);
+            }
+        }
+        requireArranged("a quiet tick stands clear of every event (checked from " + (start - 2L * q)
+                + " back)", !quietTicks.isEmpty());
+        long quietTick = quietTicks.get(0);
+
+        assertTrue("BODY-22: an event is live at its start tick",
+                evented.get().events().eventLiveAt(start));
+        assertEquals("BODY-22: an event's envelope at its start tick is zero", 0d,
+                evented.get().events().envelopeAt(start), 0d);
+        assertEquals("BODY-22: the envelope peaks at unity mid-event", 1d,
+                evented.get().events().envelopeAt(peak), 1e-12d);
+
+        double delta = tailMember(quietTail.get(), 20d * EARTH_RADIUS_M).sheetHalfThicknessM();
+        double variability = 4e-9d / lobeField;
+        double z = 0.3d * delta;
+        Vector3d point = new Vector3d(-20d * EARTH_RADIUS_M, 0d, z);
+        Vector3dc axis = new Vector3d(0d, 0d, 1d);
+        Optional<LocalMagnetotail> quietHere = quietTail.get().at(point, quietTick, axis);
+        Optional<LocalMagnetotail> eventedQuiet = evented.get().at(point, quietTick, axis);
+        Optional<LocalMagnetotail> eventedPeak = evented.get().at(point, peak, axis);
+        assertTrue("arrangement: the point is in the tail on all three reads",
+                quietHere.isPresent() && eventedQuiet.isPresent() && eventedPeak.isPresent());
+
+        assertEquals("BODY-22: a quiet tick of the evented tail is the zero-rate tail (field x)",
+                quietHere.get().field().x(), eventedQuiet.get().field().x(), 0d);
+        assertEquals("BODY-22: a quiet tick of the evented tail is the zero-rate tail (field y)",
+                quietHere.get().field().y(), eventedQuiet.get().field().y(), 0d);
+        assertEquals("BODY-22: a quiet tick of the evented tail is the zero-rate tail (field z)",
+                quietHere.get().field().z(), eventedQuiet.get().field().z(), 0d);
+        assertEquals("BODY-22: a quiet tick of the evented tail is the zero-rate tail (density)",
+                quietHere.get().plasmaDensityPerCm3(), eventedQuiet.get().plasmaDensityPerCm3(), 0d);
+        assertEquals("BODY-22: a quiet tick of the evented tail is the zero-rate tail (flow)",
+                quietHere.get().plasmaFlowKmPerS(), eventedQuiet.get().plasmaFlowKmPerS(), 0d);
+
+        double halfEff = delta * 0.5d;
+        double tanhPeak = Math.tanh(z / halfEff);
+        double sechSquaredPeak = 1d - tanhPeak * tanhPeak;
+        double lobeEff = lobeField * (1d + variability);
+        assertEquals("BODY-22: the sheet thins at envelope peak (the density blends across the"
+                        + " narrowed sheet)", 0.05d + 0.45d * sechSquaredPeak,
+                eventedPeak.get().plasmaDensityPerCm3(), 1e-9d);
+        assertEquals("BODY-22: the lobe amplitude rises with the envelope (the local field)",
+                lobeEff * tanhPeak, eventedPeak.get().field().x(), lobeEff * tanhPeak * 1e-9d);
+        assertEquals("BODY-22: the sheet flow quickens with the envelope",
+                300d * 3d * sechSquaredPeak, eventedPeak.get().plasmaFlowKmPerS(),
+                300d * 3d * sechSquaredPeak * 1e-9d);
+        assertTrue("BODY-22: the peak field stands well away from the quiet one (the event"
+                        + " actually modulates)",
+                Math.abs(eventedPeak.get().field().x() - eventedQuiet.get().field().x())
+                        > 0.2d * lobeField);
+
+        assertEquals("BODY-22: L is what the tail IS", eventedQuiet.get().coherentRegionScaleM(),
+                eventedPeak.get().coherentRegionScaleM(), 0d);
+        assertEquals("BODY-22: tau is what the tail IS", eventedQuiet.get().eventDurationS(),
+                eventedPeak.get().eventDurationS(), 0d);
+        assertEquals("BODY-22: delta is what the tail IS", eventedQuiet.get().sheetHalfThicknessM(),
+                eventedPeak.get().sheetHalfThicknessM(), 0d);
+        assertEquals("BODY-22: the variability is what the tail IS",
+                eventedQuiet.get().fieldVariability(), eventedPeak.get().fieldVariability(), 0d);
+        assertEquals("BODY-22: the structure matches the zero-rate tail's",
+                quietHere.get().coherentRegionScaleM(),
+                eventedPeak.get().coherentRegionScaleM(), 0d);
+
+        PlanetEnvironment env = PlanetEnvironment.of(Optional.of(dipole), Optional.empty(),
+                Optional.of(evented.get()), DAY_TICKS, 0d);
+        assertTrue("BODY-22: the sheet neighbourhood qualifies on the quiet tick",
+                MagnetotailPredicate.qualifies(env.sample(point, quietTick), 0.5d));
+        assertTrue("BODY-22: the sheet neighbourhood still qualifies at envelope peak",
+                MagnetotailPredicate.qualifies(env.sample(point, peak), 0.5d));
     }
 }

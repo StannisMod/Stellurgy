@@ -8,8 +8,12 @@ import dev.stannismod.stellurgy.test.contract.Pins;
 import dev.stannismod.stellurgy.test.contract.RedWitness;
 import org.junit.Test;
 
+import java.util.ArrayList;
+import java.util.List;
+
 import static dev.stannismod.stellurgy.test.ArrangementFailure.requireArranged;
 import static org.junit.Assert.assertEquals;
+import static org.junit.Assert.assertFalse;
 import static org.junit.Assert.assertNotNull;
 import static org.junit.Assert.assertTrue;
 
@@ -572,4 +576,526 @@ public class WirelessTransceiverContractTest extends AbstractSharedServerTest {
                 "stellurgytest pipe wireless-info " + DIM + " " + x + " " + Y + " " + Z));
     }
 
+    // ── CMP-24: the measurement record side-channel over live networks ──────────
+
+    /** A constant: the data stick carrier registry id (lowercased by ResourceLocation). */
+    private static final String STICK_ID = "stellurgy:dataunit";
+    /** A constant: the window-decided record type the comparator's own test mixin publishes. */
+    private static final String TYPE_WINDOW = "comparator_window_decided";
+    /** A constant: the record-copy exchange record type the wireless test mixin publishes. */
+    private static final String TYPE_COPY = "wireless_record_copied";
+    /** A constant: metres per chart block in the environment frame mapping (the comparator's own). */
+    private static final double METRES_PER_BLOCK = 250d;
+    /**
+     * The longest the scheduler leaves a record copy between two of its passes: the record cadence
+     * (20 scheduler ticks) inside the idle interval (20), with the cold interval (100) as the
+     * ceiling an aged network never reaches in one scenario, plus two read steps for the wait to
+     * notice the record. A deadline for a link, never a verdict.
+     */
+    private static final int RECORD_COPY_BUDGET = 100 + 20 + 2 * READ_STEP_TICKS;
+
+    /** One scenario's own cell slot world, its chunk tickets and the store folder it must drop. */
+    private static final class CellSlot {
+        final int dim;
+        final String cellKey;
+        final String storeName;
+        final List<String> chunks = new ArrayList<>();
+
+        CellSlot(int dim, String cellKey, String storeName) {
+            this.dim = dim;
+            this.cellKey = cellKey;
+            this.storeName = storeName;
+        }
+    }
+
+    /** A freshly minted slot world bound to dimension 0's own planet cell in the galactic lattice. */
+    private CellSlot openCellSlot() throws Exception {
+        Reply ci = read("stellurgytest space cell-info 0 0 0 0").requireOk();
+        String key = ci.textOr("dimCell", null);
+        requireArranged("dimension 0's planet cell must be in the galactic lattice",
+                key != null && !key.contains("."));
+        String[] parts = key.split("_");
+        long sx = Long.parseLong(parts[0]);
+        long sy = Long.parseLong(parts[1]);
+        long sz = Long.parseLong(parts[2]);
+        int dim = arrange("stellurgytest space pool-register 1").requireOk().intArray("dims")[0];
+        CellSlot slot = new CellSlot(dim, key, key);
+        Reply load = arrange("stellurgytest space load " + dim + " " + sx + " " + sy + " " + sz).requireOk();
+        requireArranged("the cell slot world must load", load.bool("present"));
+        requireArranged("the cell slot must bind to the requested cell",
+                key.equals(load.textOr("cellKey", null)));
+        return slot;
+    }
+
+    private void forceload(CellSlot slot, int xMin, int zMin, int xMax, int zMax) throws Exception {
+        for (int cx = xMin >> 4; cx <= (xMax >> 4); cx++) {
+            for (int cz = zMin >> 4; cz <= (zMax >> 4); cz++) {
+                String key = cx + " " + cz;
+                if (!slot.chunks.contains(key)) {
+                    arrange("stellurgytest chunk forceload " + slot.dim + " " + cx + " " + cz).requireOk();
+                    slot.chunks.add(key);
+                }
+            }
+        }
+    }
+
+    private void releaseTickets(CellSlot slot) throws Exception {
+        for (String key : new ArrayList<>(slot.chunks)) {
+            String[] parts = key.split(" ");
+            arrange("stellurgytest chunk release " + slot.dim + " " + parts[0] + " " + parts[1]).requireOk();
+        }
+        slot.chunks.clear();
+    }
+
+    private void closeCellSlot(CellSlot slot) throws Exception {
+        releaseTickets(slot);
+        arrange("stellurgytest space unload " + slot.dim).requireOk();
+        // The unload saves the world into the store folder named by the binding; drop it so the
+        // next scenario bound to the same cell inherits neither blocks nor tile NBT.
+        arrange("stellurgytest space delete-store " + slot.storeName).requireOk();
+    }
+
+    private void setBlock(CellSlot slot, int x, int y, int z, String id, int meta) throws Exception {
+        Reply r = arrange("stellurgytest block setmeta " + slot.dim + " " + x + " " + y + " " + z
+                + " " + id + " " + meta).requireOk();
+        requireArranged("staged block " + id + " at " + x + "," + y + "," + z, id.equals(r.text("block")));
+    }
+
+    /**
+     * The same primary body choice the controller makes from the probe's bodies: the heaviest
+     * frame-defining body, else the heaviest non-star.
+     */
+    private Reply primaryBodyOf(Reply bodies) {
+        Reply bestFraming = null;
+        Reply bestMassive = null;
+        for (Reply b : bodies.elements("bodies")) {
+            double mass = b.number("massEarths");
+            if (mass > 0d) {
+                if (b.bool("definesFrame") && (bestFraming == null
+                        || mass > bestFraming.number("massEarths"))) {
+                    bestFraming = b;
+                }
+                if (!"STAR".equals(b.text("kind")) && (bestMassive == null
+                        || mass > bestMassive.number("massEarths"))) {
+                    bestMassive = b;
+                }
+            }
+        }
+        Reply chosen = bestFraming != null ? bestFraming : bestMassive;
+        requireArranged("the cell must name a primary body with mass", chosen != null);
+        return chosen;
+    }
+
+    /**
+     * Stands the comparator that mints this scenario's recorded stick — controller, two arms and
+     * the beam between them on a SOUTH front, at the primary body's chart position offset 1e8 env
+     * metres along env X — and forms it once. This is arrangement, not a subject: the subject is
+     * what the wireless network does with the stick the machine records. Answers {cx, cy, cz}.
+     */
+    private int[] buildComparator(CellSlot slot) throws Exception {
+        Reply bodies = read("stellurgytest machine comparator-bodies " + slot.cellKey).requireOk();
+        Reply primary = primaryBodyOf(bodies);
+        int cx = (int) (primary.longInteger("lx") + Math.round(1.0e8d / METRES_PER_BLOCK)) - 1;
+        int cy = (int) Math.max(20L, Math.min(230L, primary.longInteger("ly") - 1L));
+        int cz = (int) primary.longInteger("lz");
+        forceload(slot, cx - 2, cz - 4, cx + 2, cz + 3);
+        setBlock(slot, cx, cy, cz, "stellurgy:comparatorcontroller", 0);
+        setBlock(slot, cx, cy, cz + 1, "stellurgy:comparatorarm", 0);
+        setBlock(slot, cx, cy, cz - 1, "libvulpes:structuremachine", 0);
+        setBlock(slot, cx, cy, cz - 2, "stellurgy:comparatorarm", 0);
+        Reply checked = act("stellurgytest machine try-complete " + slot.dim + " " + cx + " " + cy
+                + " " + cz).requireOk();
+        requireArranged("the minting machine must form", checked.bool("isComplete"));
+        return new int[]{cx, cy, cz};
+    }
+
+    private Reply machineInfo(CellSlot slot, int[] c) throws Exception {
+        return read("stellurgytest machine comparator-info " + slot.dim + " " + c[0] + " " + c[1]
+                + " " + c[2]).requireOk();
+    }
+
+    /**
+     * Mints one recorded stick on the freshly built comparator at {@code c}: docks an empty stick,
+     * fills the battery, runs one manual window of {@code dwellTicks} and returns the docked stick
+     * to the clicking player's inventory, where {@code wireless-move-held-carrier} finds it.
+     * Answers the number of gravity-gradient records the stick now holds.
+     */
+    private int mintRecordedStick(CellSlot slot, Events ev, int[] c, int dwellTicks) throws Exception {
+        arrange("stellurgytest hatch fill " + slot.dim + " " + c[0] + " " + c[1] + " " + c[2]
+                + " 0 " + STICK_ID + " 1 0").requireOk();
+        long maxFe = machineInfo(slot, c).longInteger("maxFe");
+        requireArranged("the minting machine's battery capacity must be positive", maxFe > 0L);
+        arrange("stellurgytest machine stored-energy " + slot.dim + " " + c[0] + " " + c[1] + " "
+                + c[2] + " " + maxFe).requireOk();
+        arrange("stellurgytest machine comparator-config " + slot.dim + " " + c[0] + " " + c[1] + " "
+                + c[2] + " dwellticks " + dwellTicks).requireOk();
+        arrange("stellurgytest machine comparator-config " + slot.dim + " " + c[0] + " " + c[1] + " "
+                + c[2] + " targetuncertaintys2 0").requireOk();
+        long mark = ev.markInstrumented();
+        arrange("stellurgytest machine set-enabled " + slot.dim + " " + c[0] + " " + c[1] + " "
+                + c[2] + " true").requireOk();
+        ev.awaitRecordWithFields(mark, TYPE_WINDOW, "one manual window on the minting machine",
+                3000, "dim", String.valueOf(slot.dim), "x", String.valueOf(c[0]),
+                "y", String.valueOf(c[1]), "z", String.valueOf(c[2]), "status", "RECORDED");
+        arrange("stellurgytest machine set-enabled " + slot.dim + " " + c[0] + " " + c[1] + " "
+                + c[2] + " false").requireOk();
+        int records = machineInfo(slot, c).integer("heldRawCount");
+        requireArranged("the minted stick must hold at least one record", records >= 1);
+        Reply taken = act("stellurgytest block activate " + slot.dim + " " + c[0] + " " + c[1] + " "
+                + c[2] + " true empty").requireOk();
+        requireArranged("the click must return the recorded stick to the player's inventory: " + taken,
+                taken.bool("handled") && STICK_ID.equals(taken.text("carriedItemAfter")));
+        return records;
+    }
+
+    /** Places one transceiver in the cell slot world and checks its tile answers wireless-info. */
+    private int[] placeTransceiver(CellSlot slot, int x, int y, int z) throws Exception {
+        Reply placed = arrange("stellurgytest place " + slot.dim + " " + x + " " + y + " " + z
+                + " stellurgy:wirelessTransciever");
+        requireArranged("a transceiver must stand at " + x + "," + y + "," + z + ": " + placed,
+                placed.boolOr("placed", false));
+        requireArranged("the transceiver's tile must answer at " + x + "," + y + "," + z,
+                pipeInfo(slot, x, y, z).ok());
+        return new int[]{x, y, z};
+    }
+
+    private Reply pipeInfo(CellSlot slot, int x, int y, int z) throws Exception {
+        return read("stellurgytest pipe wireless-info " + slot.dim + " " + x + " " + y + " " + z);
+    }
+
+    /** Stands the probe's headless player at the square this test's machine packets are judged
+     * from — within container reach of every transceiver the test presses. */
+    private void standTheOperator(CellSlot slot, int x, int y, int z) throws Exception {
+        act("stellurgytest player ensure-fake " + slot.dim + " " + (x + 0.5d) + " " + y + " "
+                + (z + 0.5d)).requireOk();
+    }
+
+    /** The operator presses a toggle on a transceiver's screen: the packet its button sends. */
+    private void pressTransceiver(CellSlot slot, int[] pos, int packetId, boolean state)
+            throws Exception {
+        act("stellurgytest client machine " + slot.dim + " " + pos[0] + " " + pos[1] + " " + pos[2]
+                + " " + packetId + " bool:" + state).requireOk();
+    }
+
+    /** A player binds {@code first} to {@code second} with a linker: two sneaking clicks, in order. */
+    private void linkPair(CellSlot slot, int[] first, int[] second) throws Exception {
+        Reply linked = act("stellurgytest vulpes link " + slot.dim + " " + first[0] + " " + first[1]
+                + " " + first[2] + " " + second[0] + " " + second[1] + " " + second[2]);
+        requireArranged("the linker must take the first click as its start and be spent by the second: "
+                + linked, linked.bool("boundAfterFirst") && !linked.bool("boundAfterSecond"));
+    }
+
+    /**
+     * The record side-channel's copy, end to end over a live network: a source extract-mode
+     * transceiver holding a stick the comparator minted, two inject-mode sinks holding empty
+     * sticks, and the network's own record pass between them.
+     *
+     * <p>Contract: fails if the copy stops being additive, source-keeping and idempotent — a sink
+     * gains exactly the records it lacked, the second sink gains them too (the fan-out), the
+     * source stick keeps both its series and its slot, a second pass over the caught-up pair
+     * writes nothing, and the network's {@code DataType} buffer is neither read nor written by the
+     * copy. The stick is minted by a real manual window on a comparator standing in the same cell
+     * slot world, so the records the copy moves are the ones production writes; the copy pass is
+     * waited for on the exchange record the test mixin publishes at
+     * {@code DataNetwork#exchangeMeasurementRecords}'s return.</p>
+     */
+    @Pins({"CMP-24", "INV-WDT-12"})
+    @RedWitness(verdict = "no exchange may report changes while the merge law stands",
+            member = "DataNetwork#exchangeMeasurementRecords",
+            at = "int changed = targetLog.copyFrom(sourceHolder.measurementsOf(sourceStack));",
+            replacedBy = "int changed = 0;",
+            fails = "the radio record copy must fan out, keep the source and be idempotent",
+            on = "2026-12-23")
+    @RedWitness(verdict = "a sink that gained records must keep them written on its stick",
+            member = "DataNetwork#exchangeMeasurementRecords",
+            at = "if (changed > 0) {",
+            replacedBy = "if (Boolean.FALSE) {",
+            fails = "the radio record copy must fan out, keep the source and be idempotent",
+            on = "2026-12-23")
+    @Test
+    public void radioRecordCopyFansOutKeepsSourceAndIsIdempotent() throws Exception {
+        CellSlot slot = openCellSlot();
+        Events ev = events();
+        try {
+            int[] c = buildComparator(slot);
+            int records = mintRecordedStick(slot, ev, c, 6);
+            int y = c[1];
+            int[][] t = new int[3][];
+            for (int i = 0; i < 3; i++) {
+                t[i] = placeTransceiver(slot, c[0] + 4 + 4 * i, y, c[2]);
+            }
+            forceload(slot, c[0] + 2, c[2] - 2, c[0] + 14, c[2] + 2);
+            int[] source = t[0];
+            int[] first = t[1];
+            int[] second = t[2];
+            linkPair(slot, source, first);
+            linkPair(slot, second, first);
+            standTheOperator(slot, c[0] + 8, y, c[2]);
+            for (int[] each : t) {
+                pressTransceiver(slot, each, PACKET_ENABLED, true);
+            }
+            pressTransceiver(slot, source, PACKET_MODE, true);
+            for (int[] sink : new int[][]{first, second}) {
+                arrange("stellurgytest hatch fill " + slot.dim + " " + sink[0] + " " + sink[1] + " "
+                        + sink[2] + " 0 " + STICK_ID + " 1 0").requireOk();
+                requireArranged("the empty stick must sit in the sink's slot: " + pipeInfo(slot, sink[0], sink[1], sink[2]),
+                        pipeInfo(slot, sink[0], sink[1], sink[2]).bool("carrierHasStick")
+                                && pipeInfo(slot, sink[0], sink[1], sink[2]).integer("carrierRawCount") == 0);
+            }
+            Reply moved = arrange("stellurgytest pipe wireless-move-held-carrier " + slot.dim + " "
+                    + source[0] + " " + source[1] + " " + source[2]).requireOk();
+            requireArranged("the recorded stick must move from the player's hand into the source"
+                    + " transceiver's slot: " + moved, moved.bool("moved"));
+
+            long mark = ev.mark();
+            String exchange = ev.awaitRecordWithFields(mark, TYPE_COPY,
+                    "the network's record pass must copy the stick's series to the first sink",
+                    RECORD_COPY_BUDGET, "srcX", String.valueOf(source[0]),
+                    "srcY", String.valueOf(source[1]), "srcZ", String.valueOf(source[2]),
+                    "dstX", String.valueOf(first[0]), "dstY", String.valueOf(first[1]),
+                    "dstZ", String.valueOf(first[2]));
+            assertEquals("the radio record copy must fan out, keep the source and be idempotent — the"
+                            + " first sink holds " + pipeInfo(slot, first[0], first[1], first[2])
+                            .integer("carrierRawCount") + " record(s), the " + records
+                            + " the source minted expected",
+                    records, pipeInfo(slot, first[0], first[1], first[2]).integer("carrierRawCount"));
+            assertEquals("the radio record copy must fan out, keep the source and be idempotent — the"
+                            + " second sink holds " + pipeInfo(slot, second[0], second[1], second[2])
+                            .integer("carrierRawCount") + " record(s), the same " + records
+                            + " the fan-out owes it",
+                    records, pipeInfo(slot, second[0], second[1], second[2]).integer("carrierRawCount"));
+            Reply srcInfo = pipeInfo(slot, source[0], source[1], source[2]);
+            assertTrue("the radio record copy must fan out, keep the source and be idempotent — the"
+                    + " source must keep its stick in its slot: " + srcInfo,
+                    srcInfo.bool("carrierHasStick") && STICK_ID.equals(srcInfo.text("carrierItem")));
+            assertEquals("the radio record copy must fan out, keep the source and be idempotent — the"
+                            + " source stick must keep every series it minted: " + srcInfo,
+                    records, srcInfo.integer("carrierRawCount"));
+
+            long secondMark = ev.mark();
+            String again = ev.awaitRecordWithFields(secondMark, TYPE_COPY,
+                    "the network's next record pass over the caught-up pair",
+                    RECORD_COPY_BUDGET, "srcX", String.valueOf(source[0]),
+                    "srcY", String.valueOf(source[1]), "srcZ", String.valueOf(source[2]),
+                    "dstX", String.valueOf(first[0]), "dstY", String.valueOf(first[1]),
+                    "dstZ", String.valueOf(first[2]));
+            assertEquals("the radio record copy must fan out, keep the source and be idempotent — the"
+                            + " second pass changed " + Events.number(again, "changed")
+                            + " record(s) on an already caught-up pair",
+                    0L, (long) Events.number(again, "changed"));
+            assertEquals("the radio record copy must fan out, keep the source and be idempotent — the"
+                    + " caught-up sink must still hold exactly the minted records",
+                    records, pipeInfo(slot, first[0], first[1], first[2]).integer("carrierRawCount"));
+            assertEquals("the radio record copy must fan out, keep the source and be idempotent — the"
+                    + " copy must not touch the network's DataType buffer: " + srcInfo,
+                    0, Reply.of("the source's data buffer", srcInfo.object("data")).integer("DISTANCE"));
+            assertEquals("the radio record copy must fan out, keep the source and be idempotent — the"
+                            + " copy must not write the sink's DataType buffer either",
+                    0, Reply.of("the first sink's data buffer",
+                            pipeInfo(slot, first[0], first[1], first[2]).object("data"))
+                            .integer("DISTANCE"));
+        } finally {
+            closeCellSlot(slot);
+        }
+    }
+
+    /**
+     * The record side-channel's eligibility: only enabled, linked, inject-mode endpoints holding a
+     * carrier receive the copy — a disabled sink, an unlinked sink and a sink whose slot refused a
+     * non-carrier all stay empty while the eligible one gains everything.
+     *
+     * <p>Contract: fails if {@code DataNetwork#tickMeasurementRecords} stops deciding eligibility
+     * the way the clause states. The disabled sink is the interesting one: disabling a transceiver
+     * does NOT unlink it — it stays in the network's sets, so only the eligibility check keeps it
+     * out, which is why that check is the witness. The unlinked sink holds a perfectly good empty
+     * stick and is simply on no network.</p>
+     */
+    @Pins({"CMP-24", "INV-WDT-12"})
+    @RedWitness(verdict = "eligibility treats an endpoint on the network as eligible whatever its flags say",
+            member = "DataNetwork#eligibleRecordEndpoint",
+            at = "return t.getWorld() != null && !t.getWorld().isRemote && !t.isInvalid()\n"
+                    + "                && t.isEnabledWireless() && t.isLinkedWireless();",
+            replacedBy = "return Boolean.TRUE;",
+            fails = "the radio record copy must reach only the eligible endpoints",
+            on = "2026-12-24")
+    @RedWitness(verdict = "a disabled sink must not receive while it stays on the network",
+            member = "DataNetwork#eligibleRecordEndpoint",
+            at = "&& t.isEnabledWireless() && t.isLinkedWireless();",
+            replacedBy = "&& Boolean.TRUE && t.isLinkedWireless();",
+            fails = "the radio record copy must reach only the eligible endpoints",
+            on = "2026-12-23")
+    @Test
+    public void radioRecordCopyExcludesDisabledUnlinkedAndNonCarrierEndpoints() throws Exception {
+        CellSlot slot = openCellSlot();
+        Events ev = events();
+        try {
+            int[] c = buildComparator(slot);
+            int records = mintRecordedStick(slot, ev, c, 6);
+            int y = c[1];
+            int[] source = placeTransceiver(slot, c[0] + 4, y, c[2]);
+            int[] eligible = placeTransceiver(slot, c[0] + 8, y, c[2]);
+            int[] disabled = placeTransceiver(slot, c[0] + 12, y, c[2]);
+            int[] unlinked = placeTransceiver(slot, c[0] + 16, y, c[2]);
+            int[] refused = placeTransceiver(slot, c[0] + 20, y, c[2]);
+            forceload(slot, c[0] + 2, c[2] - 2, c[0] + 22, c[2] + 2);
+            linkPair(slot, source, eligible);
+            linkPair(slot, disabled, eligible);
+            linkPair(slot, refused, eligible);
+            // The presses ride the real machine packet, judged by the sender's CONTAINER REACH —
+            // eight blocks to the block's centre — so the operator stands inside the eligible
+            // sink, the one square the source, the eligible and the disabled transceivers are all
+            // within reach of. The unlinked and the refused get NO press: their power is not what
+            // excludes them — the unlinked is on no network, the refused holds no carrier — and a
+            // press spent on them would be decoration the reach check could silently eat.
+            standTheOperator(slot, c[0] + 8, y, c[2]);
+            pressTransceiver(slot, source, PACKET_ENABLED, true);
+            pressTransceiver(slot, eligible, PACKET_ENABLED, true);
+            pressTransceiver(slot, disabled, PACKET_ENABLED, false);
+            pressTransceiver(slot, source, PACKET_MODE, true);
+            for (int[] sink : new int[][]{eligible, disabled, unlinked}) {
+                arrange("stellurgytest hatch fill " + slot.dim + " " + sink[0] + " " + sink[1] + " "
+                        + sink[2] + " 0 " + STICK_ID + " 1 0").requireOk();
+            }
+            // The refused sink's stone never enters the slot: admission answers for carriers only.
+            arrange("stellurgytest hatch fill " + slot.dim + " " + refused[0] + " " + refused[1] + " "
+                    + refused[2] + " 0 minecraft:stone 1 0").requireOk();
+            requireArranged("the stone must be refused by the slot's admission: "
+                    + pipeInfo(slot, refused[0], refused[1], refused[2]),
+                    !pipeInfo(slot, refused[0], refused[1], refused[2]).bool("carrierHasStick"));
+            Reply moved = arrange("stellurgytest pipe wireless-move-held-carrier " + slot.dim + " "
+                    + source[0] + " " + source[1] + " " + source[2]).requireOk();
+            requireArranged("the recorded stick must move into the source transceiver's slot: "
+                    + moved, moved.bool("moved"));
+            // The record pass's own preconditions, read back through the tiles' own state: the
+            // exchange fires only between an enabled linked extract-mode source registered on the
+            // network and an enabled linked inject-mode sink, both holding a carrier — a silent
+            // miss of any of these is an arrangement hole the awaited record would only show as
+            // "never happened".
+            Reply srcState = pipeInfo(slot, source[0], source[1], source[2]);
+            Reply srcRole = read("stellurgytest pipe wireless-role-on-network " + slot.dim + " "
+                    + source[0] + " " + source[1] + " " + source[2]);
+            requireArranged("the source must stand enabled, extract-mode, holding the minted stick"
+                            + " and registered as its network's source: " + srcState + " role=" + srcRole,
+                    srcState.bool("enabled") && "extract".equals(srcState.text("mode"))
+                            && STICK_ID.equals(srcState.text("carrierItem"))
+                            && srcState.integer("carrierRawCount") == records
+                            && srcRole.boolOr("isSource", false));
+            Reply eligState = pipeInfo(slot, eligible[0], eligible[1], eligible[2]);
+            Reply eligRole = read("stellurgytest pipe wireless-role-on-network " + slot.dim + " "
+                    + eligible[0] + " " + eligible[1] + " " + eligible[2]);
+            requireArranged("the eligible sink must stand enabled, inject-mode, holding its stick"
+                            + " and registered as a sink on the source's own network: " + eligState
+                            + " role=" + eligRole,
+                    eligState.bool("enabled") && "inject".equals(eligState.text("mode"))
+                            && eligState.bool("carrierHasStick")
+                            && eligRole.boolOr("isSink", false)
+                            && eligState.integer("networkID") == srcState.integer("networkID"));
+
+            long mark = ev.mark();
+            ev.awaitRecordWithFields(mark, TYPE_COPY,
+                    "the network's record pass must copy the stick's series to the eligible sink",
+                    RECORD_COPY_BUDGET, "srcX", String.valueOf(source[0]),
+                    "srcY", String.valueOf(source[1]), "srcZ", String.valueOf(source[2]),
+                    "dstX", String.valueOf(eligible[0]), "dstY", String.valueOf(eligible[1]),
+                    "dstZ", String.valueOf(eligible[2]));
+            assertEquals("the radio record copy must reach only the eligible endpoints — the eligible"
+                            + " sink holds " + pipeInfo(slot, eligible[0], eligible[1], eligible[2])
+                            .integer("carrierRawCount") + " record(s), the " + records
+                            + " the source minted expected",
+                    records, pipeInfo(slot, eligible[0], eligible[1], eligible[2]).integer("carrierRawCount"));
+            assertEquals("the radio record copy must reach only the eligible endpoints — a disabled"
+                            + " sink on the network must not receive: "
+                            + pipeInfo(slot, disabled[0], disabled[1], disabled[2]),
+                    0, pipeInfo(slot, disabled[0], disabled[1], disabled[2]).integer("carrierRawCount"));
+            assertEquals("the radio record copy must reach only the eligible endpoints — an unlinked"
+                            + " sink holding a stick must not receive: "
+                            + pipeInfo(slot, unlinked[0], unlinked[1], unlinked[2]),
+                    0, pipeInfo(slot, unlinked[0], unlinked[1], unlinked[2]).integer("carrierRawCount"));
+            assertFalse("the radio record copy must reach only the eligible endpoints — a sink whose"
+                    + " slot refused a non-carrier holds nothing at all: "
+                    + pipeInfo(slot, refused[0], refused[1], refused[2]),
+                    pipeInfo(slot, refused[0], refused[1], refused[2]).bool("carrierHasStick"));
+        } finally {
+            closeCellSlot(slot);
+        }
+    }
+
+    /**
+     * The record carrier slot's own persistence and admission: a stick holding real records,
+     * placed through the player's own hand, round-trips its slot and its records through a real
+     * chunk unload and reload from disk, and the slot admits only measurement carriers, one stack
+     * of at most one item.
+     *
+     * <p>Contract: fails if {@code TileWirelessTransceiver}'s {@code recordCarrier} NBT stops
+     * round-tripping (the reloaded slot comes back empty or recordless) or if the slot's admission
+     * stops refusing a non-carrier. The reload is the real one — the chunk's tickets are dropped,
+     * the chunk cycles from disk, and the read after it is a fresh tile instance's.</p>
+     */
+    @Pins("CMP-24")
+    @RedWitness(verdict = "the slot must come back from disk holding its stick",
+            member = "TileWirelessTransceiver#readFromNBT",
+            at = "recordCarrier = nbt.hasKey(NBT_RECORD_CARRIER)\n"
+                    + "                ? new ItemStack(nbt.getCompoundTag(NBT_RECORD_CARRIER)) : ItemStack.EMPTY;",
+            replacedBy = "recordCarrier = ItemStack.EMPTY;",
+            fails = "the record carrier slot must round-trip its records and admit only carriers",
+            on = "2026-12-23")
+    @RedWitness(verdict = "the slot must refuse a non-carrier",
+            member = "TileWirelessTransceiver#isItemValidForSlot",
+            at = "return index == 0 && stack != null && !stack.isEmpty()\n"
+                    + "                && stack.getItem() instanceof IMeasurementCarrier;",
+            replacedBy = "return Boolean.TRUE;",
+            fails = "the record carrier slot must round-trip its records and admit only carriers",
+            on = "2026-12-23")
+    @Test
+    public void recordCarrierSlotRoundTripsThroughNbtAndAdmitsOnlyCarriers() throws Exception {
+        CellSlot slot = openCellSlot();
+        Events ev = events();
+        try {
+            int[] c = buildComparator(slot);
+            int records = mintRecordedStick(slot, ev, c, 6);
+            int[] t = placeTransceiver(slot, c[0] + 4, c[1], c[2]);
+            forceload(slot, c[0] + 2, c[2] - 2, c[0] + 6, c[2] + 2);
+
+            arrange("stellurgytest hatch fill " + slot.dim + " " + t[0] + " " + t[1] + " " + t[2]
+                    + " 0 minecraft:stone 1 0").requireOk();
+            assertFalse("the record carrier slot must round-trip its records and admit only carriers"
+                            + " — a stone must not enter the slot: "
+                            + pipeInfo(slot, t[0], t[1], t[2]),
+                    pipeInfo(slot, t[0], t[1], t[2]).bool("carrierHasStick"));
+            arrange("stellurgytest hatch fill " + slot.dim + " " + t[0] + " " + t[1] + " " + t[2]
+                    + " 0 " + STICK_ID + " 2 0").requireOk();
+            Reply slots = read("stellurgytest hatch read " + slot.dim + " " + t[0] + " " + t[1]
+                    + " " + t[2]);
+            Reply held = slots.elements("slots")[0];
+            assertEquals("the record carrier slot must round-trip its records and admit only carriers"
+                    + " — the slot holds a stack of " + held.integer("count")
+                    + ", at most one item expected", 1, held.integer("count"));
+
+            Reply moved = arrange("stellurgytest pipe wireless-move-held-carrier " + slot.dim + " "
+                    + t[0] + " " + t[1] + " " + t[2]).requireOk();
+            requireArranged("the recorded stick must move from the player's hand into the slot: "
+                    + moved, moved.bool("moved"));
+            Reply before = pipeInfo(slot, t[0], t[1], t[2]);
+            requireArranged("the recorded stick must sit in the slot with its records: " + before,
+                    before.bool("carrierHasStick") && before.integer("carrierRawCount") == records);
+
+            releaseTickets(slot);
+            Reply cyc = arrange("stellurgytest chunk cycle " + slot.dim + " " + (t[0] >> 4) + " "
+                    + (t[2] >> 4)).requireOk();
+            requireArranged("the transceiver's chunk must reload as a fresh instance from disk",
+                    cyc.bool("reloaded") && !cyc.bool("sameInstance"));
+            forceload(slot, t[0] - 2, t[2] - 2, t[0] + 2, t[2] + 2);
+            Reply after = pipeInfo(slot, t[0], t[1], t[2]);
+            assertTrue("the record carrier slot must round-trip its records and admit only carriers"
+                    + " — the reloaded slot lost its stick: " + after, after.bool("carrierHasStick"));
+            assertEquals("the record carrier slot must round-trip its records and admit only carriers"
+                    + " — the reloaded slot lost the stick's records: " + after,
+                    records, after.integer("carrierRawCount"));
+            assertEquals("the record carrier slot must round-trip its records and admit only carriers"
+                    + " — the reloaded stick is not the data stick: " + after,
+                    STICK_ID, after.text("carrierItem"));
+        } finally {
+            closeCellSlot(slot);
+        }
+    }
 }

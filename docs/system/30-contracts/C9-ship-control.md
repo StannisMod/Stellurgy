@@ -257,6 +257,33 @@ pilot's own jump key pressed anywhere on the JUMP leg takes the craft back (SHIP
   `test/server/MotionIntentGroupTest#thePilotsJumpKeyDuringTheOrdersWindUpTakesTheCraftBack` and
   `#thePilotsJumpKeyBeforeTheOrdersWindUpTakesTheCraftBack`.
 
+- **SHIPCTL-25** `[T][SYS]` **A ridden seat mount is never surrendered to a terrain chunk's unload.**
+  When a chunk unloads while a non-dead `EntityDummy` carrying passengers (or a non-dead entity riding
+  a dummy) sits in one of that chunk's entity lists, the mount and its riders stay in the world's
+  `loadedEntityList` and id lookup, are removed from the unloading chunk's own entity set before
+  `world.unloadEntities` and before that chunk's NBT is saved (their `addedToChunk` cleared so the next
+  position write re-registers them in their current chunk), and keep their ride links and entity ids
+  (`entity/EntityDummy.java:623-635`, `entity/EntityDummy.java:642-648` `[V]`). The chunk-unload
+  hand-off is redirected to that filter with `require = 1`
+  (`mixin/MixinChunkUnloadKeepsRiddenSeats.java:28-34` `[V]`), so neither vanilla's
+  `unloadedEntityList` drain nor a Forge dormant-chunk reload before that drain can detach a rider
+  from his mount or spawn a second bound dummy from the chunk's saved `Entities` NBT; a riderless
+  dummy unloads normally. Pinned by
+  `test/server/VSPilotSeatDummyReuseTest#aRiddenSeatMountStaysWithItsRiderAcrossChunkUnload`.
+
+- **SHIPCTL-26** `[T][SYS]` **A seat mount dummy ticks on the world's entity loop even outside vanilla's
+  loaded-area square.** On every side, a non-dead `EntityDummy` is admitted past
+  `World.updateEntityWithOptionalForce`'s `canUpdate` gate through Forge's `EntityEvent.CanUpdate`
+  (`event.setCanUpdate(true)`), so `isAreaLoaded(±32, 0, ±32)` failing never withholds its tick
+  (`space/SpaceEventHandler.java:623-627` `[V]`; subscribed on `MinecraftForge.EVENT_BUS` at
+  `Stellurgy.java:1751-1753` `[V]`). Because both vanilla player loops skip a riding player
+  (`WorldServer.tickPlayers`, `World.updateEntities`), vanilla's passenger loop at the end of a mount's
+  `updateEntityWithOptionalForce` is the only server path that reaches `EntityPlayer.updateRidden`, which
+  is the only server dismount of a sneaking rider. With this admission the mount's `onUpdate` (seat-gone
+  retirement, seat glue, dismount window, riderless input release and telemetry) and that passenger loop
+  run on every server tick while `addedToChunk` holds. Dead dummies keep vanilla handling. Pinned by
+  `test/server/VSPilotSeatDummyReuseTest#aSeatDummyTicksOnTheServerLoopWhenItsAreaIsNotLoaded`.
+
 ## Rulings index (R1-R22, all maintainer, 2026-07-19 / 2026-07-20)
 
 R1 pre-assembly boarding survives (→8) · R2 unassembled refuses w/ feedback (→9) · R3 disassembly

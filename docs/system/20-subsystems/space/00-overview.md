@@ -101,7 +101,11 @@ resolves a craft's frame body through that one rule instead of a second copy of 
   never read, Open question 3), `PacketCellGravitySync` (every loaded slot world's captured gravity
   law, always the whole snapshot, so a client clears what the server no longer holds).
 - **Forge handlers** registered at `Stellurgy.java:1670-1684` (`SpaceSubsystemEvents`, `SpaceEventHandler`,
-  `HyperspaceVoid`). **Mixin**: `MixinEntityCellVoid` (MECH-SPC-03).
+  `HyperspaceVoid`). `SpaceEventHandler` also subscribes to `EntityEvent.CanUpdate` on the same instance:
+  every non-dead `EntityDummy` gets `setCanUpdate(true)` even when `isAreaLoaded` within 32 blocks fails,
+  so seat mount ticks and vanilla's passenger loop (the only server path to a rider's `updateRidden`,
+  hence the server sneak dismount) are never withheld by that chunk square
+  (`space/SpaceEventHandler.java:623-627` `[V]`, C9 SHIPCTL-26). **Mixin**: `MixinEntityCellVoid` (MECH-SPC-03).
 - **Callers from outside**: `TileAdvancedFlightComputer` (carry, descent, entry, position report), `JumpTrigger`
   (`beginTransit`), `PlayerRelease` (`holdsCellClaimFor`, `releaseCellClaim`, `releaseQueuedSeating`, `releaseDrift`).
 - **Test seams**: `SlotBinder`, `ShipTransitManager.Crosser` / `DirectCrosser` / `ArrivalPlacement`,

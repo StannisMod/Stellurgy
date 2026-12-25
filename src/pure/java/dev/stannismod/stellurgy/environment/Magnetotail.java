@@ -33,11 +33,12 @@ public final class Magnetotail {
     private final double sheetFlowKmPerS;
     private final double fieldVariability;
     private final CompanionPosition sunward;
+    private final TailEventModel events;
 
     private Magnetotail(double noseM, double lobeFieldT, double lengthM, double eventDurationS,
                         double sheetHalfThicknessM, double tailRadiusM, double sheetDensityPerCm3,
                         double lobeDensityPerCm3, double sheetFlowKmPerS, double fieldVariability,
-                        CompanionPosition sunward) {
+                        CompanionPosition sunward, TailEventModel events) {
         this.noseM = noseM;
         this.lobeFieldT = lobeFieldT;
         this.lengthM = lengthM;
@@ -49,20 +50,52 @@ public final class Magnetotail {
         this.sheetFlowKmPerS = sheetFlowKmPerS;
         this.fieldVariability = fieldVariability;
         this.sunward = sunward;
+        this.events = events;
     }
 
     /**
      * A tail stated by its physical parameters — the derivation's way of building one; every
-     * parameter is a named quantity, and {@code sunward} is the law the tail reads the star's
-     * position through.
+     * parameter is a named quantity, {@code sunward} is the law the tail reads the star's
+     * position through, and {@code events} is the tail's pure event schedule and rate law (must not be
+     * null; pass a model of rate 0 for a quiet tail with no events).
      */
     static Magnetotail of(double noseM, double lobeFieldT, double lengthM, double eventDurationS,
                           double sheetHalfThicknessM, double tailRadiusM, double sheetDensityPerCm3,
                           double lobeDensityPerCm3, double sheetFlowKmPerS, double fieldVariability,
-                          CompanionPosition sunward) {
+                          CompanionPosition sunward, TailEventModel events) {
+        if (events == null) {
+            throw new IllegalArgumentException("a tail needs its event model (rate 0 for no events)");
+        }
         return new Magnetotail(noseM, lobeFieldT, lengthM, eventDurationS, sheetHalfThicknessM,
                 tailRadiusM, sheetDensityPerCm3, lobeDensityPerCm3, sheetFlowKmPerS,
-                fieldVariability, sunward);
+                fieldVariability, sunward, events);
+    }
+
+    /**
+     * This tail's event law (rate, duration quantum and seeded schedule). Exposed for environment
+     * law inspection and rate/probability readouts; an instrument's recording trigger never reads it
+     * — it reads local samples only.
+     */
+    public TailEventModel events() {
+        return events;
+    }
+
+    /**
+     * The tail's stand-off distance from the body's centre, metres — where along the tail axis the
+     * tail begins. Read by readouts that name a point inside the tail by its reach; never consulted
+     * by a recording decision.
+     */
+    public double noseM() {
+        return noseM;
+    }
+
+    /**
+     * The tail's length along its own axis, metres — from the nose to the far end of the modelled
+     * tail. Read by readouts that name a point inside the tail as a fraction of its reach; never
+     * consulted by a recording decision.
+     */
+    public double lengthM() {
+        return lengthM;
     }
 
     /**
@@ -99,15 +132,22 @@ public final class Magnetotail {
         }
         normal.div(normalLength);
         double sheetCoordinate = position.dot(normal);
-        double tanh = Math.tanh(sheetCoordinate / sheetHalfThicknessM);
+        // Event modulation changes the instantaneous profile width and lobe amplitude only; the named
+        // structural scales reported below (L, tau, delta, variability) stay what the tail IS so the
+        // site predicate and source/event scales read one structure, not a flickering structure.
+        double envelope = events.envelopeAt(tick);
+        double effectiveHalfThicknessM = sheetHalfThicknessM * (1d - 0.5d * envelope);
+        double effectiveLobeFieldT = lobeFieldT * (1d + fieldVariability * envelope);
+        double tanh = Math.tanh(sheetCoordinate / effectiveHalfThicknessM);
         double sechSquared = 1d - tanh * tanh;
         // On the dipole's north side the lobe field points sunward — the stretched line runs from
         // the south pole out and back into the north — which is the tanh's sign below.
-        Vector3d field = new Vector3d(tailAxis).mul(-lobeFieldT * tanh);
+        Vector3d field = new Vector3d(tailAxis).mul(-effectiveLobeFieldT * tanh);
         double plasmaDensityPerCm3 = lobeDensityPerCm3
                 + (sheetDensityPerCm3 - lobeDensityPerCm3) * sechSquared;
+        double flowKmPerS = sheetFlowKmPerS * (1d + 2d * envelope) * sechSquared;
         return Optional.of(LocalMagnetotail.of(field, plasmaDensityPerCm3,
-                sheetFlowKmPerS * sechSquared, fieldVariability, lengthM, eventDurationS,
+                flowKmPerS, fieldVariability, lengthM, eventDurationS,
                 sheetHalfThicknessM));
     }
 }

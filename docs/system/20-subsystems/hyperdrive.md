@@ -379,6 +379,16 @@ Generator`, `ARjumpFieldEmitter`, `ARjumpCapacitor`, `ARgravityDampener`.
   warned about: the jump would cut it out of this world and leave loose blocks at the other end, while the refusal
   costs the pilot nothing (the DRIVE-stage clause on `hullCarryRefusal`, `JumpGate.java:373-382`). Pinned by
   `JumpGateTest#aHullTheFarEndWouldNotRebuildIsRefusedBeforeTheBurst`.
+- **INV-HYP-10 [T][SYS]** The advanced flight computer is craftable: a registered shaped recipe
+  produces `stellurgy:advancedflightcomputer` with a positive output count, so the compute member a
+  jumping ship's navigation computer links to aboard the same hull
+  (`TileNavigationComputer#adoptShipFlightComputer`, `TileNavigationComputer.java:371-391`) is
+  survivable-obtainable and never creative-only. Pinned by
+  `MachineDomainSmokeTest#advancedFlightComputerIsCraftableFromRegisteredRecipe`.
+  FOR: maintainer recipe delegation, 2026-12-21: «Всё, что требует рецептов, заполни по своей
+  интуиции - считай это рулингом. Пусть оно будет хотя бы достижимо в выживании, претензии к
+  рецептам будут потом» (everything that needs recipes, fill by your own judgement — count that
+  as a ruling; let it at least be obtainable in survival; recipe complaints come later).
 
 ## Failure modes & edge cases
 
@@ -403,7 +413,9 @@ Unit: `HyperdriveStatsTest`, `CapacitorChargeTest`, `JumpWindowTest`, `JumpSpool
 `HyperdriveTest` (14 contracts through `/stellurgytest drive`), `NavigationComputerTest`
 (the gate's drive clauses against a real ship), `PrecisionAssemblerEvidenceGateGroupTest` (the
 making gate on a booted server — C36 EVID-1/3/5/6/7: refuse bare, admit when the site's database
-holds the couplings, refuse coarse, leave ungated recipes alone). The player-path e2e through the
+holds the couplings, refuse coarse, leave ungated recipes alone). The advanced flight computer's
+recipe pin (INV-HYP-10) is server-side in `MachineDomainSmokeTest#advancedFlightComputerIsCraftableFromRegisteredRecipe`.
+The player-path e2e through the
 REAL evidence chain is deferred to that chain's producers: no producer of DERIVED_COEFFICIENT
 records exists yet, the same written reason the gradiometer chain's own e2e was deferred.
 

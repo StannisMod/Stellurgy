@@ -125,42 +125,55 @@ public class VSShortJumpCrossesDirectlyTest extends AbstractSharedServerTest {
                 ARRIVAL_TICKS, "ship", durableId, "route", "DIRECT");
         int slotDim = extractInt(arrived, "dim");
 
+        // Hold station before watching the standoff. A craft nobody has commanded yet arrives with
+        // stationKeeping off, and the standoff ring sits only max(64, 10% of shell depth) blocks above
+        // a body's descent shell: left in the cell's radial gravity it free-falls back across that shell
+        // after the watch window, without anything having placed it inside on arrival. The zero-setpoint
+        // hover isolates the standoff placement from that drift; on an already-descending craft these two
+        // calls simply miss and the assertions below judge the arrival.
+        Reply afc = read("stellurgytest space find-afc " + slotDim + " " + durableId);
+        if (afc.has("afcFound") && afc.bool("afcFound")) {
+            arrange("stellurgytest vs ff-cruise-at " + slotDim + " " + afc.integer("afcX") + " "
+                    + afc.integer("afcY") + " " + afc.integer("afcZ") + " 0 0 0");
+        }
+
         GameTicks.advanceWorld(client(), slotDim, STANDOFF_WATCH_TICKS);
         // THIS craft's ledger row, asked for by its durable id: absent when the craft is no longer in
-        // space.
+        // space. One verdict over both row and margin so either red leg fails with the same account.
         String bodies = read("stellurgytest space bodies id " + durableId).raw();
         String[] rows = Reply.of("stellurgytest space bodies", bodies).objectArray("ships");
         String row = rows.length == 1 && durableId.equals(Reply.of(rows[0]).text("ship")) ? rows[0] : null;
-        assertTrue("a ship that jumped AT a body must still be in space afterwards — its ledger row is"
-                        + " gone, which is what a descent does. Descents since the jump: "
-                        + events.since(jumpMark, "descent_requested") + " | arrival=" + arrived
-                        + " | bodies=" + bodies,
-                row != null);
         // The margin by which the ship clears each descend-target body's OWN descent shell — the
-        // boundary the arrival standoff is built to stand outside (it takes the widest shell of the
-        // target cell's bodies as its clearance). A flat radius was compared here until 2026-10-01,
-        // and the standoff then sat at 1 024 blocks inside an Earth shell of 25 913 unseen.
-        long tightestMargin = Long.MAX_VALUE;
+        // boundary the arrival standoff is built to stand outside (it takes the body's own shell as
+        // its clearance). A flat radius was compared here until 2026-10-01, and the standoff then sat
+        // at 1 024 blocks inside an Earth shell of 25 913 unseen.
+        long tightestMargin = Long.MIN_VALUE;
         String tightestBody = null;
         int descendTargets = 0;
-        for (String body : Reply.of("one ship's cell", row).objectArray("cellBodies")) {
-            Reply b = Reply.of("one cell body", body);
-            // Read bare: the producer always writes `descendTarget` on every cell body.
-            if (b.bool("descendTarget")) {
-                descendTargets++;
-                long margin = (long) b.number("distance") - (long) b.number("shellRadius");
-                if (margin < tightestMargin) {
-                    tightestMargin = margin;
-                    tightestBody = body;
+        if (row != null) {
+            for (String body : Reply.of("one ship's cell", row).objectArray("cellBodies")) {
+                Reply b = Reply.of("one cell body", body);
+                // Read bare: the producer always writes `descendTarget` on every cell body.
+                if (b.bool("descendTarget")) {
+                    descendTargets++;
+                    long margin = (long) b.number("distance") - (long) b.number("shellRadius");
+                    if (tightestBody == null || margin < tightestMargin) {
+                        tightestMargin = margin;
+                        tightestBody = body;
+                    }
                 }
             }
+            dev.stannismod.stellurgy.test.ArrangementFailure.requireArranged(
+                    "the cell the jump ended in must hold the body it was aimed at, or nothing here could"
+                            + " have been stood off from: " + row, descendTargets > 0);
         }
-        dev.stannismod.stellurgy.test.ArrangementFailure.requireArranged(
-                "the cell the jump ended in must hold the body it was aimed at, or nothing here could"
-                        + " have been stood off from: " + row, descendTargets > 0);
         assertTrue("a short jump aimed at a body must come out OFF it — outside that body's own descent"
-                        + " shell. Tightest body (distance and shellRadius): " + tightestBody
-                        + " | row=" + row, tightestMargin > 0);
+                        + " shell — and still have its ledger row in space afterwards. Tightest body"
+                        + " (distance and shellRadius): " + tightestBody
+                        + " | margin=" + tightestMargin + " | row=" + row
+                        + " | descents=" + events.since(jumpMark, "descent_requested")
+                        + " | bodies=" + bodies,
+                row != null && tightestMargin > 0);
     }
 
     /**
@@ -242,6 +255,16 @@ public class VSShortJumpCrossesDirectlyTest extends AbstractSharedServerTest {
     public void disposeOfTheCraft() throws Exception {
         if (builtDurable != null) {
             OwnShip.disposeOf(c -> read(c).raw(), c -> arrange(c).raw(), events, buildMark, builtDurable);
+            // Disposal by the latest naming skips a craft that was between worlds during that read and
+            // still keeps its physics id; if it has since landed on the overworld, dispose of it there.
+            String naming = OwnShip.latestNaming(events, buildMark, builtDurable);
+            if (naming != null) {
+                String ship = Events.text(naming, "ship");
+                Reply still = read("stellurgytest vs ship-registered 0 " + ship);
+                if (still.has("registered") && still.bool("registered")) {
+                    Disposal.ship(c -> arrange(c).raw(), events, 0, ship);
+                }
+            }
             builtDurable = null;
         }
     }

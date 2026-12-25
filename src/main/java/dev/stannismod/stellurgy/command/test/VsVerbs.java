@@ -228,7 +228,11 @@ final class VsVerbs {
                 ProbeShared.send(sender, "{\"error\":\"ship not loaded\",\"shipId\":\"" + ProbeShared.escapeJson(shipId) + "\"}");
                 return;
             }
-            BlockPos lo = new BlockPos(Math.floor(region.minX), Math.floor(region.minY), Math.floor(region.minZ));
+            // The stay region's min corner is an integer subspace bound after a world-frame round trip
+            // (of order 1e7 blocks), so float error puts it a few ULP on either side of that integer.
+            // floor thresholds AT the integer and flips lo between two readings of the same hull by one
+            // block, breaking the surveyed offset; round thresholds half a block away from it.
+            BlockPos lo = new BlockPos(Math.round(region.minX), Math.round(region.minY), Math.round(region.minZ));
             BlockPos hi = new BlockPos(Math.ceil(region.maxX), Math.ceil(region.maxY), Math.ceil(region.maxZ));
             if (args.length >= 8 && "at".equalsIgnoreCase(args[4])) {
                 BlockPos cell = lo.add(ProbeShared.parseIntOr(args[5], 0), ProbeShared.parseIntOr(args[6], 0), ProbeShared.parseIntOr(args[7], 0));

@@ -1,12 +1,12 @@
 ---
 id: C24
 covers: what a celestial object IS, and what the place around it offers — classification as composition, environment as a derived query
-confidence: RULED DESIGN-STAGE 2026-09-02 — nothing here is built. `StellarBody` keeps no classification at all today, and there is no environment query
+confidence: MIXED — the classification axes (BODY-1..BODY-10) are RULED DESIGN-STAGE 2026-09-02 and unwritten; the environment query, its first site predicates, the one gravity law and the tail's stochastic event schedule are BUILT and pinned (see the status table)
 owner-subsystem: universe (StellarBody, GalaxyGenConfig, DimensionProperties) + a new environment layer
 see-also: [C21 (atmosphere — the same "one model, predicates over it" shape, and its EXTENT clause), C14 (which sky a world draws), C15 (cell address vs position), C19 (reference frames)]
 ---
 
-# C24 — A celestial body and its environment, clauses BODY-1..BODY-19
+# C24 — A celestial body and its environment, clauses BODY-1..BODY-22
 
 Ratified 2026-09-02: the composition axes, and the environment as a query returning one bundle, with
 the descriptor rules below.
@@ -130,11 +130,47 @@ layers **above** and **below** it are missing.
   `PointMassGravityTest#atEarthsOwnLineACraftStillWeighsMostOfItsSurfaceWeight`,
   `PointMassGravityTest#aBodyThatIsNotASphereDefinesNoLaw` — MECH-ENV-20 carries the subsystem
   side of the same law.
+- **BODY-20 [SYS][T] The tail's event rate is a two-point power law of its length** Expected
+  events per physical second for a tail of coherent length `L` metres is `rate(L) = scale · L^e`,
+  fitted through two measured recurrence anchors: 4.8 events/day (mean interval five hours) at
+  Earth's `L = 100 R⊕` and 1/3 event/day (mean interval three days) at the Jupiter-like
+  `L = 9000 · 11.2 R⊕`; a body's derived tail takes its rate from its own `L` through
+  `MagnetotailDerivation.deriveForBody`, and no body type is consulted. Non-positive `L` throws
+  `IllegalArgumentException`. `PlanetEnvironmentLawsTest#tailEventRateFollowsTheTwoLengthAnchors`
+  FOR: BODY-14's statistics-as-parameters rule — the rate is a parameter of the body's tail model,
+  never accumulated history.
+- **BODY-21 [SYS][T] The event schedule is a stateless exact Poisson process on the environment
+  clock** Time is partitioned into quanta of `Q = durationTicks` environment ticks; each quantum
+  `q` draws an exact Poisson count of mean `mu = rate · Q · secondsPerTick` from
+  domain-separated uniforms of `(seed, q)` alone and places its events inside its own quantum, so
+  the starts in `[a, b)` and `[b, c)` partition the starts in `[a, c)` exactly for every slicing
+  (including negative ticks and boundary-aligned cuts), a save/reload or restart evaluates the
+  identical function — an event is never rerolled — a zero-rate tail has no events at every tick
+  with no special case in the schedule, and per-quantum counts follow the Poisson mean and
+  variance in both the small-`mu` and the large-`mu` draw path. One local sample's work is
+  bounded: at most two adjacent quanta can start an event reaching one tick.
+  `PlanetEnvironmentLawsTest#tailEventSchedulePartitionsExactlyAndSurvivesReload`,
+  `PlanetEnvironmentLawsTest#tailEventCountsFollowPoissonMeanAndVariance`
+  FOR: BODY-12's nothing-voxelised rule — transients are sparse events evaluated as a pure query
+  of `(seed, tick)`, never a per-tick integration.
+- **BODY-22 [SYS][T] An event modulates the local profile without moving the structure** While an
+  event is live the tail's local sample carries the envelope `w = sin²(π·phase)` per live event,
+  combined as `1 − Π(1 − w_i)` in canonical order: the sheet's effective half-thickness is
+  `δ · (1 − 0.5·w)`, the lobe amplitude is `lobeFieldT · (1 + fieldVariability · w)` and the
+  sheet flow is `sheetFlowKmPerS · (1 + 2·w)`, each through the same `sech²(z/δ_eff)` Harris
+  profile as the quiet tail; the structural scales every point reports (`L`, `tau`, `delta`,
+  `fieldVariability`) are what the tail IS and never move with the envelope; an event is live at
+  its start tick while its envelope there is zero; and a zero-rate tail is bit-identical to a
+  quiet tick of the same geometry.
+  `PlanetEnvironmentLawsTest#tailEnvelopeModulatesLocalProfileWithoutMovingStructuralScales`
+  FOR: BODY-14's derived-never-stored rule — the envelope is evaluated at the asked tick from the
+  schedule's pure function, never stored or accumulated.
 
 ## Status — ratified DESIGN-STAGE 2026-09-02
 
 **This contract is the authority; the code is a snapshot of how much of it has been written**
-(00-methodology, status rows). Nothing is built yet, so the table measures distance rather than reporting defects. What matters is
+(00-methodology, status rows). The classification axes are unwritten, so their rows measure
+distance; the environment rows report built and pinned law. What matters is
 which rows the CURRENT code answers differently, since those are the shapes a half-implementation would
 re-create:
 
@@ -147,6 +183,7 @@ re-create:
 | BODY-14, BODY-17, BODY-18 | **not written** — no descriptor vocabulary exists yet; the predicates below read the sample's members directly |
 | BODY-15, BODY-16 | **the shape is written and pinned for the first two site predicates** — `SaddlePredicate` and `MagnetotailPredicate` (MECH-ENV-13/14, C33's DIFF-2/3): conjunctions over one sample, time-dependent, finding unauthored sites, one predicate answering truth and knowledge by the members each reports. More predicates extend the set; the descriptor vocabulary they will draw from is BODY-18's, still unwritten |
 | BODY-19 | **written and pinned** — `PointMassGravity` is the one law, read through `DimensionProperties#gravityMultiplierAtAltitude` on the dimension side and captured per space cell on the cells side |
+| BODY-20..22 | **written and pinned** — the tail's event rate law (`MagnetotailDerivation#eventRatePerSecond`, taken by `deriveForBody`), its stateless exact Poisson schedule (`TailEventModel`) and the envelope's local modulation with unmoved structural scales (`Magnetotail#at`) are built and pinned by `PlanetEnvironmentLawsTest` |
 
 **The shape this contract shares with `C21`**: C21 states what an atmosphere's EXTENT is (the holder's), so
 a reader cannot fill the silence with an assumption. BODY-11 states the query's shape and BODY-13 its

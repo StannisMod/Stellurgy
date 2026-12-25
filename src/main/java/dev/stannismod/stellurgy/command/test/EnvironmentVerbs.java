@@ -175,10 +175,31 @@ final class EnvironmentVerbs {
                 return;
             }
             held.append('}');
+            net.minecraft.item.ItemStack recordStack = t.getRecordCarrierStack();
+            int carrierRecords = 0;
+            int carrierRawCount = 0;
+            String carrierItem = null;
+            if (recordStack != null && !recordStack.isEmpty()) {
+                carrierItem = recordStack.getItem().getRegistryName() == null
+                        ? null : recordStack.getItem().getRegistryName().toString();
+                if (recordStack.getItem() instanceof dev.stannismod.stellurgy.item.IMeasurementCarrier) {
+                    dev.stannismod.stellurgy.measurement.MeasurementLog log =
+                            ((dev.stannismod.stellurgy.item.IMeasurementCarrier) recordStack.getItem())
+                                    .measurementsOf(recordStack);
+                    carrierRecords = log.size();
+                    carrierRawCount = log.samplesOf(
+                            dev.stannismod.stellurgy.measurement.HyperphysicsQuantities
+                                    .GRAVITY_GRADIENT.key()).size();
+                }
+            }
             ProbeShared.send(sender, "{\"ok\":true,\"networkID\":" + t.getWirelessNetworkId()
                     + ",\"mode\":\"" + (t.isExtractModeWireless() ? "extract" : "inject") + "\""
                     + ",\"enabled\":" + t.isEnabledWireless()
                     + ",\"priority\":" + t.getWirelessPriority()
+                    + ",\"carrierHasStick\":" + (carrierItem != null)
+                    + ",\"carrierItem\":" + (carrierItem == null ? "null" : "\"" + ProbeShared.escapeJson(carrierItem) + "\"")
+                    + ",\"carrierRecords\":" + carrierRecords
+                    + ",\"carrierRawCount\":" + carrierRawCount
                     + ",\"data\":" + held + "}");
             return;
         }
@@ -335,7 +356,57 @@ final class EnvironmentVerbs {
             }
             return;
         }
-        ProbeShared.send(sender, "{\"error\":\"unknown pipe subcommand — try wireless-pair <dim> <x1> <y1> <z1> <x2> <y2> <z2> | wireless-info <dim> <x> <y> <z> | wireless-set-mode <dim> <x> <y> <z> <extract|inject> | wireless-set-enabled <dim> <x> <y> <z> <true|false> | wireless-role-on-network <dim> <x> <y> <z>\"}");
+        // Moves a measurement-carrier stack already held in the probe player's inventory (e.g. one
+        // just retrieved from a machine dock by `block activate`) into the transceiver's slot 0
+        // through the tile's own setInventorySlotContents — the SAME ItemStack instance with its own
+        // NBT, never a synthesised copy.
+        if (args.length >= 5 && "wireless-move-held-carrier".equalsIgnoreCase(args[0])) {
+            int dim = ProbeShared.parseIntOr(args[1], Integer.MIN_VALUE);
+            int x = ProbeShared.parseIntOr(args[2], 0);
+            int y = ProbeShared.parseIntOr(args[3], 0);
+            int z = ProbeShared.parseIntOr(args[4], 0);
+            WorldServer moveWorld = server.getWorld(dim);
+            if (moveWorld == null) {
+                ProbeShared.send(sender, "{\"error\":\"world not loaded\",\"dim\":" + dim + "}");
+                return;
+            }
+            TileEntity tile = moveWorld.getTileEntity(new BlockPos(x, y, z));
+            if (!(tile instanceof dev.stannismod.stellurgy.tile.TileWirelessTransceiver)) {
+                ProbeShared.send(sender, "{\"error\":\"tile not TileWirelessTransceiver\"}");
+                return;
+            }
+            java.util.List<EntityPlayerMP> connected = server.getPlayerList().getPlayers();
+            net.minecraft.entity.player.EntityPlayer carrierHolder = connected.isEmpty()
+                    ? net.minecraftforge.common.util.FakePlayerFactory.getMinecraft(moveWorld)
+                    : connected.get(0);
+            int foundSlot = -1;
+            net.minecraft.item.ItemStack moving = net.minecraft.item.ItemStack.EMPTY;
+            for (int i = 0; i < carrierHolder.inventory.mainInventory.size(); i++) {
+                net.minecraft.item.ItemStack st = carrierHolder.inventory.mainInventory.get(i);
+                if (st != null && !st.isEmpty()
+                        && st.getItem() instanceof dev.stannismod.stellurgy.item.IMeasurementCarrier) {
+                    foundSlot = i;
+                    moving = st;
+                    break;
+                }
+            }
+            if (foundSlot < 0) {
+                ProbeShared.send(sender, "{\"ok\":true,\"moved\":false,\"reason\":\"no carrier in player inventory\"}");
+                return;
+            }
+            dev.stannismod.stellurgy.tile.TileWirelessTransceiver t =
+                    (dev.stannismod.stellurgy.tile.TileWirelessTransceiver) tile;
+            t.setInventorySlotContents(0, moving);
+            boolean accepted = t.getRecordCarrierStack() == moving && !moving.isEmpty();
+            if (accepted) {
+                carrierHolder.inventory.mainInventory.set(foundSlot, net.minecraft.item.ItemStack.EMPTY);
+                carrierHolder.inventory.markDirty();
+            }
+            ProbeShared.send(sender, "{\"ok\":true,\"moved\":" + accepted
+                    + ",\"count\":" + (accepted ? moving.getCount() : 0) + "}");
+            return;
+        }
+        ProbeShared.send(sender, "{\"error\":\"unknown pipe subcommand — try wireless-pair <dim> <x1> <y1> <z1> <x2> <y2> <z2> | wireless-info <dim> <x> <y> <z> | wireless-set-mode <dim> <x> <y> <z> <extract|inject> | wireless-set-enabled <dim> <x> <y> <z> <true|false> | wireless-role-on-network <dim> <x> <y> <z> | wireless-move-held-carrier <dim> <x> <y> <z>\"}");
     }
 
 

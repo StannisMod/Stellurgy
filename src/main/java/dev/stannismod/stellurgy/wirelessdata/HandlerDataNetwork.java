@@ -10,6 +10,8 @@ public class HandlerDataNetwork {
     private static final int ACTIVE_INTERVAL_TICKS = 10;
     private static final int IDLE_INTERVAL_TICKS = 20;
     private static final int COLD_INTERVAL_TICKS = 100;
+    /** Fixed scheduler-tick cadence of the measurement-record side channel (20 ticks = 1 s at 20 TPS). */
+    private static final int RECORD_COPY_INTERVAL_TICKS = 20;
 
     private static final long IDLE_BACKOFF_THRESHOLD_TICKS = 200L;
     private static final long COLD_BACKOFF_THRESHOLD_TICKS = 2000L;
@@ -113,6 +115,12 @@ public class HandlerDataNetwork {
 
             // Keep runtime eligibility state in sync with loaded source/sink membership.
             network.updateSchedulingState(schedulerTick);
+
+            // Measurement records ride their own side channel on a fixed cadence: never gated on
+            // DataType demand, priority bands, idle/cold backoff, or one-sided DataType eligibility.
+            if (!network.isEmpty() && schedulerTick % RECORD_COPY_INTERVAL_TICKS == 0L) {
+                network.tickMeasurementRecords();
+            }
 
             // Skip one-sided networks entirely. This is stricter than the old behavior,
             // where they were still visited and then early-returned in DataNetwork.tick().

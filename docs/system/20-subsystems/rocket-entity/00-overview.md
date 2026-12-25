@@ -50,7 +50,7 @@ renderer → `client-render`.
 | `EntityHoverCraft` | independent surface hover vehicle (submarine/blimp), fuel-burning |
 | `EntityItemAbducted` | short-lived visual: item rising into a UFO/laser |
 | `EntityLaserNode` | positional anchor for a mining/space laser beam (unsaved) |
-| `EntityDummy` | invisible seat proxy so a player can "sit" |
+| `EntityDummy` | invisible seat proxy so a player can "sit"; a non-dead dummy is admitted to the world's entity tick regardless of `isAreaLoaded` within 32 blocks (`space/SpaceEventHandler.java:623-627` `[V]`, C9 SHIPCTL-26), and a ridden dummy and its riders stay in the world's entity list across a terrain chunk unload (`entity/EntityDummy.java:623-648` `[V]`, C9 SHIPCTL-25) |
 | `entity/fx/*`, `RocketFx`, `TrailFx`… | client-only particle effects (engine trail, laser, oxygen, arcs) |
 
 ## Mechanic index

@@ -539,6 +539,8 @@ enum ProbeVerbKind {
             case "worldgen survey":
             case "machine comparator-info":
             case "machine comparator-bodies":
+            case "machine comparator-tailpose":
+            case "machine comparator-fieldsample":
                 return READ;
             case "drive extend":
             case "fill":
@@ -701,6 +703,7 @@ enum ProbeVerbKind {
             case "packet hold":
             // Data put in a transceiver's buffer through its own addData, as a wired neighbour puts it.
             case "pipe wireless-load":
+            case "pipe wireless-move-held-carrier":
             case "pipe wireless-pair":
             case "pipe wireless-set-enabled":
             case "pipe wireless-set-mode":

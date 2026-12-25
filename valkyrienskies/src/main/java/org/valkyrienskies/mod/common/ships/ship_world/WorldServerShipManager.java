@@ -181,6 +181,23 @@ public class WorldServerShipManager implements IPhysObjectWorld {
         this.physicsLoop.kill();
     }
 
+    /**
+     * Holds {@code uuid} loaded independently of player distance while {@code held} is true, or releases
+     * that hold. Game thread only, idempotent. While held, any queued unload is withdrawn and
+     * {@link WorldShipLoadingController#determineLoadAndUnload()} never queues an unload for it; releasing
+     * lets the ordinary player-distance rule judge it from the next tick.
+     */
+    public void setShipLoadHeld(@Nonnull UUID uuid, boolean held) {
+        enforceGameThread();
+        if (uuid == null) {
+            return;
+        }
+        if (held) {
+            unloadQueue.remove(uuid);
+        }
+        loadingController.setShipLoadHeld(uuid, held);
+    }
+
     @Override
     public PhysicsObject getPhysObjectFromUUID(@Nonnull UUID shipID) throws CalledFromWrongThreadException {
         enforceGameThread();
@@ -654,6 +671,7 @@ public class WorldServerShipManager implements IPhysObjectWorld {
      * is given back: a claim left held by a record nobody has is shipyard space no later ship can use.</p>
      */
     private void removeRecord(@Nonnull ShipData ship) {
+        loadingController.setShipLoadHeld(ship.getUuid(), false);
         Optional<ShipData> registered = QueryableShipData.get(world).getShip(ship.getUuid());
         if (!registered.isPresent() || registered.get() != ship) {
             return;
