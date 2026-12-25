@@ -1,13 +1,21 @@
 {
   "forge_marker": 1,
+  "defaults": {
+    "model": "valkyrienskies:vs_water_pump"
+  },
   "variants": {
-    "normal": {
-      "model": "valkyrienskies:block_todo"
-    },
     "inventory": [
       {
-        "model": "valkyrienskies:block_todo",
-        "transform": "forge:default-block"
+        "model": "valkyrienskies:vs_water_pump",
+        "x": 0,
+        "y": 0
+      }
+    ],
+    "normal": [
+      {
+        "model": "valkyrienskies:vs_water_pump",
+        "x": 0,
+        "y": 0
       }
     ]
   }

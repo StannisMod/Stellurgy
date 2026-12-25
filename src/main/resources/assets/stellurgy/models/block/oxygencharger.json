@@ -1,0 +1,564 @@
+{
+  "ambientocclusion": false,
+  "textures": {
+    "common_frame": "stellurgy:blocks/oxygencharger/common_frame",
+    "common_hull_main": "stellurgy:blocks/oxygencharger/common_hull_main",
+    "common_hull_shadow": "stellurgy:blocks/oxygencharger/common_hull_shadow",
+    "common_panel_light": "stellurgy:blocks/oxygencharger/common_panel_light",
+    "v0_process_orange": "stellurgy:blocks/oxygencharger/v0_process_orange",
+    "v0_status_yellow": "stellurgy:blocks/oxygencharger/v0_status_yellow",
+    "particle": "stellurgy:blocks/oxygencharger/common_frame"
+  },
+  "elements": [
+    {
+      "name": "charge_socket_0_0",
+      "from": [
+        2.4,
+        4.6,
+        5.2
+      ],
+      "to": [
+        6.4,
+        5.8,
+        8.4
+      ],
+      "faces": {
+        "down": {
+          "texture": "#common_hull_shadow"
+        },
+        "up": {
+          "texture": "#common_hull_shadow"
+        },
+        "north": {
+          "texture": "#common_hull_shadow"
+        },
+        "south": {
+          "texture": "#common_hull_shadow"
+        },
+        "west": {
+          "texture": "#common_hull_shadow"
+        },
+        "east": {
+          "texture": "#common_hull_shadow"
+        }
+      }
+    },
+    {
+      "name": "charge_socket_0_1",
+      "from": [
+        2.4,
+        4.6,
+        10.2
+      ],
+      "to": [
+        6.4,
+        5.8,
+        13.4
+      ],
+      "faces": {
+        "down": {
+          "texture": "#common_hull_shadow"
+        },
+        "up": {
+          "texture": "#common_hull_shadow"
+        },
+        "north": {
+          "texture": "#common_hull_shadow"
+        },
+        "south": {
+          "texture": "#common_hull_shadow"
+        },
+        "west": {
+          "texture": "#common_hull_shadow"
+        },
+        "east": {
+          "texture": "#common_hull_shadow"
+        }
+      }
+    },
+    {
+      "name": "charge_socket_1_0",
+      "from": [
+        9.6,
+        4.6,
+        5.2
+      ],
+      "to": [
+        13.6,
+        5.8,
+        8.4
+      ],
+      "faces": {
+        "down": {
+          "texture": "#common_hull_shadow"
+        },
+        "up": {
+          "texture": "#common_hull_shadow"
+        },
+        "north": {
+          "texture": "#common_hull_shadow"
+        },
+        "south": {
+          "texture": "#common_hull_shadow"
+        },
+        "west": {
+          "texture": "#common_hull_shadow"
+        },
+        "east": {
+          "texture": "#common_hull_shadow"
+        }
+      }
+    },
+    {
+      "name": "charge_socket_1_1",
+      "from": [
+        9.6,
+        4.6,
+        10.2
+      ],
+      "to": [
+        13.6,
+        5.8,
+        13.4
+      ],
+      "faces": {
+        "down": {
+          "texture": "#common_hull_shadow"
+        },
+        "up": {
+          "texture": "#common_hull_shadow"
+        },
+        "north": {
+          "texture": "#common_hull_shadow"
+        },
+        "south": {
+          "texture": "#common_hull_shadow"
+        },
+        "west": {
+          "texture": "#common_hull_shadow"
+        },
+        "east": {
+          "texture": "#common_hull_shadow"
+        }
+      }
+    },
+    {
+      "name": "deck_plate",
+      "from": [
+        1.0,
+        3.2,
+        1.0
+      ],
+      "to": [
+        15.0,
+        4.6,
+        15.0
+      ],
+      "faces": {
+        "down": {
+          "texture": "#common_frame"
+        },
+        "up": {
+          "texture": "#common_frame"
+        },
+        "north": {
+          "texture": "#common_frame"
+        },
+        "south": {
+          "texture": "#common_frame"
+        },
+        "west": {
+          "texture": "#common_frame"
+        },
+        "east": {
+          "texture": "#common_frame"
+        }
+      }
+    },
+    {
+      "name": "front_bumper_l",
+      "from": [
+        1.0,
+        3.2,
+        0.2
+      ],
+      "to": [
+        2.8,
+        4.4,
+        0.8
+      ],
+      "faces": {
+        "down": {
+          "texture": "#common_frame"
+        },
+        "up": {
+          "texture": "#common_frame"
+        },
+        "north": {
+          "texture": "#common_frame"
+        },
+        "south": {
+          "texture": "#common_frame"
+        },
+        "west": {
+          "texture": "#common_frame"
+        },
+        "east": {
+          "texture": "#common_frame"
+        }
+      }
+    },
+    {
+      "name": "front_bumper_r",
+      "from": [
+        13.2,
+        3.2,
+        0.2
+      ],
+      "to": [
+        15.0,
+        4.4,
+        0.8
+      ],
+      "faces": {
+        "down": {
+          "texture": "#common_frame"
+        },
+        "up": {
+          "texture": "#common_frame"
+        },
+        "north": {
+          "texture": "#common_frame"
+        },
+        "south": {
+          "texture": "#common_frame"
+        },
+        "west": {
+          "texture": "#common_frame"
+        },
+        "east": {
+          "texture": "#common_frame"
+        }
+      }
+    },
+    {
+      "name": "oxy_indicator_l",
+      "from": [
+        6.8,
+        4.6,
+        5.2
+      ],
+      "to": [
+        7.8,
+        5.3,
+        13.4
+      ],
+      "faces": {
+        "down": {
+          "texture": "#v0_status_yellow"
+        },
+        "up": {
+          "texture": "#v0_status_yellow"
+        },
+        "north": {
+          "texture": "#v0_status_yellow"
+        },
+        "south": {
+          "texture": "#v0_status_yellow"
+        },
+        "west": {
+          "texture": "#v0_status_yellow"
+        },
+        "east": {
+          "texture": "#v0_status_yellow"
+        }
+      }
+    },
+    {
+      "name": "oxy_indicator_r",
+      "from": [
+        8.2,
+        4.6,
+        5.2
+      ],
+      "to": [
+        9.2,
+        5.3,
+        13.4
+      ],
+      "faces": {
+        "down": {
+          "texture": "#v0_status_yellow"
+        },
+        "up": {
+          "texture": "#v0_status_yellow"
+        },
+        "north": {
+          "texture": "#v0_status_yellow"
+        },
+        "south": {
+          "texture": "#v0_status_yellow"
+        },
+        "west": {
+          "texture": "#v0_status_yellow"
+        },
+        "east": {
+          "texture": "#v0_status_yellow"
+        }
+      }
+    },
+    {
+      "name": "regulator_body",
+      "from": [
+        3.0,
+        4.6,
+        0.8
+      ],
+      "to": [
+        13.0,
+        7.6,
+        3.8
+      ],
+      "faces": {
+        "down": {
+          "texture": "#common_hull_shadow"
+        },
+        "up": {
+          "texture": "#common_hull_shadow"
+        },
+        "north": {
+          "texture": "#common_hull_shadow"
+        },
+        "south": {
+          "texture": "#common_hull_shadow"
+        },
+        "west": {
+          "texture": "#common_hull_shadow"
+        },
+        "east": {
+          "texture": "#common_hull_shadow"
+        }
+      }
+    },
+    {
+      "name": "regulator_cap",
+      "from": [
+        4.6,
+        7.6,
+        1.4
+      ],
+      "to": [
+        11.4,
+        8.0,
+        3.2
+      ],
+      "faces": {
+        "down": {
+          "texture": "#common_panel_light"
+        },
+        "up": {
+          "texture": "#common_panel_light"
+        },
+        "north": {
+          "texture": "#common_panel_light"
+        },
+        "south": {
+          "texture": "#common_panel_light"
+        },
+        "west": {
+          "texture": "#common_panel_light"
+        },
+        "east": {
+          "texture": "#common_panel_light"
+        }
+      }
+    },
+    {
+      "name": "regulator_gauge",
+      "from": [
+        6.4,
+        5.4,
+        0.2
+      ],
+      "to": [
+        9.6,
+        6.8,
+        0.8
+      ],
+      "faces": {
+        "down": {
+          "texture": "#v0_process_orange"
+        },
+        "up": {
+          "texture": "#v0_process_orange"
+        },
+        "north": {
+          "texture": "#v0_process_orange"
+        },
+        "south": {
+          "texture": "#v0_process_orange"
+        },
+        "west": {
+          "texture": "#v0_process_orange"
+        },
+        "east": {
+          "texture": "#v0_process_orange"
+        }
+      }
+    },
+    {
+      "name": "slab_base",
+      "from": [
+        0.0,
+        0.0,
+        0.0
+      ],
+      "to": [
+        16.0,
+        3.2,
+        16.0
+      ],
+      "faces": {
+        "down": {
+          "texture": "#common_hull_main"
+        },
+        "up": {
+          "texture": "#common_hull_main"
+        },
+        "north": {
+          "texture": "#common_hull_main"
+        },
+        "south": {
+          "texture": "#common_hull_main"
+        },
+        "west": {
+          "texture": "#common_hull_main"
+        },
+        "east": {
+          "texture": "#common_hull_main"
+        }
+      }
+    }
+  ],
+  "display": {
+    "gui": {
+      "rotation": [
+        30,
+        225,
+        0
+      ],
+      "translation": [
+        0,
+        0,
+        0
+      ],
+      "scale": [
+        0.625,
+        0.625,
+        0.625
+      ]
+    },
+    "ground": {
+      "rotation": [
+        0,
+        0,
+        0
+      ],
+      "translation": [
+        0,
+        3,
+        0
+      ],
+      "scale": [
+        0.25,
+        0.25,
+        0.25
+      ]
+    },
+    "fixed": {
+      "rotation": [
+        0,
+        0,
+        0
+      ],
+      "translation": [
+        0,
+        0,
+        0
+      ],
+      "scale": [
+        0.5,
+        0.5,
+        0.5
+      ]
+    },
+    "thirdperson_righthand": {
+      "rotation": [
+        75,
+        45,
+        0
+      ],
+      "translation": [
+        0,
+        2.5,
+        0
+      ],
+      "scale": [
+        0.375,
+        0.375,
+        0.375
+      ]
+    },
+    "thirdperson_lefthand": {
+      "rotation": [
+        75,
+        45,
+        0
+      ],
+      "translation": [
+        0,
+        2.5,
+        0
+      ],
+      "scale": [
+        0.375,
+        0.375,
+        0.375
+      ]
+    },
+    "firstperson_righthand": {
+      "rotation": [
+        0,
+        45,
+        0
+      ],
+      "translation": [
+        0,
+        0,
+        0
+      ],
+      "scale": [
+        0.4,
+        0.4,
+        0.4
+      ]
+    },
+    "firstperson_lefthand": {
+      "rotation": [
+        0,
+        225,
+        0
+      ],
+      "translation": [
+        0,
+        0,
+        0
+      ],
+      "scale": [
+        0.4,
+        0.4,
+        0.4
+      ]
+    }
+  }
+}
