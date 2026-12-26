@@ -87,7 +87,11 @@ corresponding progress (0→`maxResearchTime=10`); on completion it consumes 1 d
 cable and adds 1 to the chip's data type. When all three types hit the chip's max, the chip is
 ejected to the output hatch. Toggles are 3 bits packed into packet id 4. The inventory is four
 slots: 0 the chip slot, and 1..3 the reduction's carrier slots (MECH-MBM-37), which admit
-`IMeasurementCarrier` items only. [V]
+`IMeasurementCarrier` items only. All four render on the modular screen — `getModules` adds one
+`ModuleSlotArray` per slot passing each slot's exclusive end, the same convention the observatory's
+crystal slot uses (`TileAstrobodyDataProcessor.java:526-529`, `TileObservatory.java:716`), so a
+player docks and pulls the carriers through the screen, the path `isItemValidForSlot` documents
+(`TileAstrobodyDataProcessor.java:766-770`). [V]
 `TileAstrobodyDataProcessor.java:106-133,283-332,173-203,766-769`.
 
 ### MECH-MBM-22 — Planet selector

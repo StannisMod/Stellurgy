@@ -524,9 +524,9 @@ public class TileAstrobodyDataProcessor extends TileWasteHeatPowerConsumer imple
         modules.add(new ModuleProgress(136, 86, 3, TextureResources.progressScience, this));
 
         modules.add(new ModuleSlotArray(76, 120, this, 0, 1));
-        modules.add(new ModuleSlotArray(96, 120, this, SLOT_INPUT_A, 1));
-        modules.add(new ModuleSlotArray(116, 120, this, SLOT_INPUT_B, 1));
-        modules.add(new ModuleSlotArray(136, 120, this, SLOT_OUTPUT, 1));
+        modules.add(new ModuleSlotArray(96, 120, this, SLOT_INPUT_A, SLOT_INPUT_A + 1));
+        modules.add(new ModuleSlotArray(116, 120, this, SLOT_INPUT_B, SLOT_INPUT_B + 1));
+        modules.add(new ModuleSlotArray(136, 120, this, SLOT_OUTPUT, SLOT_OUTPUT + 1));
         modules.add(new ModuleButton(15, 120, 7,
                 LibVulpes.proxy.getLocalizedString("msg.abdp.reduce"), this,
                 dev.stannismod.stellurgy.libvulpes.inventory.TextureResources.buttonBuild));
