@@ -179,14 +179,16 @@ None. No knob of this subsystem is configurable — the merge laws are the desig
 INV-MSR-06 on the real item stack. The comparator e2e writes raw records onto a carrier through
 the player's own hands (`E2ComparatorExpeditionE2ETest#playerFliesHisComparatorIntoTheMagnetotailAndRecordsThere`,
 C37 CMP-25), and the reduction that turns raw rows into `DERIVED_COEFFICIENT` records is pinned on
-the pure law (C37 CMP-31–CMP-33, `ResponseCoefficientReductionTest`); the machine that hosts the
-reduction owes its own booted mechanics and the player-path e2e through it.
+the pure law (C37 CMP-31–CMP-33, `ResponseCoefficientReductionTest`); the analyser's Reduce press
+hosts it (planetary-data `MECH-MBM-37`, `PlanetAnalyserResearchContractTest` — the press reads the
+input carriers and writes the output carrier through `recordMeasurement`), and the player-path e2e
+through the machine remains the slice e2e's leg.
 
 ## Open questions
 
-- The reduction that produces `DERIVED_COEFFICIENT` records exists as a pure law
-  (`environment.md` MECH-ENV-22, C37 CMP-31–CMP-33) but no machine hosts it yet: no player action
-  can run one, so the records the making gate reads are synthesised through the carrier API, and the
-  hosting machine owes its booted mechanics and the player-path e2e.
-- Whether a reduction writes its records back onto the same carrier it read, or onto the site's
-  database through the knowledge network, is unwritten and belongs to the chain's later links.
+- The reduction's write target is settled: the analyser's Reduce press records its
+  `DERIVED_COEFFICIENT` couplings onto the DEDICATED output carrier in its slot 3 — never onto the
+  carriers it read (a union copy leaves them intact), never onto a site database (planetary-data
+  `MECH-MBM-37`). What remains open is the player-path e2e through the machine: finding the
+  evidence, pressing the button in a GUI, carrying the coefficients to a craft — the slice e2e's
+  leg.

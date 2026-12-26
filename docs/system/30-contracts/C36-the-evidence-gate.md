@@ -83,5 +83,6 @@ gated: the gate stands in Stellurgy's machines, and no rung of the progression t
 hand craft. The producer of DERIVED_COEFFICIENT records is the reduction, not the gate: the gate
 prices what the reduction produces (`C37` CMP-31–CMP-33). The reduction is a pure law over whatever
 records a carrier holds, so the gate's tests synthesise a satisfying record through the carrier API
-to isolate the gate's own contract; the machine that hosts the reduction, and with it the
-player-path e2e, is the chain's later link.
+to isolate the gate's own contract; the machine that hosts the reduction is built and pinned — the
+analyser's Reduce press (planetary-data `MECH-MBM-37`) — and the player-path e2e through it is the
+chain's later link.

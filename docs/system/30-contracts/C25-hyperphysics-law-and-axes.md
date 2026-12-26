@@ -237,7 +237,7 @@ per block, and a thrusting craft would accelerate rather than hold a rate.
 | HYPER-7, 8 | **BUILT for two generations**; the third is ruled design and its numbers are open |
 | HYPER-9 | **BUILT** — the amendment that made `DriveTier` a coefficient says so in as many words |
 | HYPER-10..13 | **absent** — the control axis has no implementation at all |
-| HYPER-14 | **BUILT and pinned** `[T]` — the comparator chain's PROCESS stage (`C37` CMP-31..CMP-33); the machine that hosts it is the chain's later link |
+| HYPER-14 | **BUILT and pinned** `[T]` — the comparator chain's PROCESS stage (`C37` CMP-31..CMP-33), hosted by the analyser's Reduce press (planetary-data `MECH-MBM-37`); the player-path e2e through the machine is the chain's later link |
 | HYPER-15, 16 | **absent as prose, held in fact**: the two built laws already have exactly this shape, which is why they are safe. No code states the mechanism |
 | HYPER-17 | **BUILT** — `BURST_COST_PER_POWER` vs `IN_FLIGHT_DRAW_PER_POWER`, and the capacitor exists |
 | HYPER-18 | **not written**: the burst is keyed to `P` today, so hull volume is free at departure. Re-keying it to volume is the first step |

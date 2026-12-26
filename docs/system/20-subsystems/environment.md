@@ -410,7 +410,9 @@ None. Every value is derived on demand from its inputs; nothing reaches NBT, the
   counted, and one `DERIVED_COEFFICIENT` record per estimated coupling (origin `reduction`, no
   conditions, `observedTick` the newest row it used). It ticks nothing, reads no block, and never
   mutates the evidence it is handed — the same stored records reduce again when the missing
-  evidence arrives, which is the chain's ordering property (C25 HYPER-14). Clauses `CMP-31`…`CMP-33`
+  evidence arrives, which is the chain's ordering property (C25 HYPER-14). The machine that runs
+  it on held evidence is the analyser's Reduce press (planetary-data `MECH-MBM-37`). Clauses
+  `CMP-31`…`CMP-33`
   in [C37](../30-contracts/C37-the-comparator-instrument.md).
 
 ## Failure modes & edge cases

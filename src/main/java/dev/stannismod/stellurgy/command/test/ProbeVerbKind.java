@@ -312,6 +312,7 @@ enum ProbeVerbKind {
             case "infra unloader-debug":
             case "item check":
             case "jettison info":
+            case "machine analyser-reduction":
             case "machine controller-state":
             case "machine consumer-info":
             case "machine first-ore-block":
@@ -659,6 +660,7 @@ enum ProbeVerbKind {
             case "gascharge fill-suit":
             case "guidance launch-seq":
             case "hatch fill":
+            case "hatch carrier-fill":
             case "machine stored-energy":
             case "machine terraformer-mode":
             case "machine drill-energy":

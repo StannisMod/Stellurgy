@@ -299,7 +299,64 @@ final class MachineVerbs {
     }
 
 
+    /**
+     * {@code machine analyser-reduction <dim> <x> <y> <z>} - READ: the planet analyser's reduction
+     * state and the records its carrier slots hold, in one reply. Reports the machine's last
+     * reduction verdict and report lines (the same lines the GUI's readout shows), and for each of
+     * the reduction's slots (1, 2, 3) the stack's registry name, how many measurements it carries
+     * and each record's quantity, kind, value, uncertainty, origin and observation tick. Nothing is
+     * written, ticked or reduced.
+     */
+    private void handleAnalyserReduction(MinecraftServer server, ICommandSender sender, String[] args) {
+        World world = server.getWorld(ProbeShared.parseIntOr(args[1], Integer.MIN_VALUE));
+        TileEntity tile = world == null ? null : world.getTileEntity(new BlockPos(
+                ProbeShared.parseIntOr(args[2], 0), ProbeShared.parseIntOr(args[3], 0),
+                ProbeShared.parseIntOr(args[4], 0)));
+        if (!(tile instanceof dev.stannismod.stellurgy.tile.multiblock.TileAstrobodyDataProcessor)) {
+            ProbeShared.send(sender, "{\"error\":\"no planet analyser at this address\"}");
+            return;
+        }
+        dev.stannismod.stellurgy.tile.multiblock.TileAstrobodyDataProcessor analyser =
+                (dev.stannismod.stellurgy.tile.multiblock.TileAstrobodyDataProcessor) tile;
+        Map<String, Object> out = new LinkedHashMap<>();
+        out.put("ok", true);
+        out.put("reductionStatus", analyser.reductionStatus());
+        out.put("reductionLines", new ArrayList<>(analyser.reductionReport()));
+        List<Map<String, Object>> slots = new ArrayList<>();
+        for (int slot = 1; slot <= 3; slot++) {
+            net.minecraft.item.ItemStack stack = analyser.getStackInSlot(slot);
+            Map<String, Object> entry = new LinkedHashMap<>();
+            entry.put("slot", slot);
+            entry.put("item", stack.isEmpty() || stack.getItem().getRegistryName() == null
+                    ? null : stack.getItem().getRegistryName().toString());
+            List<Map<String, Object>> records = new ArrayList<>();
+            if (!stack.isEmpty() && stack.getItem() instanceof dev.stannismod.stellurgy.item.IMeasurementCarrier) {
+                for (dev.stannismod.stellurgy.measurement.MeasurementRecord record
+                        : ((dev.stannismod.stellurgy.item.IMeasurementCarrier) stack.getItem())
+                        .measurementsOf(stack).list()) {
+                    Map<String, Object> rm = new LinkedHashMap<>();
+                    rm.put("quantity", record.quantity().key());
+                    rm.put("kind", record.kind().name());
+                    rm.put("value", record.value());
+                    rm.put("uncertainty", record.uncertainty());
+                    rm.put("origin", record.origin());
+                    rm.put("tick", record.observedTick());
+                    records.add(rm);
+                }
+            }
+            entry.put("measurementCount", records.size());
+            entry.put("records", records);
+            slots.add(entry);
+        }
+        out.put("slots", slots);
+        ProbeShared.send(sender, new com.google.gson.Gson().toJson(out));
+    }
+
     void handleMachine(MinecraftServer server, ICommandSender sender, String[] args) {
+        if (args.length >= 5 && "analyser-reduction".equalsIgnoreCase(args[0])) {
+            handleAnalyserReduction(server, sender, args);
+            return;
+        }
         if (args.length >= 1 && args[0].toLowerCase(java.util.Locale.ROOT).startsWith("comparator-")) {
             ComparatorVerbs.handle(server, sender, args);
             return;

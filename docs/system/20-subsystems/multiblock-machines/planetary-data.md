@@ -1,7 +1,7 @@
 # Planetary Data & Observation
 
 Part of [multiblock-machines](./00-overview.md). Files: `TileObservatory.java` (1488),
-`TileAstrobodyDataProcessor.java` (621), `TilePlanetSelector.java` (220),
+`TileAstrobodyDataProcessor.java` (797), `TilePlanetSelector.java` (220),
 `TileBiomeScanner.java` (123).
 
 ## Purpose
@@ -16,7 +16,7 @@ move `DataStorage` between `TileDataBus` cables and item chips.
 | class | role |
 |-------|------|
 | `TileObservatory` | **3-tab** GUI (data · asteroids · region survey); view-distance from optics; seed-based asteroid discovery; chip printing; the galactic region survey (MECH-MBM-29). |
-| `TileAstrobodyDataProcessor` | 3 data-bus inputs (COMPOSITION/DISTANCE/MASS) → asteroid chip |
+| `TileAstrobodyDataProcessor` | 3 data-bus inputs (COMPOSITION/DISTANCE/MASS) → asteroid chip; the Reduce press: carrier slots 1..3 → fitted couplings on the output carrier (MECH-MBM-37) |
 | `TilePlanetSelector` | `TilePointer`; star-map selection, visible-planet sync |
 | `TileBiomeScanner` | read-only GUI listing the orbited planet's biomes |
 
@@ -82,11 +82,13 @@ Untyped buses default to DISTANCE on integrate. [V] `TileObservatory.java:927-10
 
 ### MECH-MBM-21 — Astrobody data processor research
 Three data cables are locked to COMPOSITION/DISTANCE/MASS on integrate (by slot order). With an
-`ItemAsteroidChip` in its single slot and any research toggle on, each powered tick advances the
+`ItemAsteroidChip` in slot 0 and any research toggle on, each powered tick advances the
 corresponding progress (0→`maxResearchTime=10`); on completion it consumes 1 data from the matching
 cable and adds 1 to the chip's data type. When all three types hit the chip's max, the chip is
-ejected to the output hatch. Toggles are 3 bits packed into packet id 4. [V]
-`TileAstrobodyDataProcessor.java:80-107,283-332,166-177`.
+ejected to the output hatch. Toggles are 3 bits packed into packet id 4. The inventory is four
+slots: 0 the chip slot, and 1..3 the reduction's carrier slots (MECH-MBM-37), which admit
+`IMeasurementCarrier` items only. [V]
+`TileAstrobodyDataProcessor.java:80-107,283-332,166-177,766-769`.
 
 ### MECH-MBM-22 — Planet selector
 Extends `TilePointer`. `getModules` builds a `ModulePlanetSelector` seeded from the player's
@@ -106,6 +108,27 @@ Client-only readout: if the column below is clear to bedrock and the orbited pla
 warp dim, it lists the planet's biomes (or "gas"/"star" text) in a scroll pane. No server state.
 [V] `TileBiomeScanner.java:63-110`.
 
+- **MECH-MBM-37 [T][BEH] The Reduce press runs the response-coefficient reduction and writes the fitted couplings onto the dedicated output carrier**
+  The GUI's reduce button sends a `PacketMachine` with discriminator 5; the server branch of
+  `useNetworkData` runs one reduction per press (`TileAstrobodyDataProcessor.java:453-455,493-496`).
+  The press reduces the UNION of the records on the carriers in slots 1 and 2 — a copy, so the
+  input carriers keep every record — through `ResponseCoefficientReduction.reduce`, then records
+  the resulting `DERIVED_COEFFICIENT` couplings onto the carrier standing in slot 3 through the
+  carrier's own `recordMeasurement` (`TileAstrobodyDataProcessor.runReduction`,
+  `TileAstrobodyDataProcessor.java:211-256`). The press draws `usedPowerPerTick` from the
+  machine's batteries, and only once a write is possible. Refusals name the missing precondition
+  and create nothing: with no carrier in slot 3 the verdict is `no-output-carrier` — checked
+  first, because the machine never creates the item it would write to — and with an empty
+  battery `no-energy` (`TileAstrobodyDataProcessor.java:215-227`). Verdict and report lines
+  persist (`reductionStatus`, `reductionLines`; NBT keys in C1) and survive save/load; on
+  success the readout carries the reduction's own statements, a line naming what was written,
+  and the first construction gate's verdict for the carrier's new holdings
+  (`TileAstrobodyDataProcessor.java:239-255`). Pinned by
+  `PlanetAnalyserResearchContractTest#reducePressWritesTheFittedCouplingsOntoTheOutputCarrier` and
+  `PlanetAnalyserResearchContractTest#reducePressRefusesWhileAPreconditionIsMissingAndCreatesNothing`
+  (a booted server test through the packet the button itself sends; the GUI click and the
+  player's path to crafting with the coefficients are the slice e2e's legs, not pinned here).
+
 ## State & persistence
 
 Observatory keys (`writeToNBT`/`readFromNBT` + `writeNetworkData`/`readNetworkData`), astrobody keys and the planet selector's keys:
@@ -116,7 +139,7 @@ see `C1-nbt-persistence`. Notes: `printedSetSeed` and `printedButtons` are the d
 
 - **Packets** (`PacketMachine` discriminators): Observatory 10 tab-switch, 11 button, 12 process,
   13 seed-change, 14 sync-printed, 15 request-reopen, 16 sync-seed, −1 store, −2 load. Astrobody 2
-  process, 4 research bitmask. Planet selector 0 select.
+  process, 4 research bitmask, 5 reduce press (MECH-MBM-37). Planet selector 0 select.
 - **→ dimension-planets**: `DimensionProperties` (biomes, atmosphere, star), `getEffectiveDimId`.
 - **→ util-core**: `Asteroid`/`StackEntry` harvest tables; `IDataInventory`/`IDataItem`.
 - **→ space-stations**: biome scanner orbit lookup, `WARPDIMID`.
@@ -148,7 +171,7 @@ No dedicated disable flags; these are gated by block presence and data availabil
 ## Test coverage
 
 `ObservatoryMultiblockTest`, `PlanetAnalyserMultiblockTest`,
-`PlanetAnalyserResearchContractTest` (INV-MBM-16), `ItemDataCarrierNBTRoundTripTest` (chip NBT).
+`PlanetAnalyserResearchContractTest` (INV-MBM-16, MECH-MBM-37), `ItemDataCarrierNBTRoundTripTest` (chip NBT).
 
 ## Failure modes & edge cases
 

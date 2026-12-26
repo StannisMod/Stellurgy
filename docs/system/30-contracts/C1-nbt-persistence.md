@@ -236,7 +236,10 @@ Gravity/railgun: `state`, `redstoneState`, `radius`, `bytes`,
 Astrobody: `researchingAtmosphere`, `researchingDistance`, `researchingMass` (which researches the
 processor runs; **written to disk but read only from the network sync** — see the dead-key table),
 `atmosphereProgress`/`distanceProgress`/
-`massProgress`. Observatory: `io`, `lb`/`ls`/`pb`/`ps`, `button`/`lastButton`, `printedButtons`,
+`massProgress`; reduction half — `reductionStatus` (the last Reduce press's verdict, lower-cased;
+empty before the first press) and `reductionLines` (`NBTTagList` of the report's lines, one string
+tag per line), persisted AND network-synced so an open screen keeps the readout (planetary-data
+MECH-MBM-37). Observatory: `io`, `lb`/`ls`/`pb`/`ps`, `button`/`lastButton`, `printedButtons`,
 `printedSetSeed`, `lastSeed`/`lastType`, `isOpen`/`openProgress`, `viewableDist`, `en`;
 region-survey half — `regionScan` (a nested `RegionScan`: `distCells`/`stride`/`start`/
 `stepDeadline`/`cellsDone`/`cellsPerStep`/`ticksPerStep`, plus EITHER `cone` — a nested `ConeWalk`

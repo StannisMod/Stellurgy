@@ -4,9 +4,12 @@ import dev.stannismod.stellurgy.api.DataStorage;
 import dev.stannismod.stellurgy.api.DataStorage.DataType;
 import dev.stannismod.stellurgy.api.StellurgyBlocks;
 import dev.stannismod.stellurgy.api.StellurgyItems;
+import dev.stannismod.stellurgy.environment.ResponseCoefficientReduction;
+import dev.stannismod.stellurgy.hyperdrive.DriveEvidenceRequirement;
 import dev.stannismod.stellurgy.inventory.TextureResources;
 import dev.stannismod.stellurgy.inventory.modules.ModuleData;
 import dev.stannismod.stellurgy.item.ItemAsteroidChip;
+import dev.stannismod.stellurgy.item.IMeasurementCarrier;
 import dev.stannismod.stellurgy.libvulpes.LibVulpes;
 import dev.stannismod.stellurgy.libvulpes.block.BlockMeta;
 import dev.stannismod.stellurgy.libvulpes.block.multiblock.BlockMultiblockMachine;
@@ -18,15 +21,23 @@ import dev.stannismod.stellurgy.libvulpes.tile.multiblock.hatch.TileInputHatch;
 import dev.stannismod.stellurgy.libvulpes.tile.multiblock.hatch.TileInventoryHatch;
 import dev.stannismod.stellurgy.libvulpes.tile.multiblock.hatch.TileOutputHatch;
 import dev.stannismod.stellurgy.libvulpes.util.EmbeddedInventory;
+import dev.stannismod.stellurgy.measurement.MeasurementLog;
+import dev.stannismod.stellurgy.measurement.MeasurementRecord;
+import dev.stannismod.stellurgy.measurement.MeasurementRequirement;
 import dev.stannismod.stellurgy.tile.hatch.TileDataBus;
 import dev.stannismod.stellurgy.tile.heat.TileWasteHeatPowerConsumer;
 import io.netty.buffer.ByteBuf;
 import net.minecraft.block.state.IBlockState;
+import net.minecraft.client.gui.FontRenderer;
+import net.minecraft.client.gui.inventory.GuiContainer;
+import net.minecraft.client.resources.I18n;
 import net.minecraft.entity.player.EntityPlayer;
 import net.minecraft.init.Blocks;
 import net.minecraft.inventory.IInventory;
 import net.minecraft.item.ItemStack;
 import net.minecraft.nbt.NBTTagCompound;
+import net.minecraft.nbt.NBTTagList;
+import net.minecraft.nbt.NBTTagString;
 import net.minecraft.tileentity.TileEntity;
 import net.minecraft.util.EnumFacing;
 import net.minecraft.util.SoundEvent;
@@ -34,11 +45,15 @@ import net.minecraft.util.math.AxisAlignedBB;
 import net.minecraft.util.math.BlockPos;
 import net.minecraft.world.World;
 import net.minecraftforge.fml.relauncher.Side;
+import net.minecraftforge.fml.relauncher.SideOnly;
 
 import javax.annotation.Nonnull;
+import java.util.ArrayList;
 import java.util.Arrays;
+import java.util.Collections;
 import java.util.LinkedList;
 import java.util.List;
+import java.util.Locale;
 
 public class TileAstrobodyDataProcessor extends TileWasteHeatPowerConsumer implements IModularInventory, IInventory {
 
@@ -51,18 +66,28 @@ public class TileAstrobodyDataProcessor extends TileWasteHeatPowerConsumer imple
                     {'D', 'D', 'D'}}
     };
     private static final int maxResearchTime = 10;
+    /** Slot 0 keeps the asteroid-chip research flow; the reduction's carriers are the slots named below. */
+    private static final int SLOT_INPUT_A = 1;
+    private static final int SLOT_INPUT_B = 2;
+    private static final int SLOT_OUTPUT = 3;
+    private static final String NBT_REDUCTION_STATUS = "reductionStatus";
+    private static final String NBT_REDUCTION_LINES = "reductionLines";
     private TileDataBus[] dataCables;
     private boolean researchingDistance, researchingAtmosphere, researchingMass;
     private int atmosphereProgress, distanceProgress, massProgress;
     private EmbeddedInventory inventory;
     private TileInventoryHatch inputHatch, outputHatch;
     private boolean waspoweredlasttick;
+    /** The last reduction's verdict, lower-cased; empty before the first press. Instance state, never static. */
+    private String lastReductionStatus = "";
+    /** The last reduction's report lines, server-written and synced for the screen. */
+    private final List<String> lastReductionLines = new ArrayList<>();
 
     public TileAstrobodyDataProcessor() {
         dataCables = new TileDataBus[3];
         powerPerTick = 100;
         massProgress = distanceProgress = atmosphereProgress = -1;
-        inventory = new EmbeddedInventory(1);
+        inventory = new EmbeddedInventory(4);
     }
 
     @Override
@@ -175,6 +200,77 @@ public class TileAstrobodyDataProcessor extends TileWasteHeatPowerConsumer imple
                 }
             }
         }
+    }
+
+    /**
+     * The PROCESS stage's host, run on the server when the reduce button's packet (id 5) arrives:
+     * one press reduces the union of the input carriers' records through the pure reduction and
+     * writes what the fit earned onto the output carrier in slot 3. The reduction never creates
+     * the output item and never touches the input carriers - reading evidence does not consume it.
+     */
+    private void runReduction() {
+        if (world == null || world.isRemote) {
+            return;
+        }
+        ItemStack output = getStackInSlot(SLOT_OUTPUT);
+        if (output.isEmpty() || !(output.getItem() instanceof IMeasurementCarrier)) {
+            setReductionReport("no-output-carrier", Arrays.asList(
+                    "no measurement carrier in the output slot - the reduction writes to the carrier"
+                            + " the player inserted, it never creates the item"));
+            return;
+        }
+        if (!hasEnergy(requiredPowerPerTick())) {
+            setReductionReport("no-energy", Arrays.asList(
+                    "not enough energy stored for one reduction press - needs "
+                            + requiredPowerPerTick() + " RF per tick of the machine's draw"));
+            return;
+        }
+        useEnergy(usedPowerPerTick());
+
+        MeasurementLog union = new MeasurementLog();
+        for (int slot = SLOT_INPUT_A; slot <= SLOT_INPUT_B; slot++) {
+            ItemStack in = getStackInSlot(slot);
+            if (!in.isEmpty() && in.getItem() instanceof IMeasurementCarrier) {
+                union.copyFrom(((IMeasurementCarrier) in.getItem()).measurementsOf(in));
+            }
+        }
+        ResponseCoefficientReduction.Result result = ResponseCoefficientReduction.reduce(union.list());
+
+        List<String> lines = new ArrayList<>(result.statements());
+        if (!result.records().isEmpty()) {
+            IMeasurementCarrier holder = (IMeasurementCarrier) output.getItem();
+            List<String> writes = new ArrayList<>();
+            for (MeasurementRecord record : result.records()) {
+                writes.add(record.quantity().key() + ": "
+                        + holder.recordMeasurement(output, record).name().toLowerCase(Locale.ROOT));
+            }
+            setInventorySlotContents(SLOT_OUTPUT, output);
+            lines.add("written to the output carrier - " + String.join(", ", writes));
+            MeasurementRequirement.Verdict gate = DriveEvidenceRequirement.FIRST_DRIVE.check(
+                    Collections.singletonList(holder.measurementsOf(output)));
+            lines.add(gate.satisfied()
+                    ? "first construction gate: satisfied by what this carrier now holds"
+                    : "first construction gate: " + String.join("; ", gate.missingCompactStatements()));
+        }
+        setReductionReport(result.status().name().toLowerCase(Locale.ROOT), lines);
+    }
+
+    /** The last reduction's verdict, lower-cased; empty before the first press. */
+    public String reductionStatus() {
+        return lastReductionStatus;
+    }
+
+    /** The last reduction's report lines: verdict, per-coupling estimates and the gate's own statements. */
+    public List<String> reductionReport() {
+        return new ArrayList<>(lastReductionLines);
+    }
+
+    private void setReductionReport(String status, List<String> lines) {
+        lastReductionStatus = status;
+        lastReductionLines.clear();
+        lastReductionLines.addAll(lines);
+        markDirty();
+        world.notifyBlockUpdate(pos, world.getBlockState(pos), world.getBlockState(pos), 3);
     }
 
     @Override
@@ -354,6 +450,8 @@ public class TileAstrobodyDataProcessor extends TileWasteHeatPowerConsumer imple
         } else if (buttonId == 6) {
             researchingMass = !researchingMass;
             PacketHandler.sendToServer(new PacketMachine(this, (byte) 4));
+        } else if (buttonId == 7) { //Reduce button is pressed
+            PacketHandler.sendToServer(new PacketMachine(this, (byte) 5));
         }
     }
 
@@ -392,6 +490,9 @@ public class TileAstrobodyDataProcessor extends TileWasteHeatPowerConsumer imple
             attemptAllResearchStart();
 
             this.markDirty();
+        } else if (id == 5 && !world.isRemote) {
+            // The reduce button's packet: the PROCESS stage's entry, as the client's press arrives.
+            runReduction();
         }
     }
 
@@ -423,6 +524,20 @@ public class TileAstrobodyDataProcessor extends TileWasteHeatPowerConsumer imple
         modules.add(new ModuleProgress(136, 86, 3, TextureResources.progressScience, this));
 
         modules.add(new ModuleSlotArray(76, 120, this, 0, 1));
+        modules.add(new ModuleSlotArray(96, 120, this, SLOT_INPUT_A, 1));
+        modules.add(new ModuleSlotArray(116, 120, this, SLOT_INPUT_B, 1));
+        modules.add(new ModuleSlotArray(136, 120, this, SLOT_OUTPUT, 1));
+        modules.add(new ModuleButton(15, 120, 7,
+                LibVulpes.proxy.getLocalizedString("msg.abdp.reduce"), this,
+                dev.stannismod.stellurgy.libvulpes.inventory.TextureResources.buttonBuild));
+        modules.add(new ModuleText(15, 145, "", 0x404040) {
+            @Override
+            @SideOnly(Side.CLIENT)
+            public void renderBackground(GuiContainer gui, int x, int y, int mouseX, int mouseY, FontRenderer font) {
+                setText(reductionScreenText());
+                super.renderBackground(gui, x, y, mouseX, mouseY, font);
+            }
+        });
 
 		/*modules.add(new ModuleText(15, 76, "Atmos",0x404040));
 		modules.add(new ModuleText(65, 76, "Distance",0x404040));
@@ -456,6 +571,42 @@ public class TileAstrobodyDataProcessor extends TileWasteHeatPowerConsumer imple
         else if (id == 3)
             return massProgress;
         return 0;
+    }
+
+    /** The reduction readout the screen shows: a localised heading over the fit's own statements. */
+    @SideOnly(Side.CLIENT)
+    private String reductionScreenText() {
+        if (lastReductionStatus.isEmpty()) {
+            return I18n.format("msg.abdp.reduce.idle");
+        }
+        StringBuilder out = new StringBuilder(I18n.format(reductionStatusKey()));
+        for (String line : lastReductionLines) {
+            out.append('\n').append(line);
+        }
+        return out.toString();
+    }
+
+    @SideOnly(Side.CLIENT)
+    private String reductionStatusKey() {
+        if ("no-output-carrier".equals(lastReductionStatus)) {
+            return "msg.abdp.reduce.noOutputCarrier";
+        }
+        if ("no-energy".equals(lastReductionStatus)) {
+            return "msg.abdp.reduce.noEnergy";
+        }
+        if ("estimated".equals(lastReductionStatus)) {
+            return "msg.abdp.reduce.estimated";
+        }
+        if ("unresolved_insufficient_variation".equals(lastReductionStatus)) {
+            return "msg.abdp.reduce.unresolved";
+        }
+        if ("contradicted_model".equals(lastReductionStatus)) {
+            return "msg.abdp.reduce.contradicted";
+        }
+        if ("nothing_to_estimate".equals(lastReductionStatus)) {
+            return "msg.abdp.reduce.nothingToEstimate";
+        }
+        return "msg.abdp.reduce.noUsableEvidence";
     }
 
     @Override
@@ -495,6 +646,12 @@ public class TileAstrobodyDataProcessor extends TileWasteHeatPowerConsumer imple
         atmosphereProgress = nbt.getInteger("atmosphereProgress");
         distanceProgress = nbt.getInteger("distanceProgress");
         massProgress = nbt.getInteger("massProgress");
+        lastReductionStatus = nbt.getString(NBT_REDUCTION_STATUS);
+        lastReductionLines.clear();
+        NBTTagList lines = nbt.getTagList(NBT_REDUCTION_LINES, 8);
+        for (int i = 0; i < lines.tagCount(); i++) {
+            lastReductionLines.add(lines.getStringTagAt(i));
+        }
     }
 
     @Override
@@ -503,6 +660,12 @@ public class TileAstrobodyDataProcessor extends TileWasteHeatPowerConsumer imple
         researchingAtmosphere = nbt.getBoolean("researchingAtmosphere");
         researchingDistance = nbt.getBoolean("researchingDistance");
         researchingMass = nbt.getBoolean("researchingMass");
+        lastReductionStatus = nbt.getString(NBT_REDUCTION_STATUS);
+        lastReductionLines.clear();
+        NBTTagList lines = nbt.getTagList(NBT_REDUCTION_LINES, 8);
+        for (int i = 0; i < lines.tagCount(); i++) {
+            lastReductionLines.add(lines.getStringTagAt(i));
+        }
     }
 
     @Override
@@ -516,6 +679,8 @@ public class TileAstrobodyDataProcessor extends TileWasteHeatPowerConsumer imple
         nbt.setInteger("atmosphereProgress", atmosphereProgress);
         nbt.setInteger("distanceProgress", distanceProgress);
         nbt.setInteger("massProgress", massProgress);
+        nbt.setString(NBT_REDUCTION_STATUS, lastReductionStatus);
+        nbt.setTag(NBT_REDUCTION_LINES, reductionLinesTag());
 
         return nbt;
     }
@@ -526,6 +691,16 @@ public class TileAstrobodyDataProcessor extends TileWasteHeatPowerConsumer imple
         nbt.setBoolean("researchingAtmosphere", researchingAtmosphere);
         nbt.setBoolean("researchingDistance", researchingDistance);
         nbt.setBoolean("researchingMass", researchingMass);
+        nbt.setString(NBT_REDUCTION_STATUS, lastReductionStatus);
+        nbt.setTag(NBT_REDUCTION_LINES, reductionLinesTag());
+    }
+
+    private NBTTagList reductionLinesTag() {
+        NBTTagList tag = new NBTTagList();
+        for (String line : lastReductionLines) {
+            tag.appendTag(new NBTTagString(line));
+        }
+        return tag;
     }
 
     @Override
@@ -589,7 +764,9 @@ public class TileAstrobodyDataProcessor extends TileWasteHeatPowerConsumer imple
 
     @Override
     public boolean isItemValidForSlot(int slot, @Nonnull ItemStack stack) {
-        return false;//inventory.isItemValidForSlot(slot, stack);
+        // The reduction's carrier slots: the player's own hands place them through the screen.
+        return !stack.isEmpty() && stack.getItem() instanceof IMeasurementCarrier
+                && slot >= SLOT_INPUT_A && slot <= SLOT_OUTPUT;
     }
 
     @Override

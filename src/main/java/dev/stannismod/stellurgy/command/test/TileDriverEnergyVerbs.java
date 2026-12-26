@@ -53,6 +53,11 @@ final class TileDriverEnergyVerbs {
      * — sets a stack into an {@link net.minecraft.inventory.IInventory} slot
      * (typically a libVulpes input hatch).
      * <p>
+     * {@code /stellurgytest hatch carrier-fill <dim> <x> <y> <z> <slot> <itemId> <json records>}
+     * - as fill, but the item is a measurement carrier and each record of the JSON array is
+     * recorded onto it through the carrier's own {@code recordMeasurement}, so the stack holds
+     * evidence exactly as a producer's write leaves it.
+     * <p>
      * {@code /stellurgytest hatch read <dim> <x> <y> <z> [nbt]} — dumps every
      * non-empty slot as {@code {"slot":N,"item":"<id>","count":K,"meta":M}} (plus
      * {@code measurementCount} and {@code rawGradientCount} on measurement carriers).
@@ -164,6 +169,65 @@ final class TileDriverEnergyVerbs {
                     + "\",\"count\":" + count + "}");
             return;
         }
+        if (args.length >= 8 && "carrier-fill".equalsIgnoreCase(args[0])) {
+            // hatch carrier-fill <dim> <x> <y> <z> <slot> <itemId> <json records> - as fill, but the
+            // item must be a measurement carrier and every JSON record is handed to it through the
+            // carrier's own recordMeasurement, so the stack a producer could have written is what
+            // lands in the slot: the same merge laws, the same NBT shape, never a hand-built tag.
+            // A record names its quantity key and unit (plus optional staleness, STOCHASTIC by
+            // default), its kind (RAW_READING unless DERIVED_COEFFICIENT is named), value,
+            // uncertainty, optional tick and origin, and its conditions (key, unit, value, optional
+            // uncertainty - absent means the producer stated none).
+            int dim = ProbeShared.parseIntOr(args[1], Integer.MIN_VALUE);
+            int x = ProbeShared.parseIntOr(args[2], 0);
+            int y = ProbeShared.parseIntOr(args[3], 0);
+            int z = ProbeShared.parseIntOr(args[4], 0);
+            int slot = ProbeShared.parseIntOr(args[5], 0);
+            String itemId = args[6];
+            String json = String.join(" ", java.util.Arrays.copyOfRange(args, 7, args.length));
+            net.minecraft.world.WorldServer world = server.getWorld(dim);
+            if (world == null) {
+                ProbeShared.send(sender, "{\"error\":\"world not loaded\",\"dim\":" + dim + "}");
+                return;
+            }
+            TileEntity tile = world.getTileEntity(new BlockPos(x, y, z));
+            if (!(tile instanceof net.minecraft.inventory.IInventory)) {
+                ProbeShared.send(sender, "{\"error\":\"tile not IInventory\",\"tile\":\""
+                        + (tile == null ? "null" : tile.getClass().getName()) + "\"}");
+                return;
+            }
+            net.minecraft.item.Item item = ForgeRegistries.ITEMS.getValue(new ResourceLocation(itemId));
+            if (item == null) {
+                ProbeShared.send(sender, "{\"error\":\"unknown item id\",\"id\":\"" + ProbeShared.escapeJson(itemId) + "\"}");
+                return;
+            }
+            if (!(item instanceof dev.stannismod.stellurgy.item.IMeasurementCarrier)) {
+                ProbeShared.send(sender, "{\"error\":\"item carries no measurements\",\"id\":\""
+                        + ProbeShared.escapeJson(itemId) + "\"}");
+                return;
+            }
+            net.minecraft.inventory.IInventory inv = (net.minecraft.inventory.IInventory) tile;
+            if (slot < 0 || slot >= inv.getSizeInventory()) {
+                ProbeShared.send(sender, "{\"error\":\"slot out of range\",\"slot\":" + slot
+                        + ",\"size\":" + inv.getSizeInventory() + "}");
+                return;
+            }
+            net.minecraft.item.ItemStack stack = new net.minecraft.item.ItemStack(item);
+            int given;
+            try {
+                given = recordOnto((dev.stannismod.stellurgy.item.IMeasurementCarrier) item, stack, json);
+            } catch (RuntimeException bad) {
+                ProbeShared.send(sender, "{\"error\":\"a record the carrier refused\",\"detail\":\""
+                        + ProbeShared.escapeJson(String.valueOf(bad)) + "\"}");
+                return;
+            }
+            inv.setInventorySlotContents(slot, stack);
+            ProbeShared.send(sender, "{\"ok\":true,\"slot\":" + slot + ",\"item\":\""
+                    + ProbeShared.escapeJson(itemId) + "\",\"recordsGiven\":" + given
+                    + ",\"measurementCount\":" + ((dev.stannismod.stellurgy.item.IMeasurementCarrier) item)
+                    .measurementsOf(stack).size() + "}");
+            return;
+        }
         if (args.length >= 4 && "read".equalsIgnoreCase(args[0])) {
             int dim = ProbeShared.parseIntOr(args[1], Integer.MIN_VALUE);
             int x = ProbeShared.parseIntOr(args[2], 0);
@@ -221,7 +285,47 @@ final class TileDriverEnergyVerbs {
             ProbeShared.send(sender, builder.toString());
             return;
         }
-        ProbeShared.send(sender, "{\"error\":\"unknown hatch subcommand — try fill <dim> <x> <y> <z> <slot> <itemId> [count] [meta] | read <dim> <x> <y> <z> [nbt]\"}");
+        ProbeShared.send(sender, "{\"error\":\"unknown hatch subcommand - try fill <dim> <x> <y> <z> <slot> <itemId> [count] [meta] | carrier-fill <dim> <x> <y> <z> <slot> <itemId> <json records> | read <dim> <x> <y> <z> [nbt]\"}");
+    }
+
+    /** Parse the carrier-fill verb's record array and record each through the carrier's own merge laws. */
+    private static int recordOnto(dev.stannismod.stellurgy.item.IMeasurementCarrier carrier,
+                                  net.minecraft.item.ItemStack stack, String json) {
+        com.google.gson.JsonArray records = new com.google.gson.JsonParser().parse(json).getAsJsonArray();
+        int given = 0;
+        for (com.google.gson.JsonElement element : records) {
+            com.google.gson.JsonObject object = element.getAsJsonObject();
+            String staleness = object.has("staleness") ? object.get("staleness").getAsString() : "STOCHASTIC";
+            String kind = object.has("kind") ? object.get("kind").getAsString() : "RAW_READING";
+            java.util.List<dev.stannismod.stellurgy.measurement.MeasurementCondition> conditions = new java.util.ArrayList<>();
+            if (object.has("conditions")) {
+                for (com.google.gson.JsonElement conditionElement : object.getAsJsonArray("conditions")) {
+                    com.google.gson.JsonObject condition = conditionElement.getAsJsonObject();
+                    String key = condition.get("key").getAsString();
+                    String unit = condition.get("unit").getAsString();
+                    double value = condition.get("value").getAsDouble();
+                    conditions.add(condition.has("uncertainty")
+                            ? dev.stannismod.stellurgy.measurement.MeasurementCondition.measured(
+                                    key, unit, value, condition.get("uncertainty").getAsDouble())
+                            : dev.stannismod.stellurgy.measurement.MeasurementCondition.unquantified(
+                                    key, unit, value));
+                }
+            }
+            carrier.recordMeasurement(stack, new dev.stannismod.stellurgy.measurement.MeasurementRecord(
+                    dev.stannismod.stellurgy.measurement.MeasuredQuantity.of(
+                            object.get("quantity").getAsString(), object.get("unit").getAsString(),
+                            dev.stannismod.stellurgy.measurement.MeasuredQuantity.Staleness.valueOf(staleness)),
+                    "DERIVED_COEFFICIENT".equalsIgnoreCase(kind)
+                            ? dev.stannismod.stellurgy.measurement.MeasurementRecord.Kind.DERIVED_COEFFICIENT
+                            : dev.stannismod.stellurgy.measurement.MeasurementRecord.Kind.RAW_READING,
+                    object.get("value").getAsDouble(),
+                    object.get("uncertainty").getAsDouble(),
+                    object.has("tick") ? object.get("tick").getAsLong() : 0L,
+                    object.has("origin") ? object.get("origin").getAsString() : "",
+                    conditions));
+            given++;
+        }
+        return given;
     }
 
     // Planet selector probe --------------------------------------------------
