@@ -424,7 +424,7 @@ def configureHeadlessTest = { Test t, String packageGlob ->
 
 tasks.register('testUnit', Test) {
     configureHeadlessTest(it, 'dev/stannismod/stellurgy/test/unit/**')
-    dependsOn 'checkLangKeys', 'checkTestBindings'
+    dependsOn 'checkLangKeys', 'checkLangParity', 'checkTestBindings'
 }
 
 tasks.register('testIntegration', Test) {
@@ -435,7 +435,7 @@ tasks.register('testIntegration', Test) {
 test {
     configureHeadlessTest(it, 'dev/stannismod/stellurgy/test/unit/**')
     include 'dev/stannismod/stellurgy/test/integration/**'
-    dependsOn 'checkLangKeys', 'checkTestBindings'
+    dependsOn 'checkLangKeys', 'checkLangParity', 'checkTestBindings'
 }
 
 // What binds a test to the contract -- @Pins, @RedWitness, @Regions, and the base an e2e extends -- read
@@ -464,7 +464,7 @@ tasks.register('checkTestBindings', JavaExec) {
     }
 }
 tasks.named('check') {
-    dependsOn 'checkTestBindings'
+    dependsOn 'checkTestBindings', 'checkLangParity'
 }
 
 // Manual diagnostic tools only -- NEVER wired into testUnit, testIntegration, check or build, and never a
@@ -673,6 +673,61 @@ tasks.register('checkLangKeys') {
                     + 'key is the frozen side, and other locales and resource packs are keyed on it.')
         }
         logger.lifecycle("checkLangKeys: every literal key in ${sources.files.size()} source files resolves")
+    }
+}
+
+// The en/ru pair must agree on every key the screens named below own. A 1.12.2 client builds ONE map
+// per language reload -- the en_us catalogue first, the active locale overlaid on it (LanguageManager's
+// reload list) -- so a key the active catalogue lacks answers from the en_us layer: a Russian player
+// reads the ENGLISH sentence where a Russian one belongs, and only a key absent from en_US too is the
+// raw key itself (that class is checkLangKeys' half, for literal keys). The prefixes below are those
+// surfaces -- the comparator console, the rocket
+// builder's bill and tank lines, the analyser's research and reduction screen, the ship's design bill --
+// and only they fail. The catalogues carry a long-standing asymmetry the legacy Russian translation
+// never finished (whole families absent on one side), so a whole-file parity gate would be red on
+// arrival and stay red: outside the prefixes the asymmetry is counted and reported, never fatal, and
+// finishing legacy translation stays a content decision nobody is gated on.
+//
+// What it cannot see: a key spelled right but translated wrong, or an empty value; parity is set
+// membership, not quality.
+tasks.register('checkLangParity') {
+    group = 'verification'
+    description = 'Fails when a slice-surface key ships in one of the en/ru catalogues but not the other.'
+    def enFile = file('src/main/resources/assets/stellurgy/lang/en_US.lang')
+    def ruFile = file('src/main/resources/assets/stellurgy/lang/ru_RU.lang')
+    def slicePrefixes = ['msg.comparator.', 'msg.rocketbuilder.', 'msg.abdp.', 'msg.ship.bill.']
+    inputs.files(enFile, ruFile)
+    doLast {
+        def keysOf = { File f ->
+            f.readLines('UTF-8').collect { it.trim() }
+                    .findAll { it && !it.startsWith('#') && it.indexOf('=') > 0 }
+                    .collect { it.substring(0, it.indexOf('=')).trim() } as Set
+        }
+        [enFile, ruFile].each { File f ->
+            if (!f.isFile()) {
+                throw new GradleException("checkLangParity: catalogue missing: ${f}")
+            }
+        }
+        def en = keysOf(enFile)
+        def ru = keysOf(ruFile)
+        def inSlice = { String k -> slicePrefixes.any { k.startsWith(it) } }
+        def missingInRu = en.findAll { inSlice(it) && !ru.contains(it) }.sort()
+        def missingInEn = ru.findAll { inSlice(it) && !en.contains(it) }.sort()
+        if (!missingInRu.isEmpty() || !missingInEn.isEmpty()) {
+            throw new GradleException("checkLangParity: ${missingInRu.size() + missingInEn.size()} slice key(s) "
+                    + "ship in one catalogue but not the other:\n"
+                    + (missingInRu.collect { "  ${it}   (en_US yes, ru_RU no -> a Russian player reads the English line)" }
+                    + missingInEn.collect { "  ${it}   (ru_RU yes, en_US no -> every locale falling back to en_US reads the raw key)" }).join('\n')
+                    + '\nAdd the key with a real translation to the catalogue named beside it.')
+        }
+        def enOnly = en.findAll { !ru.contains(it) }
+        def ruOnly = ru.findAll { !en.contains(it) }
+        if (!enOnly.isEmpty() || !ruOnly.isEmpty()) {
+            logger.lifecycle("checkLangParity: legacy asymmetry outside the slice prefixes does not fail: "
+                    + "${enOnly.size()} key(s) only in en_US, ${ruOnly.size()} only in ru_RU")
+        } else {
+            logger.lifecycle("checkLangParity: en_US and ru_RU agree on all ${en.size()} stellurgy keys")
+        }
     }
 }
 

@@ -12,6 +12,21 @@ is the **authoritative surface** (about twenty key namespaces). Minecraft's
 `en_US` shows as its raw string to every player** — that is the only hard-break class here; a key
 missing from `ru_RU` merely renders in English.
 
+How a catalogue loads decides its file name. Each language reload builds ONE map — the `en_us`
+catalogue of every resource domain first, the active locale overlaid on it
+(`LanguageManager#onResourceManagerReload` builds the `["en_us", <current>]` list,
+`Locale#loadLocaleDataFiles` reads each domain's `lang/<code>.lang` into that one map) `[V]`. Every
+resource lookup through `ResourceLocation` lowercases its path, and a jar pack answers through
+`ZipFile.getEntry`, which is case-sensitive. This jar ships no `pack.mcmeta`, so FML substitutes
+dummy metadata with `pack_format: 2`, `FMLClientHandler#addModAsResource` wraps the pack in
+`LegacyV2Adapter`, and that adapter's `fudgePath` rewrites each `lang/xx_yy.lang` request to
+`lang/xx_YY.lang` — a title-case region — through an anonymous `ResourceLocation` whose
+`getResourcePath` override bypasses the lowercase `[V]`. A lang file in this jar therefore loads
+from the shipped jar only with a title-case region (`en_US.lang`, `ru_RU.lang`); a mod that ships
+its own `pack.mcmeta` with `pack_format >= 3` gets no adapter and needs all-lowercase names instead
+(the GregTech CEu convention). A case-insensitive dev filesystem answers every casing and masks the
+difference.
+
 Row counts are never stored in this document: a count is an inventory of one row and goes stale
 without any gate noticing. Count with `grep -c '^<namespace>\.' en_US.lang` when a number is
 needed. The gradle task `checkLangKeys` fails a string-literal key that `en_US` does not define (what
@@ -70,7 +85,12 @@ Nine locales ship (`de_DE`, `en_US`, `es_ES`, `fi_FI`, `fr_FR`, `pt_br`, `ru_RU`
 Counts are intentionally absent (see the opening paragraph). `ru_RU` is a partial translation:
 `tooltip` and `stellurgy` have no ru rows, `commands`, `key`, `error`, `death`, `entity`, `warning`
 and `jei` are mostly English-only, `advancement` is fully translated. Because en is the fallback
-source, an untranslated ru row is a visible-English row, not a break.
+source, an untranslated ru row is a visible-English row, not a break — outside the parity slice.
+The gradle task `checkLangParity` (see "Console + sensor readouts") fails a key of the
+`msg.comparator.*`, `msg.rocketbuilder.*`, `msg.abdp.*` or `msg.ship.bill.*` families that ships in
+one of the en/ru pair but not the other: those surfaces — the comparator console, the rocket
+builder's bill and status lines, the analyser's research and reduction screen, the ship's design
+bill — must not grow a visible-English hole.
 
 | namespace | owner(s) / binding | notes |
 |-----------|--------------------|-------|
@@ -135,6 +155,14 @@ covered by the guard and therefore a translation gap, not a raw-key leak.
 - **R9 — `ru_RU` is a partial translation [V].** The entire `tooltip` namespace and most of
   `commands` / `key` are English-only in a Russian client. Not a break (en fallback) but the largest
   divergence surface; translation debt, not a contract defect. LOW.
+- **R10 — lowercase-region lang files unreachable from the shipped jar [V].** The loading rule in
+  the opening paragraph (title-case region required: the `LegacyV2Adapter` fudge uppercases the
+  request and `ZipFile.getEntry` is case-sensitive) is violated by `assets/affs/lang/en_us.lang` and
+  `assets/affs/lang/ru_ru.lang` — BOTH affs layers miss, so every affs block/item name renders as its
+  raw key on a production client in every locale, no fallback layer loading either — and by
+  `assets/stellurgy/lang/pt_br.lang`, whose pt_BR overlay misses and leaves pt_BR players reading
+  English. A case-insensitive dev filesystem (Windows) answers every casing and shows neither miss.
+  MED (affs), LOW (pt_br).
 
 
 ## Weapons
@@ -217,7 +245,13 @@ translated suffix.
 The key check is the gradle task `checkLangKeys` (`build.gradle`, run by `testUnit` and `test`),
 which reads string literals passed to `getLocalizedString`, `I18n.format`, `translateToLocal`,
 `new TextComponentTranslation`, `tr` and `messagePilot`; a key built by CONCATENATION, or passed
-through any other wrapper, is invisible to it.
+through any other wrapper, is invisible to it. Its parity twin is `checkLangParity` (`build.gradle`,
+run by `testUnit`, `test` and `check`): the en/ru pair must agree on every key of the
+`msg.comparator.*`, `msg.rocketbuilder.*`, `msg.abdp.*` and `msg.ship.bill.*` families — a slice key
+missing from `ru_RU` renders its English sentence to a Russian player, one missing from `en_US`
+renders the raw key to every locale that falls back to it. Outside those families the pair's
+long-standing asymmetry is counted and reported by the task, never fatal; parity is set membership,
+not translation quality.
 
 `en_US` only; the other locales fall back, as with every weapons key.
 
