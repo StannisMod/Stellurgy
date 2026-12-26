@@ -226,6 +226,7 @@ enum ProbeVerbKind {
                 return WALK;
             case E2EModeGate.FILLED_SPACE_CHEST:
             case E2EModeGate.HANDED_RECORD_STICK:
+            case E2EModeGate.HANDED_MONOPROP_TANKS:
                 return START_ITEM;
             case "assembler bill":
             case "assembler max-y":

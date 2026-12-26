@@ -337,6 +337,74 @@ final class ArrangeVerbs {
                 .measurementsOf(stick).size() + "}");
     }
 
+    /**
+     * {@code /stellurgytest e2e handed-monoprop-tanks <fluid> <count>} — the named exception
+     * {@link E2EModeGate#HANDED_MONOPROP_TANKS}: hands the ONE player online his expedition's
+     * propellant as full monopropellant fuel-tank items. Each tank's load is stamped by the tank
+     * block's own drop-path encoder and validated by the block's own role and capacity — the same
+     * stack NBT a broken full tank's drop carries, never a hand-built tag — so placing one
+     * restores the fluid exactly as placing that drop does.
+     */
+    void handTheMonopropTanks(MinecraftServer server, ICommandSender sender, String fluidId, String countWord) {
+        java.util.List<EntityPlayerMP> players = server.getPlayerList().getPlayers();
+        if (players.size() != 1) {
+            ProbeShared.send(sender, "{\"error\":\"the handed propellant goes to THE player, and "
+                    + players.size() + " players are online\"}");
+            return;
+        }
+        int count;
+        try {
+            count = Integer.parseInt(countWord);
+        } catch (NumberFormatException notANumber) {
+            ProbeShared.send(sender, "{\"error\":\"the tank count is a whole number\"}");
+            return;
+        }
+        if (count < 1) {
+            ProbeShared.send(sender, "{\"error\":\"at least one tank must be handed\"}");
+            return;
+        }
+        net.minecraftforge.fluids.Fluid fluid = net.minecraftforge.fluids.FluidRegistry.getFluid(fluidId);
+        if (fluid == null) {
+            ProbeShared.send(sender, "{\"error\":\"no registered fluid is named\",\"fluid\":\""
+                    + ProbeShared.escapeJson(fluidId) + "\"}");
+            return;
+        }
+        net.minecraft.item.Item item = ForgeRegistries.ITEMS.getValue(
+                new net.minecraft.util.ResourceLocation("stellurgy", "fuelTank"));
+        if (!(item instanceof net.minecraft.item.ItemBlock)
+                || !(((net.minecraft.item.ItemBlock) item).getBlock()
+                        instanceof dev.stannismod.stellurgy.block.BlockFuelTank)) {
+            ProbeShared.send(sender, "{\"error\":\"the monopropellant fuel tank is not registered\"}");
+            return;
+        }
+        dev.stannismod.stellurgy.block.BlockFuelTank tank =
+                (dev.stannismod.stellurgy.block.BlockFuelTank) ((net.minecraft.item.ItemBlock) item).getBlock();
+        if (!tank.role().isFuel(fluid)) {
+            ProbeShared.send(sender, "{\"error\":\"a monopropellant tank does not accept this fluid\",\"fluid\":\""
+                    + ProbeShared.escapeJson(fluid.getName()) + "\"}");
+            return;
+        }
+        EntityPlayerMP player = players.get(0);
+        int landed = 0;
+        for (int i = 0; i < count; i++) {
+            net.minecraft.item.ItemStack stack = new net.minecraft.item.ItemStack(item);
+            dev.stannismod.stellurgy.block.BlockFuelTank.stampCarriedFluid(stack,
+                    new net.minecraftforge.fluids.FluidStack(fluid,
+                            dev.stannismod.stellurgy.block.BlockFuelTank.CAPACITY_MB));
+            if (!player.inventory.addItemStackToInventory(stack)) {
+                ProbeShared.send(sender, "{\"error\":\"the player's inventory has no room for all the tanks\","
+                        + "\"landed\":" + landed + ",\"asked\":" + count + "}");
+                return;
+            }
+            landed++;
+        }
+        player.inventoryContainer.detectAndSendChanges();
+        ProbeShared.send(sender, "{\"ok\":true,\"player\":\"" + ProbeShared.escapeJson(player.getName())
+                + "\",\"item\":\"" + ProbeShared.escapeJson(String.valueOf(item.getRegistryName()))
+                + "\",\"count\":" + count + ",\"fluid\":\"" + ProbeShared.escapeJson(fluid.getName())
+                + "\",\"amountPerTank\":" + dev.stannismod.stellurgy.block.BlockFuelTank.CAPACITY_MB + "}");
+    }
+
 
     /**
      * {@code /stellurgytest invoke-static <class> <method> [arg...]} — call a static method whose

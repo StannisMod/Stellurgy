@@ -153,9 +153,12 @@ public class TestProbeCommand extends CommandBase {
                         arrange.handTheFilledSpaceChest(server, sender);
                     } else if (args.length >= 3 && E2EModeGate.HANDED_RECORD_STICK.equalsIgnoreCase("e2e " + args[1])) {
                         arrange.handTheRawSeriesStick(server, sender, ProbeShared.tail(args));
+                    } else if (args.length >= 4 && E2EModeGate.HANDED_MONOPROP_TANKS.equalsIgnoreCase("e2e " + args[1])) {
+                        arrange.handTheMonopropTanks(server, sender, args[2], args[3]);
                     } else {
                         ProbeShared.send(sender, "{\"error\":\"usage: e2e walk-begins | " + E2EModeGate.FILLED_SPACE_CHEST
-                                + " | " + E2EModeGate.HANDED_RECORD_STICK + " <json records>\"}");
+                                + " | " + E2EModeGate.HANDED_RECORD_STICK + " <json records>"
+                                + " | " + E2EModeGate.HANDED_MONOPROP_TANKS + " <fluid> <count>\"}");
                     }
                     break;
                 case "arrange":

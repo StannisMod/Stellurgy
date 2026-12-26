@@ -136,7 +136,10 @@ sealing math (atmosphere-oxygen), station/dimension bookkeeping (space-stations,
   `onBlockActivated`; what it holds lives in the tile's NBT (C10 STAT-44) `[T]`. **Broken, it keeps what
   it held**: the dropped tank item carries the fluid under the stack key `carriedFluid`, shown in its
   tooltip, and placing it puts the fluid back (`TileFuelTank#restore` — a fluid outside the role or past
-  the capacity is not taken). Removal is held until `harvestBlock` so the drop can read the tile. Silent
+  the capacity is not taken). Removal is held until `harvestBlock` so the drop can read the tile. The
+  stack shape has ONE writer — the drop path's own encoder (`BlockFuelTank#stampCarriedFluid`), shared
+  by every hand-off that hands a full tank, so a handed tank and a broken tank's drop can never carry
+  different shapes. Silent
   part: the item's weight does not count the carried fluid — a stack's NBT is not weighed (`weight-mass`)
   `[V]`.
 - **MECH-BLK-04 Pressurized fluid tank.** Right-click routes through the tile's FLUID capability

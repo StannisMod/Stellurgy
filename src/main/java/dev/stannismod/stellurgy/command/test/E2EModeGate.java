@@ -78,7 +78,8 @@ import java.util.*;
  * only as the named exception {@value #CREATIVE_PLUG_FIXTURE}, below. The one item of his start that
  * carries state a {@code give} cannot — the suit's air — is the second named exception,
  * {@value #FILLED_SPACE_CHEST}, admitted at the same time and only to the one player; the handed
- * raw-series records on a carrier stick are the third, {@value #HANDED_RECORD_STICK}, admitted the
+ * raw-series records on a carrier stick are the third, {@value #HANDED_RECORD_STICK}, and the
+ * handed full monopropellant tanks are the fourth, {@value #HANDED_MONOPROP_TANKS}, admitted the
  * same way.</p>
  *
  * <p><b>The refusal is loud, and it is data.</b> To the harness's command bridge it is an
@@ -167,6 +168,27 @@ final class E2EModeGate {
      * records instead.</p>
      */
     static final String HANDED_RECORD_STICK = "e2e handed-record-stick";
+
+    /**
+     * THE FOURTH NAMED EXCEPTION: the probe verb that hands the e2e's player his expedition's
+     * propellant — full monopropellant fuel-tank items, each carrying its load in the same stack
+     * NBT a broken tank's drop carries, written by the block's own drop-path encoder. A tagged
+     * {@code give} is refused here as item state no player made, and the honest production chain
+     * a player could walk (electrolysis, nitrogen separation, hydrazine synthesis, then filling
+     * tanks by hand) prices a six-tank fill at weeks of machine time, so the ruled expedition
+     * start hands the propellant instead (maintainer, 2026-12-26: the production walk is another
+     * task's acceptance; the physics stays real — the fuel burns, the ascent forecast and the
+     * thrust-to-weight gate bite, the procurement alone is handed).
+     *
+     * <p>The verb validates the fluid against the tank block's own role and fills each tank to
+     * the block's own capacity, so what lands in his hands is a stack a player could have
+     * carried home from the same machines, and placing it restores the load exactly as placing
+     * a broken tank's drop does. Admitted like a build: before his walk begins, and only with
+     * exactly one player online. <b>Its trigger: when an e2e walks the honest fuel-production
+     * path and fills his tanks by his own hands, this exception is removed</b> and that path
+     * hands him his propellant instead.</p>
+     */
+    static final String HANDED_MONOPROP_TANKS = "e2e handed-monoprop-tanks";
 
     /**
      * Blocks and items no player obtains in survival — the creative-only, the technical, the world's own

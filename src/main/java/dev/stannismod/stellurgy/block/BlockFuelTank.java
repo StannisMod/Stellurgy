@@ -212,6 +212,18 @@ public class BlockFuelTank extends BlockFullyRotatable implements IFuelTank {
                 ? net.minecraftforge.fluids.FluidStack.loadFluidStackFromNBT(tag.getCompoundTag(CARRIED_KEY)) : null;
     }
 
+    /**
+     * Stamp what a full tank carries onto an item stack, under the one key a broken tank's drop rides:
+     * the drop path's own encoder, in one place because the start-item hand-off that hands a full tank
+     * writes the same shape — the two can never drift apart.
+     */
+    public static void stampCarriedFluid(ItemStack stack, net.minecraftforge.fluids.FluidStack held) {
+        net.minecraft.nbt.NBTTagCompound tag = stack.hasTagCompound()
+                ? stack.getTagCompound() : new net.minecraft.nbt.NBTTagCompound();
+        tag.setTag(CARRIED_KEY, held.writeToNBT(new net.minecraft.nbt.NBTTagCompound()));
+        stack.setTagCompound(tag);
+    }
+
     // Removal is held back until harvestBlock so the drop can still read the tile's fluid; the vanilla
     // order removes the block, and with it the tile, before the drops are made.
     @Override
@@ -238,10 +250,7 @@ public class BlockFuelTank extends BlockFullyRotatable implements IFuelTank {
         }
         for (ItemStack drop : drops) {
             if (net.minecraft.block.Block.getBlockFromItem(drop.getItem()) == this) {
-                net.minecraft.nbt.NBTTagCompound tag = drop.hasTagCompound()
-                        ? drop.getTagCompound() : new net.minecraft.nbt.NBTTagCompound();
-                tag.setTag(CARRIED_KEY, held.writeToNBT(new net.minecraft.nbt.NBTTagCompound()));
-                drop.setTagCompound(tag);
+                stampCarriedFluid(drop, held);
                 return;
             }
         }
