@@ -77,7 +77,9 @@ import java.util.*;
  * BUILD that is not a fixture lays no block {@link #UNOBTAINABLE} names; a fixture rocket is admitted
  * only as the named exception {@value #CREATIVE_PLUG_FIXTURE}, below. The one item of his start that
  * carries state a {@code give} cannot — the suit's air — is the second named exception,
- * {@value #FILLED_SPACE_CHEST}, admitted at the same time and only to the one player.</p>
+ * {@value #FILLED_SPACE_CHEST}, admitted at the same time and only to the one player; the handed
+ * raw-series records on a carrier stick are the third, {@value #HANDED_RECORD_STICK}, admitted the
+ * same way.</p>
  *
  * <p><b>The refusal is loud, and it is data.</b> To the harness's command bridge it is an
  * {@link E2EModeRefusal} thrown out of the command handler, which the bridge returns as a failed command —
@@ -148,6 +150,23 @@ final class E2EModeGate {
      * his air instead.</p>
      */
     static final String FILLED_SPACE_CHEST = "e2e filled-space-chest";
+
+    /**
+     * THE THIRD NAMED EXCEPTION: the probe verb that hands the e2e's player one measurement-carrier
+     * stick carrying the handed raw series — the records a prior expedition measured, which are this
+     * e2e's handed start (the ruled E2 shape: the player separates data he obtained in E1 and carries
+     * it forward). The records are item NBT written by the carrier's own {@code recordMeasurement},
+     * and a tagged {@code give} is refused here as item state no player made; the verb takes the
+     * series as its argument and refuses any record the carrier itself refuses, so the merge laws and
+     * the NBT shape are production's, never a hand-built tag. The stick is a plain
+     * {@code stellurgy:dataUnit} the player could hold; only its contents are the hand-off.
+     *
+     * <p>Admitted like a build: before his walk begins, and only with exactly one player online.
+     * <b>Its trigger: when an e2e walks the E1 measurement path that writes these same records onto
+     * a carrier by the player's own hands, this exception is removed</b> and that path hands him his
+     * records instead.</p>
+     */
+    static final String HANDED_RECORD_STICK = "e2e handed-record-stick";
 
     /**
      * Blocks and items no player obtains in survival — the creative-only, the technical, the world's own

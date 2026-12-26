@@ -294,6 +294,49 @@ final class ArrangeVerbs {
                 + maxAir + "}");
     }
 
+    /**
+     * {@code /stellurgytest e2e handed-record-stick <json records>} — the named exception
+     * {@link E2EModeGate#HANDED_RECORD_STICK}: hands the ONE player online a {@code stellurgy:dataUnit}
+     * carrying the handed raw series, into his inventory. Every record in the argument is written through
+     * the carrier's own {@code recordMeasurement} — the same parse and merge laws the {@code hatch
+     * carrier-fill} arrange verb uses — so a record the carrier refuses refuses the whole hand, and the
+     * stack a producer could have written is what lands in his hands: never a hand-built tag.
+     */
+    void handTheRawSeriesStick(MinecraftServer server, ICommandSender sender, String[] rest) {
+        java.util.List<EntityPlayerMP> players = server.getPlayerList().getPlayers();
+        if (players.size() != 1) {
+            ProbeShared.send(sender, "{\"error\":\"the handed record stick goes to THE player, and " + players.size()
+                    + " players are online\"}");
+            return;
+        }
+        EntityPlayerMP player = players.get(0);
+        net.minecraft.item.Item item = ForgeRegistries.ITEMS.getValue(
+                new net.minecraft.util.ResourceLocation("stellurgy", "dataUnit"));
+        if (!(item instanceof dev.stannismod.stellurgy.item.IMeasurementCarrier)) {
+            ProbeShared.send(sender, "{\"error\":\"the data unit is not registered as a measurement carrier\"}");
+            return;
+        }
+        String json = String.join(" ", java.util.Arrays.copyOfRange(rest, 1, rest.length));
+        net.minecraft.item.ItemStack stick = new net.minecraft.item.ItemStack(item);
+        int given;
+        try {
+            given = TileDriverEnergyVerbs.recordOnto((dev.stannismod.stellurgy.item.IMeasurementCarrier) item, stick, json);
+        } catch (RuntimeException bad) {
+            ProbeShared.send(sender, "{\"error\":\"a record the carrier refused\",\"detail\":\""
+                    + ProbeShared.escapeJson(String.valueOf(bad)) + "\"}");
+            return;
+        }
+        if (!player.inventory.addItemStackToInventory(stick)) {
+            ProbeShared.send(sender, "{\"error\":\"the player's inventory has no room for the stick\"}");
+            return;
+        }
+        player.inventoryContainer.detectAndSendChanges();
+        ProbeShared.send(sender, "{\"ok\":true,\"player\":\"" + ProbeShared.escapeJson(player.getName()) + "\",\"item\":\""
+                + ProbeShared.escapeJson(String.valueOf(item.getRegistryName())) + "\",\"recordsGiven\":" + given
+                + ",\"measurementCount\":" + ((dev.stannismod.stellurgy.item.IMeasurementCarrier) item)
+                .measurementsOf(stick).size() + "}");
+    }
+
 
     /**
      * {@code /stellurgytest invoke-static <class> <method> [arg...]} — call a static method whose

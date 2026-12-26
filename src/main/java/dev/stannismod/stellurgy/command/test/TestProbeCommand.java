@@ -151,8 +151,11 @@ public class TestProbeCommand extends CommandBase {
                         ProbeShared.send(sender, "{\"ok\":true,\"walkBegan\":true,\"servesAnE2E\":" + gate.servesAnE2E() + "}");
                     } else if (args.length == 2 && E2EModeGate.FILLED_SPACE_CHEST.equalsIgnoreCase("e2e " + args[1])) {
                         arrange.handTheFilledSpaceChest(server, sender);
+                    } else if (args.length >= 3 && E2EModeGate.HANDED_RECORD_STICK.equalsIgnoreCase("e2e " + args[1])) {
+                        arrange.handTheRawSeriesStick(server, sender, ProbeShared.tail(args));
                     } else {
-                        ProbeShared.send(sender, "{\"error\":\"usage: e2e walk-begins | " + E2EModeGate.FILLED_SPACE_CHEST + "\"}");
+                        ProbeShared.send(sender, "{\"error\":\"usage: e2e walk-begins | " + E2EModeGate.FILLED_SPACE_CHEST
+                                + " | " + E2EModeGate.HANDED_RECORD_STICK + " <json records>\"}");
                     }
                     break;
                 case "arrange":

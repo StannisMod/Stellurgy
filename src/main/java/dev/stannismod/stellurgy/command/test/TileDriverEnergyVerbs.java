@@ -289,8 +289,8 @@ final class TileDriverEnergyVerbs {
     }
 
     /** Parse the carrier-fill verb's record array and record each through the carrier's own merge laws. */
-    private static int recordOnto(dev.stannismod.stellurgy.item.IMeasurementCarrier carrier,
-                                  net.minecraft.item.ItemStack stack, String json) {
+    static int recordOnto(dev.stannismod.stellurgy.item.IMeasurementCarrier carrier,
+                          net.minecraft.item.ItemStack stack, String json) {
         com.google.gson.JsonArray records = new com.google.gson.JsonParser().parse(json).getAsJsonArray();
         int given = 0;
         for (com.google.gson.JsonElement element : records) {
