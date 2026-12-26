@@ -300,7 +300,10 @@ final class ArrangeVerbs {
      * carrying the handed raw series, into his inventory. Every record in the argument is written through
      * the carrier's own {@code recordMeasurement} — the same parse and merge laws the {@code hatch
      * carrier-fill} arrange verb uses — so a record the carrier refuses refuses the whole hand, and the
-     * stack a producer could have written is what lands in his hands: never a hand-built tag.
+     * stack a producer could have written is what lands in his hands: never a hand-built tag. The hand
+     * verifies itself: the records are read back off the stack his inventory actually holds — the
+     * inventory's own add stores a copy and spends the handed reference — and a series that did not
+     * survive is an error, never a green count.
      */
     void handTheRawSeriesStick(MinecraftServer server, ICommandSender sender, String[] rest) {
         java.util.List<EntityPlayerMP> players = server.getPlayerList().getPlayers();
@@ -331,10 +334,36 @@ final class ArrangeVerbs {
             return;
         }
         player.inventoryContainer.detectAndSendChanges();
+        // The inventory's own add stores a copy into the slot and spends the handed stack, and a spent
+        // stack reports itself tagless — so the count is read off the stack his inventory holds.
+        net.minecraft.item.ItemStack held = theHeldStackOf(player, item);
+        int landed = held.isEmpty() ? 0
+                : ((dev.stannismod.stellurgy.item.IMeasurementCarrier) item).measurementsOf(held).size();
+        if (landed != given) {
+            ProbeShared.send(sender, "{\"error\":\"the handed stick did not come out carrying the series\","
+                    + "\"recordsGiven\":" + given + ",\"recordsHeld\":" + landed + "}");
+            return;
+        }
         ProbeShared.send(sender, "{\"ok\":true,\"player\":\"" + ProbeShared.escapeJson(player.getName()) + "\",\"item\":\""
                 + ProbeShared.escapeJson(String.valueOf(item.getRegistryName())) + "\",\"recordsGiven\":" + given
-                + ",\"measurementCount\":" + ((dev.stannismod.stellurgy.item.IMeasurementCarrier) item)
-                .measurementsOf(stick).size() + "}");
+                + ",\"measurementCount\":" + landed + "}");
+    }
+
+    /** The first non-empty stack of {@code item} the player carries in his main inventory or off-hand. */
+    private static net.minecraft.item.ItemStack theHeldStackOf(EntityPlayerMP player, net.minecraft.item.Item item) {
+        for (int i = 0; i < player.inventory.mainInventory.size(); i++) {
+            net.minecraft.item.ItemStack stack = player.inventory.mainInventory.get(i);
+            if (!stack.isEmpty() && stack.getItem() == item) {
+                return stack;
+            }
+        }
+        for (int i = 0; i < player.inventory.offHandInventory.size(); i++) {
+            net.minecraft.item.ItemStack stack = player.inventory.offHandInventory.get(i);
+            if (!stack.isEmpty() && stack.getItem() == item) {
+                return stack;
+            }
+        }
+        return net.minecraft.item.ItemStack.EMPTY;
     }
 
     /**
