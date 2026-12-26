@@ -17,11 +17,11 @@ import static org.junit.Assert.assertTrue;
  * <ul>
  *   <li><b>Item ingredients</b> — some recipes have item inputs (RollingMachine,
  *       Lathe, Crystallizer, PrecisionLaserEtcher), some are fluid-only
- *       (ChemicalReactor rocketfuel = oxygen + hydrogen &rarr; rocketfuel).</li>
+ *       (ChemicalReactor hydrazine = nitrogen + hydrogen &rarr; hydrazine).</li>
  *   <li><b>Fluid ingredients</b> — many require fluid in the liquid input
  *       hatch (RollingMachine pressuretank needs 100mB water).</li>
  *   <li><b>Item outputs vs fluid outputs</b> — most produce items, some
- *       produce fluids (ChemicalReactor rocketfuel).</li>
+ *       produce fluids (ChemicalReactor hydrazine).</li>
  *   <li><b>Hatch presence</b> — fluid-only machines (Electrolyser, Centrifuge,
  *       ChemicalReactor) have no 'I' / 'O' chars in their structure — only
  *       'L' / 'l' / 'P'. Tests must handle missing item-hatch positions.</li>

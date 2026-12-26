@@ -171,6 +171,23 @@ between two patterns that both match.
 - **INV-WGT-08 [T][SYS]** A config file that cannot be read leaves no column carrying the previous load's rows — a column
   the reset forgot would let a broken file silently inherit half of the file before it.
   `WeightEngineUnitTest#aConfigThatCannotBeReadLeavesNoColumnBehind` (`:164`). FOR: save format: weight config file.
+- **INV-WGT-12 [T][SYS] A declared fluid-reaction recipe conserves mass and moles against the fluid
+  rows.** Every shipped recipe whose declared inputs and outputs are all fluids states
+  whole-millibucket amounts that balance two ways through the rows INV-WGT-09 weighs a millibucket
+  by: the kilograms going in equal the kilograms coming out, and each reaction's mole relations
+  hold (electrolysis: H2 moles equal H2O moles and O2 moles equal half of them; hydrazine
+  synthesis: N2H4 moles equal N2 moles and H2 moles equal twice the N2H4 moles) — each within the
+  half-millibucket rounding a whole-number declaration carries: a stream's mass error is at most
+  half its row's kg-per-millibucket, and a mole relation's bound is that error divided by the row's
+  molar mass, scaled per side. A recipe that creates mass, or produces a fluid whose elements its
+  inputs do not carry, fails this whatever its time and energy say. The declared streams are the
+  ruled chemistry's own (water in, hydrogen and oxygen out; nitrogen and hydrogen in, hydrazine
+  out) — a declaration that renames or swaps a stream is a different reaction and fails the
+  relation outright. REGIONS: `electrolysis`, `hydrazine synthesis`. FOR: maintainer ruling
+  2026-12-26 selecting the stoichiometric reaction-chain repair (electrolysis 2H2O -> 2H2 + O2,
+  hydrazine N2 + 2H2 -> N2H4) over the shipped mass-creating declarations. Pinned by
+  `WeightTablesTest#electrolysisConservesMassAndMoles` and
+  `WeightTablesTest#hydrazineSynthesisConservesMassAndMoles`.
 
 ## Failure modes & edge cases
 
@@ -197,8 +214,8 @@ Registry names hard-coded as component discriminators: `stellurgy:guidancecomput
 
 `WeightEngineUnitTest` (unit round-trip/scale), `WeightTablesTest` (the pure name-keyed half:
 seeded rows by name, pair validity, the fallback's value, the codec's round-trip and schema
-refusal) + `WeightSystemTest` (server). See INV
-tags above.
+refusal, and the declared reaction recipes' mass and mole conservation) + `WeightSystemTest`
+(server). See INV tags above.
 
 ## Open questions
 
