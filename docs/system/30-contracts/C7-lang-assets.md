@@ -1,21 +1,31 @@
 ---
 id: C7-lang-assets
-covers: [en_US.lang, ru_RU.lang, client-render, items, blocks, infrastructure-tiles, atmosphere-oxygen, integration-jei, integration-probe-waila, rocket-entity, misc-oddities]
+covers: [en_us.lang, ru_ru.lang, pack.mcmeta, client-render, items, blocks, infrastructure-tiles, atmosphere-oxygen, integration-jei, integration-probe-waila, rocket-entity, misc-oddities]
 confidence: high
 ---
 
 # C7 — Lang / asset keys
 
-The translation contract lives in `src/main/resources/assets/stellurgy/lang/`. `en_US.lang`
-is the **authoritative surface** (about twenty key namespaces). Minecraft's
-`I18n` falls back to `en_US` for any key absent from the active locale, so **a key missing from
-`en_US` shows as its raw string to every player** — that is the only hard-break class here; a key
-missing from `ru_RU` merely renders in English.
+The Stellurgy translation contract lives in `src/main/resources/assets/stellurgy/lang/`, with
+companion domain catalogues in `src/main/resources/assets/libvulpes/lang/`,
+`src/main/resources/assets/affs/lang/` and
+`valkyrienskies/src/main/resources/assets/valkyrienskies/lang/` — all four domains ship in the one
+mod jar and are merged by vanilla's `Locale` loader into one `LanguageMap`
+(`LanguageManager.java:66-77`, `build/rfg/minecraft-src/java/net/minecraft/client/resources/`).
+`en_us.lang` is the **authoritative surface** (`stellurgy` spans about twenty key namespaces).
+`Locale.loadLocaleDataFiles` loads `en_us` first and then the active `currentLanguage`
+(`LanguageManager.java:66-77`, `Locale.java:30-49`), so a key missing from `ru_ru` falls back to its
+`en_us` value and renders in English. **A key missing from every domain's `en_us.lang` — or a domain
+whose `en_us.lang` file fails to load — shows as its raw key to every player**, because `Locale`
+skips a domain silently when `lang/<code>.lang` throws `IOException` (`Locale.java:38-47`).
 
 Row counts are never stored in this document: a count is an inventory of one row and goes stale
-without any gate noticing. Count with `grep -c '^<namespace>\.' en_US.lang` when a number is
-needed. The gradle task `checkLangKeys` fails a string-literal key that `en_US` does not define (what
-it reads is stated under "Console + sensor readouts").
+without any gate noticing. Count with `grep -c '^<namespace>\.' en_us.lang` when a number is
+needed. The gradle task `checkLangKeys` runs `LangPackCheck`
+(`src/test/java/dev/stannismod/stellurgy/test/contract/LangPackCheck.java`) as a JavaExec over the
+source roots and the freshly built jar (it `dependsOn 'jar'`), enforcing the pack/locale filename
+laws, literal and derived-key completeness and `ru_ru` coverage stated below; `testUnit` and
+`test` depend on it (`build.gradle:425-428,435-439`).
 
 Keys that carry a mechanic of their own are named where that mechanic is described. Three examples
 of why a key is not interchangeable with a similar one:
@@ -27,8 +37,145 @@ exists because a short jump is performed as one crossing, and a crossing that ab
 leaves the ship placed but not cleanly — a different sentence from the hyperspace path's "it stays
 in transit and will arrive", which would tell the crew a flight is continuing when there is none.
 
-Nine locales ship (`de_DE`, `en_US`, `es_ES`, `fi_FI`, `fr_FR`, `pt_br`, `ru_RU`, `ua_UA`,
-`zh_CN`); this contract audits **en_US ↔ ru_RU**.
+Nine `stellurgy` locale catalogues ship under exact lowercase Minecraft locale codes (`de_de`,
+`en_us`, `es_es`, `fi_fi`, `fr_fr`, `pt_br`, `ru_ru`, `uk_ua`, `zh_cn` — Ukrainian's vanilla code is
+`uk_ua`, matching vanilla's `uk_ua.lang` asset entry); `libvulpes` ships `en_us`, `es_es`, `fr_fr`,
+`ru_ru`, `zh_cn`; `affs` ships `en_us` and `ru_ru` completely translated; `valkyrienskies` ships
+`en_us`, `en_pt`, `fr_fr`, `zh_cn`. Every domain's `en_us.lang` must exist and must be loaded by
+`Locale` for English fallback to exist at all. Beyond `en_us` fallback, the contract holds
+**`affs` `ru_ru` at zero missing keys** and holds `stellurgy`/`libvulpes` `ru_ru` coverage to
+non-growing debt ceilings (`INV-LANG-03`).
+
+## Resource-pack format, locale filenames and catalogue completeness
+
+Minecraft's loader and Forge's pack wrapper make two case/format facts binding on every jar:
+
+- **Pack format and `LegacyV2Adapter` [V].** Forge's `FMLFileResourcePack` and
+  `FMLFolderResourcePack` substitute a dummy `pack.mcmeta` declaring `"pack_format": 2` when the
+  pack has no root `pack.mcmeta` (`FMLFileResourcePack.java:53-72` under
+  `build/rfg/minecraft-src/java/net/minecraftforge/fml/client/`). `FMLClientHandler.addModAsResource`
+  then wraps the pack in `LegacyV2Adapter` iff `packFormat == 2`
+  (`FMLClientHandler.java:637-642`). `LegacyV2Adapter.fudgePath` rewrites every
+  `lang/<lang>_<country>.lang` lookup to `lang/<lang>_<COUNTRY UPPERCASE>.lang`
+  (`LegacyV2Adapter.java:29-51`). So a pack without `pack.mcmeta` looks up `lang/ru_RU.lang` and
+  `lang/en_US.lang`: uppercase `en_US.lang` filenames answer that while lowercase `en_us.lang`
+  files answer nothing — and `Locale` swallows the per-domain `IOException` and loads zero keys for
+  that domain (`Locale.java:38-47`). With a root `pack.mcmeta` declaring `"pack_format": 3`,
+  `FMLClientHandler` leaves the pack unwrapped (`FMLClientHandler.java:639-642`) and `Locale`
+  requests `lang/en_us.lang` and `lang/<currentLanguage>.lang` literally (`Locale.java:34-43`).
+- **Exact-case paths on both folders and jars [V].** Inside a jar, `FileResourcePack` resolves
+  resources via `ZipFile.getEntry(name)` (`FileResourcePack.java:40-52`), an exact-case string
+  lookup. On a folder, `FolderResourcePack.validatePath` requires the canonical path to end with
+  the requested name via case-sensitive `String.endsWith` even on Windows
+  (`FolderResourcePack.java:29-39,61-69`). Therefore only lowercase `xx_yy.lang` filenames match
+  both a pack_format-3 client `Locale` load, server-side `FMLServerHandler` catalogue probing and
+  an unwrapped folder pack at once.
+
+Clauses:
+
+- **INV-LANG-01 [T][SYS]** Pack metadata and locale filename law. `pack.mcmeta` exists at the root
+  of `src/main/resources`, in processed `build/resources/main` and as entry `pack.mcmeta` of the
+  built jar, and its `pack` section carries integer `pack_format` equal to `3` (never `2`), so
+  `FMLClientHandler` never wraps the mod pack in `LegacyV2Adapter` (`FMLClientHandler.java:637-642`,
+  `FMLFileResourcePack.java:53-72`). Every `.lang` file under `assets/<domain>/lang/` in the source
+  resource roots and in the built jar is named `<lowercase locale code>.lang` matching
+  `^[a-z]{2,3}_[a-z]{2}\.lang$` with no uppercase letter, because both zip entry lookup
+  (`FileResourcePack.java:40-52`) and folder `validatePath` (`FolderResourcePack.java:29-39`) are
+  case-sensitive and `Locale` requests `en_us` and `currentLanguage` verbatim
+  (`LanguageManager.java:66-77`, `Locale.java:30-49`). Each domain's shipped locale set equals
+  exactly: `stellurgy` `{de_de, en_us, es_es, fi_fi, fr_fr, pt_br, ru_ru, uk_ua, zh_cn}` (Ukrainian is
+  `uk_ua`, never `ua_ua`); `libvulpes` `{en_us, es_es, fr_fr, ru_ru, zh_cn}`; `affs` `{en_us, ru_ru}`;
+  `valkyrienskies` `{en_pt, en_us, fr_fr, zh_cn}`. `LangPackCheck.packMetadataProblems` and
+  `langFilenameProblems` judge these rules
+  (`src/test/java/dev/stannismod/stellurgy/test/contract/LangPackCheck.java:119,166`) and are run by
+  Gradle `checkLangKeys` inside `LangPackCheck.main` (`LangPackCheck.java:848,856,912,919,929,959`)
+  over both source roots, processed `build/resources/main` and the built jar's zip entries.
+  REGIONS: `pack format 3`, `lowercase locale filenames`, `uk_ua code`, `planted filename and pack format offences`.
+  FOR: maintainer ruling 2026-12-26 «Ратифицирую предложения.» (gloss: ratifies R11's inseparable `pack.mcmeta` `pack_format` 3 and canonical lowercase locale filename package across all four domains, together with its exact Ukrainian locale code `uk_ua`).
+  Pinned by `unit/LangPackContractTest#packMetadataAndLocaleFilenamesBind`,
+  `unit/LangPackContractTest#packMetadataCheckerRefusesNonThreeAndMissingPackFormat` and
+  `unit/LangPackContractTest#localeFilenameCheckerRefusesUppercaseAndWrongLocaleCode`.
+- **INV-LANG-02 [T][SYS]** Real `Locale` resolution over the mod resource pack. Loading the mod's
+  resource pack unwrapped through real `SimpleReloadableResourceManager` and real
+  `Locale.loadLocaleDataFiles` (`Locale.java:30-52`, `LanguageManager.java:66-77`) resolves every
+  `itemGroup.tabAffs` and `affs` item display key and every `affs` `en_us` key to a non-key,
+  non-format-error string with `Locale.hasKey` true in both `en_us` and `en_us`+`ru_ru` loads, in
+  both `FMLFileResourcePack` (zip) and `FMLFolderResourcePack` (processed resource directory).
+  In the `en_us`+`ru_ru` load every `affs` `en_us` key resolves to its exact `affs` `ru_ru.lang`
+  value (not raw key and not English fallback), `itemGroup.tabAffs` resolves to `Щиты Stellurgy`,
+  and `stellurgy`'s `msg.shipentry.arrived` and `msg.shipdescent.arrived` resolve to their
+  `ru_ru.lang` Russian sentences. Each of the other shipped locale files (`de_de`, `es_es`,
+  `fi_fi`, `fr_fr`, `pt_br`, `uk_ua`, `zh_cn`, `en_pt`) contributes its own distinctive non-`%`
+  value to `Locale` when its locale code is loaded alongside `en_us`. Wrapping the same pack in
+  `new LegacyV2Adapter(pack)` as a negative control makes `affs` keys absent from `Locale` — the
+  instrument observes real path rewriting and is not trivially green.
+  REGIONS: `english affs and stellurgy resolution`, `russian affs and stellurgy resolution`, `other shipped locales load`, `legacy v2 adapter negative control`.
+  FOR: maintainer ruling 2026-12-26 «Ратифицирую предложения.» (gloss: ratifies R11 fixing the affs raw-key creative tab and Russian catalogue values; the reported symptom was testified verbatim on 2026-12-26 as «Сырые ключи я видел, это и смысл моего "не подгрузился файл". Целая креатив-вкладка affs в этом.», gloss: raw keys were seen, the whole affs creative tab is in this state).
+  Pinned by `unit/LangPackContractTest#shippedCataloguesResolveThroughRealLocaleOverZipAndFolder`.
+- **INV-LANG-03 [T][SYS]** Localization literal, derived display-key and `ru_ru` coverage law.
+  `LangPackCheck` (one judge invoked by Gradle `checkLangKeys` and pinned in `testUnit`) enforces
+  on comment-stripped source: (a) string literals passed as the key argument to
+  `getLocalizedString`, `I18n.format`, `translateToLocal`, `new TextComponentTranslation`, `tr`,
+  `messagePilot` or `reportToCrew`, plus `gui.`/`tile.`/`item.`/`chat.`/`itemGroup.`/`key.`-prefixed
+  string literals in `affs` Java sources, exist in merged shipped `en_us` catalogues of all four
+  domains or vanilla `assets/minecraft/lang/en_us.lang` (skipping concatenation prefixes ending in
+  `.` and strings with no `.`), with exemptions held to a two-way ratchet (`tooltip.stellurgy.none`
+  exempt only with a non-blank reason while guarded by `I18n.hasKey`, absent from catalogues and
+  still present in source); (b) every derived `affs` display key — `tile.<name>.name` for every
+  registered AFFS block (`Block.getUnlocalizedName` at `Block.java:993-995` and `.name` append),
+  `tile.<name>.tier<t>.name` for `0 <= t < TIER_COUNT` on tiered `ItemBlockTiered` blocks
+  (`ItemBlockTiered.java:28-31`, `Item.getItemStackDisplayName` at `Item.java:356-358,461-464`),
+  `item.<unlocalizedName>.name` for non-block `affs` items (`Item.java:364-366`) and
+  `itemGroup.<label>` for `new CreativeTabs` labels — exists in both `affs` `en_us` and `affs`
+  `ru_ru`; (c) for every domain shipping `ru_ru.lang`, the count of `en_us` keys absent from
+  `ru_ru` is at most `LangPackCheck.defaultRussianMissingCeiling(domain)` — `0` for `affs` and
+  for any domain without a named legacy allowance, and fixed non-growing legacy ceilings `940`
+  for `stellurgy` and `25` for `libvulpes` that may only shrink as translations land
+  (`src/test/java/dev/stannismod/stellurgy/test/contract/LangPackCheck.java:227-259,268,336,411`).
+  REGIONS: `literal and helper call keys`, `affs derived display keys`, `russian coverage ratchet`, `planted missing keys and stale exemptions`.
+  FOR: maintainer ruling 2026-12-26 «Ратифицирую предложения.» (gloss: ratifies R11's affs Russian completeness, derived and helper-literal key coverage, and non-growing legacy ru_ru ratchet instead of a one-day hard gate on pre-existing legacy translation debt).
+  Pinned by `unit/LangPackContractTest#localizationLiteralsDerivedKeysAndRussianCoverageBind`
+  and `unit/LangPackContractTest#langKeyAndCoverageCheckerRefusesPlantedDefects`.
+- **INV-LANG-04 [T][SYS]** Containment unit readout window-fit law. Every line `GuiContainmentUnit`
+  draws via `drawTitle` or `drawStat` (assembled `label + ": " + value` on one unwrapped line at
+  `CONTENT_LEFT`, `GuiAffsBase.java:8,36-38,52-54`, `GuiContainmentUnit.java:18`) or `drawMuted`
+  (`GuiAffsBase.java:48-50`) fits the window's inner content width budget `xSize - 2*CONTENT_LEFT`
+  = 160 px: title, wall row (both `wall_up` and `wall_down` values), loading row, store row, draw
+  row, FE converted row and the warning row, localized from `affs` `en_us` and `ru_ru`. The store
+  row value is `<storeSe> / <storeCapacitySe>` without a redundant parenthesized percentage (the
+  absolute pair already gives fill; `GuiContainmentUnit.java:39-40`). Width is measured by vanilla
+  `FontRenderer.getStringWidth` / `getCharWidth` (`FontRenderer.java:600-683`, implemented in
+  `LangPackCheck` at `src/test/java/dev/stannismod/stellurgy/test/contract/LangPackCheck.java:432,470,499`)
+  with `charWidth` from vanilla `textures/font/ascii.png` (`FontRenderer.java:153-188`) and `glyphWidth`
+  from `font/glyph_sizes.bin` (`FontRenderer.java:191-199`), and must fit 160 px in **both**
+  non-unicode and unicode glyph metrics, for all tiers `0..3` with
+  `storeCapacity = ContainmentDraw.storeCapacity(containmentStorePerUnit, tierFactor)` with
+  `tierFactor = 1 + ModConfig.emitterThroughputTierStep * tier`
+  (`affs/te/TileEntityContainmentUnit.java:88-89`, `ModConfig.java:72,134`,
+  `src/pure/java/dev/stannismod/stellurgy/api/propulsion/ContainmentDraw.java:67-72`),
+  `loadingPercent` in `{0, 100}` and draw/FE up to default `containmentConversionPerTick` times
+  `tierFactor` (`ModConfig.java:132`). In `ru_ru` every one of
+  these lines uses its own `ru_ru.lang` value, never raw key or English fallback.
+  REGIONS: `english lines fit`, `russian lines fit and resolve`, `planted wide string refused`.
+  FOR: maintainer ruling 2026-12-26 «Ратифицирую предложения.» (gloss: ratifies R11 including the containment GUI width check and shortening/wrapping or width-fitting the containment warning and stat lines inside the 176 px window).
+  Pinned by `unit/LangPackContractTest#containmentUnitLinesFitWindowWidthInEnglishAndRussian`
+  and `unit/LangPackContractTest#containmentWidthOracleMeasuresVanillaGlyphsAndFlagsWideLines`.
+
+Status of these four clauses (re-derived from `@Pins`/`@RedWitness` methods in
+`LangPackContractTest`, all run by `testUnit` in plain JVM with no Minecraft boot):
+
+| Clause | State | Pinned by (`testUnit`) | Outside the clause |
+|---|---|---|---|
+| `INV-LANG-01` | `[T][SYS]` | `LangPackContractTest#packMetadataAndLocaleFilenamesBind`, `#packMetadataCheckerRefusesNonThreeAndMissingPackFormat`, `#localeFilenameCheckerRefusesUppercaseAndWrongLocaleCode` | Visual look of creative tab icon; non-`.lang` asset filenames |
+| `INV-LANG-02` | `[T][SYS]` | `LangPackContractTest#shippedCataloguesResolveThroughRealLocaleOverZipAndFolder` | Live GL rendering of text on screen (glyph width metrics are pinned by `INV-LANG-04` instead) |
+| `INV-LANG-03` | `[T][SYS]` | `LangPackContractTest#localizationLiteralsDerivedKeysAndRussianCoverageBind`, `#langKeyAndCoverageCheckerRefusesPlantedDefects` | Non-literal computed keys outside `affs` derived rules, non-AFFS `getModularInventoryName` string returns |
+| `INV-LANG-04` | `[T][SYS]` | `LangPackContractTest#containmentUnitLinesFitWindowWidthInEnglishAndRussian`, `#containmentWidthOracleMeasuresVanillaGlyphsAndFlagsWideLines` | Custom font resource packs replacing vanilla glyph metrics; non-`GuiContainmentUnit` AFFS screens |
+
+Why no client-boot test pins these four clauses: their whole substance is archive entry names,
+pack metadata and `Locale` string-table loading plus static font-metric arithmetic — layers that
+behave identically with and without a booted client and that `testUnit` and `checkLangKeys` already
+exercise directly on Forge's real `FMLFileResourcePack`/`FMLFolderResourcePack`, vanilla's real
+`Locale` and the shipped jar. Live on-screen GL text rendering is listed outside the clauses above.
 
 ## How names bind to keys
 
@@ -41,7 +188,7 @@ Nine locales ship (`de_DE`, `en_US`, `es_ES`, `fi_FI`, `fr_FR`, `pt_br`, `ru_RU`
 - **Modid-baked unlocalized names [V].** The ingredient items call
   `setUnlocalizedName("stellurgy:wafer"|"…:circuitIC"|"…:circuitplate"|"…:dataUnit"|
   "…:itemUpgrade"|"…:lens"|"…:miscpart"|"…:pressureTank"|"…:satellitePowerSource"|
-  "…:satellitePrimaryFunction"|"…:sawBlade")`. Yet **no key of those carries a colon** in `en_US`; the
+  "…:satellitePrimaryFunction"|"…:sawBlade")`. Yet **no key of those carries a colon** in `en_us`; the
   keys are `item.wafer.0.name` … `item.sawBlade.0.name`. These items extend the vendored libVulpes
   `ItemIngredient` (`ItemPressureTank`, `ItemUpgrade`, `ItemData`), which strips the modid prefix before
   the lang lookup. So display works — but the lang key is coupled to that stripping behaviour, not to the
@@ -65,9 +212,9 @@ Nine locales ship (`de_DE`, `en_US`, `es_ES`, `fi_FI`, `fr_FR`, `pt_br`, `ru_RU`
   guarded by `I18n.hasKey`** (`TooltipInjector.java`). Missing tooltip lines therefore degrade
   silently — never a raw-key leak. Simple items delegate here (`MECH-ITM-02`, `items.md:25,67`).
 
-## Consolidated namespace table (en_US authoritative)
+## Consolidated namespace table (en_us authoritative)
 
-Counts are intentionally absent (see the opening paragraph). `ru_RU` is a partial translation:
+Counts are intentionally absent (see the opening paragraph). `ru_ru` is a partial translation:
 `tooltip` and `stellurgy` have no ru rows, `commands`, `key`, `error`, `death`, `entity`, `warning`
 and `jei` are mostly English-only, `advancement` is fully translated. Because en is the fallback
 source, an untranslated ru row is a visible-English row, not a break.
@@ -106,7 +253,7 @@ covered by the guard and therefore a translation gap, not a raw-key leak.
 ## Collisions & risks
 
 - **R1, R2, R3, R7** — retired (the numbers stay burned).
-- **R4 — `ru_RU` keys with no `en_US` referent [V].** ru defines keys absent from en; because en is
+- **R4 — `ru_ru` keys with no `en_us` referent [V].** ru defines keys absent from en; because en is
   the fallback source, these ru rows are dead weight. No code referent (grep over `src/main/java`):
   `tile.controlComp.name`, `tile.dataPipe.name`, `tile.energyPipe.name`, `tile.liquidPipe.name`,
   `error.rocket.notSameSystem`, `container.crystallizer`, `container.cuttingmachine`,
@@ -121,10 +268,15 @@ covered by the guard and therefore a translation gap, not a raw-key leak.
   but does **not** extend `ItemIngredient` resolves to `item.stellurgy:x.name`, and its lang row must
   spell the colon (`item.stellurgy:repairWelder.name`, `item.stellurgy:memoryCrystal.name` do). Fragile
   convention, no current breakage. LOW.
-- **R6 — a GUI-title `getName()` key missing from lang (raw key in the title bar) [V].**
-  `TileStationAssembler.getName()` returns `"tile.stationBuilder.name"` (`TileStationAssembler.java:280`)
+- **R6 — a GUI-title `getName()` / `getModularInventoryName()` key missing from lang (raw key in
+  the title bar) [V].**
+  `TileStationAssembler.getName()` returns `"tile.stationBuilder.name"` (`TileStationAssembler.java:279-280`)
   — absent from en/ru (the block's own name `tile.stationAssembler.name` *is* present, but the container
-  title uses the divergent `stationBuilder` string). MED.
+  title uses the divergent `stationBuilder` string). libVulpes' `TilePowerOutput.getModularInventoryName()`
+  likewise returns `"tile.powerOutput.name"` (`TilePowerOutput.java:44-45`), absent from every shipped
+  `en_us` and vanilla `en_us` (libVulpes `en_us.lang` instead defines `tile.forgePowerOutput.name`).
+  `LangPackCheck` checks literal call-site and `affs` keys (`INV-LANG-03`), not arbitrary
+  `getModularInventoryName()` return literals, so R6 remains live on those two keys. MED.
 - **R8 — JEI copy-strip set built from non-existent keys (feature no-ops) [V].**
   `SatelliteBuilderWrapper.copyStripStrings()` seeds a strip-set through `I18n.format` with
   `msg.itemchip.unprogrammed`, `msg.satelliteidchip.unprogrammed`, `msg.planetidchip.unprogrammed`,
@@ -132,7 +284,7 @@ covered by the guard and therefore a translation gap, not a raw-key leak.
   last exists in en (with the generic `msg.unprogrammed`); `I18n.format` returns the key unchanged, so the
   set stores raw key strings that never match the displayed "Unprogrammed" text — the intended strip
   silently fails for those chips. Not a visible raw-key leak, a latent functional gap. LOW.
-- **R9 — `ru_RU` is a partial translation [V].** The entire `tooltip` namespace and most of
+- **R9 — `ru_ru` is a partial translation [V].** The entire `tooltip` namespace and most of
   `commands` / `key` are English-only in a Russian client. Not a break (en fallback) but the largest
   divergence surface; translation debt, not a contract defect. LOW.
 
@@ -147,7 +299,7 @@ covered by the guard and therefore a translation gap, not a raw-key leak.
 | `tile.gunCooling.name` | `blockstates/guncooling.json`, `recipes/guncooling.json` |
 | `tile.weaponConsole.name`, `msg.weaponConsole.holdFire`, `msg.weaponConsole.clearTarget` | `blockstates/weaponconsole.json`, `recipes/weaponconsole.json` |
 
-`en_US` only; the other locales fall back. The four turret blockstates (`turret`, `gunbarrel`, `gunammofeed`,
+`en_us` only; the other locales fall back. The four turret blockstates (`turret`, `gunbarrel`, `gunammofeed`,
 `guncooling`) reuse existing Stellurgy textures (`machineorientationcontrol`, `railgun`, `intake`, `machinevent`) rather than shipping new PNGs.
 
 ## Fire-control sensor
@@ -163,8 +315,8 @@ swatch PNGs under `textures/blocks/firecontrolsensor/`) by `facing` on every `fa
 
 | lang key | asset files (LOWERCASE registry name) |
 |---|---|
-| `tile.hullTransponder.name` (en_US, ru_RU) | `blockstates/hulltransponder.json` (no recipe — C3 R10) |
-| `msg.weaponConsole.allegiance.transponder` (en_US, ru_RU) — the console's sentence for the rule `HullAllegianceRule.TRANSPONDER` | — (no new asset) |
+| `tile.hullTransponder.name` (en_us, ru_ru) | `blockstates/hulltransponder.json` (no recipe — C3 R10) |
+| `msg.weaponConsole.allegiance.transponder` (en_us, ru_ru) — the console's sentence for the rule `HullAllegianceRule.TRANSPONDER` | — (no new asset) |
 
 The blockstate rotates its own 3D transponder model `models/block/hulltransponder.json` (antenna mast, body and
 swatch PNGs under `textures/blocks/hulltransponder/`) by `facing` on every `facing`/`state` and `inventory` variant.
@@ -180,8 +332,8 @@ swatch PNGs under `textures/blocks/hulltransponder/`) by `facing` on every `faci
 | `tile.reactivePlate.name` | `blockstates/reactiveplate.json` |
 | `tile.reactiveBlock.name` | `blockstates/reactiveblock.json` |
 | `item.stellurgy:repairWelder.name`, `msg.welder.repaired`, `msg.welder.undamaged`, `msg.welder.nocost`, `msg.welder.nomaterials`, `msg.welder.nocharge` | `models/item/repairwelder.json` |
-| `tile.repairBay.name`, `tile.repairBayPart.name`, `msg.repairbay.{repairing,undamaged,no_recipe,no_materials,no_charge,unfillable,no_structure}` (the bay's `RepairOutcome` NAME lower-cased — `TileRepairBay#statusLine`), `msg.repairbay.size` (added 2026-10-06, en_US only) | `blockstates/repairbay.json`, `blockstates/repairbaypart.json` (own 3D `models/block/{repairbay,repairbaypart}.json` and swatch PNGs under `textures/blocks/{repairbay,repairbaypart}/`; no recipes) |
-| `msg.serviceStation.{repairing,undamaged,no_recipe,no_materials,no_charge,no_structure}` — the rocket service station's own repair, its `RepairOutcome` NAME lower-cased, shown in the screen line that read only `serviceProgressNA` before (`TileRocketServiceStation#updateText`; 2026-10-06, en_US + ru_RU). No `unfillable`: a rocket has no holes | — (no new asset) |
+| `tile.repairBay.name`, `tile.repairBayPart.name`, `msg.repairbay.{repairing,undamaged,no_recipe,no_materials,no_charge,unfillable,no_structure}` (the bay's `RepairOutcome` NAME lower-cased — `TileRepairBay#statusLine`), `msg.repairbay.size` (added 2026-10-06, en_us only) | `blockstates/repairbay.json`, `blockstates/repairbaypart.json` (own 3D `models/block/{repairbay,repairbaypart}.json` and swatch PNGs under `textures/blocks/{repairbay,repairbaypart}/`; no recipes) |
+| `msg.serviceStation.{repairing,undamaged,no_recipe,no_materials,no_charge,no_structure}` — the rocket service station's own repair, its `RepairOutcome` NAME lower-cased, shown in the screen line that read only `serviceProgressNA` before (`TileRocketServiceStation#updateText`; 2026-10-06, en_us + ru_ru). No `unfillable`: a rocket has no holes | — (no new asset) |
 
 **The LOWERCASE in this table's header is the whole rule.** An asset file named in the case a
 registry name is DECLARED in (`mirrorPlatingAluminium.json`) is not found: a lookup lowercases,
@@ -190,7 +342,7 @@ the dev client works and the shipped jar has no model. Pinned mechanically by
 `test/unit/ModelAssetsAreAddressableTest`, which also fails a registered block that has no
 blockstate at all.
 
-`en_US` only; the other locales fall back. The armour blockstates carry Stellurgy's existing plating models
+`en_us` only; the other locales fall back. The armour blockstates carry Stellurgy's existing plating models
 and the emitter reuses `blocks/lens1`.
 
 ## Console + sensor readouts
@@ -206,7 +358,7 @@ Every readout line of the weapon console and the sensor GUI ("Network: balanced"
 |---|---|
 | `msg.weaponConsole.status.{noNetwork,disconnected,powerLimited,idle,cableLimited,balanced,unknown}` | `TileWeaponConsole#networkStatusKey` |
 | `msg.weaponConsole.line.{network,networkHolding,guns,gunsOutOfArc,targetNone,target,sensorNone,sensor,sensorTooPoor}` | `TileWeaponConsole` readout lines |
-| `msg.fireControlSensor.mode.{passive,active}`, `msg.fireControlSensor.line.{mode,modeUnderpowered,contacts,lockNone,lock,lockTooPoor,hullsUnscreened,blind}` (`hullsUnscreened` en_US + ru_RU: a sensor on no network holds no ship; `blind` en_US + ru_RU: the sweep could not measure its own ship) | `TileFireControlSensor` readout lines |
+| `msg.fireControlSensor.mode.{passive,active}`, `msg.fireControlSensor.line.{mode,modeUnderpowered,contacts,lockNone,lock,lockTooPoor,hullsUnscreened,blind}` (`hullsUnscreened` en_us + ru_ru: a sensor on no network holds no ship; `blind` en_us + ru_ru: the sweep could not measure its own ship) | `TileFireControlSensor` readout lines |
 
 **A whole sentence per key, with its placeholders in it** — never a label concatenated with a value.
 Word order is not the same in every language, so a line assembled from fragments can only ever come
@@ -214,15 +366,18 @@ out in English order however many of its fragments are translated. That is why t
 a line that has an optional clause (`network` / `networkHolding`) rather than one key plus a
 translated suffix.
 
-The key check is the gradle task `checkLangKeys` (`build.gradle`, run by `testUnit` and `test`),
-which reads string literals passed to `getLocalizedString`, `I18n.format`, `translateToLocal`,
-`new TextComponentTranslation`, `tr` and `messagePilot`; a key built by CONCATENATION, or passed
-through any other wrapper, is invisible to it.
+The literal key check is the gradle task `checkLangKeys` (`build.gradle`, run by `testUnit` and
+`test`), executing `LangPackCheck.literalKeyProblems` over comment-stripped `src/main/java`. It
+reads string literals passed as the first argument to `getLocalizedString`, `I18n.format`,
+`translateToLocal`, `new TextComponentTranslation`, `tr`, `messagePilot` and `reportToCrew`, plus
+key-prefixed string literals in `affs` sources (`INV-LANG-03`); a key built by CONCATENATION
+(other than a skipped trailing-`.` prefix), assembled at runtime, or returned by a non-`affs`
+`getName()`/`getModularInventoryName()` method is invisible to it (see R6 and R8).
 
-`en_US` only; the other locales fall back, as with every weapons key.
+`en_us` only; the other locales fall back, as with every weapons key.
 
 **`key.designateShip`** — the display name of the helm's `T` binding,
-"Designate the ship ahead (tier-2 ship)" (`assets/stellurgy/lang/en_US.lang`), registered in
+"Designate the ship ahead (tier-2 ship)" (`assets/stellurgy/lang/en_us.lang`), registered in
 `KeyBindings` under the `PILOTING` conflict context (`client-render/input-hud` MECH-CLR-34).
 
 ## Deck hold give-up
@@ -232,7 +387,7 @@ through any other wrapper, is invisible to it.
 | `msg.deckhold.lost` | `DeckHold` give-up — the held-for ship never came within the hold window (`integration/vs/DeckHold.java`) `[V]` |
 | `msg.deckhold.shipgone` | `DeckHold` release on `ShipLifecycleEvent.ShipUnnamed` with cause `DESTROYED` — the ship was destroyed under the held player (`DeckHold.java`) `[V]` |
 
-`en_US` only.
+`en_us` only.
 
 ## First probe
 
@@ -243,7 +398,7 @@ through any other wrapper, is invisible to it.
 | `item.radio.name`, `msg.radio.signal`, `msg.radio.silent` | the direction-finding radio and the strength it reports on use (`probe/ItemRadio`) `[V]` |
 | `msg.satctrlcenter.row.probe` | the mark on a probe row in a satellite terminal's journal (`ModuleSatelliteReadout`) `[V]` |
 
-`en_US` and `ru_RU`.
+`en_us` and `ru_ru`.
 
 ## Ship flight model
 
@@ -256,7 +411,7 @@ through any other wrapper, is invisible to it.
 | `msg.ship.hud.{mass,accel,saturated,wheel}` | the pilot's HUD flight slice (`ShipReadoutText#hud`, appended in `KeyBindings.freeFlightHudLines`) `[V]` |
 | `msg.rocketbuilder.shiptwr`, `msg.rocketbuilder.lowtwr.gui`, `msg.rocketbuilder.lowtwr` | the assembler's tier-2 readout and the TWR < 1 warning (GUI line and chat) `[V]` |
 
-`en_US` and `ru_RU`.
+`en_us` and `ru_ru`.
 
 ## Physical driver presentation
 

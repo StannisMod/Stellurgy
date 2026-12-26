@@ -298,7 +298,7 @@ moves the panel's offset, a wheel over the panel never zooms the map), scrolling
 the off-ship snapshot collapses to one line with no scrollbar, and the direct mode's ready verdict is again
 the last line — every drawn line localised through `NavLineSpec.render` applying the screen's `I18n.format` translator to each key (`tr = translator.apply(key)`), never a raw lang key or bare suffix.
 [V] `NavForecastBox.java:31,56-85,115-127,141-147` (`spec.render` at `:62`); `NavLineSpec.java:75-84`; `GuiNavigationComputer.java:363-364,980-992`.
-[T] `NavigationComputerGuiClientGroupTest#forecastBoxLocalisedBottomPinnedVerdictLastAndScrollIsolated` (client) and `NavForecastLocalisationUnitTest#forecastLinesLocaliseFromCataloguesWithoutRawKeys` (`testUnit`, `MinecraftBootstrap.ensure()`, reads packaged `en_US.lang` and `ru_RU.lang`, `@Pins("MECH-HYP-15")`, 5 human `@RedWitness` on `NavLineSpec#render`).
+[T] `NavigationComputerGuiClientGroupTest#forecastBoxLocalisedBottomPinnedVerdictLastAndScrollIsolated` (client) and `NavForecastLocalisationUnitTest#forecastLinesLocaliseFromCataloguesWithoutRawKeys` (`testUnit`, `MinecraftBootstrap.ensure()`, reads packaged `en_us.lang` and `ru_ru.lang`, `@Pins("MECH-HYP-15")`, 5 human `@RedWitness` on `NavLineSpec#render`).
 
 ## The gate
 

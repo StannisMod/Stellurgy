@@ -586,93 +586,51 @@ tasks.named('build') {
     setDependsOn([tasks.named('assemble')])
 }
 
-// Every translation key the code hands to a localization call as a string literal must exist in a
-// shipped catalogue: 1.12.2 resolves a missing key to the key itself, so the player reads
-// `msg.lowOxygen` across the HUD instead of a sentence. Four such keys once shipped at once before
-// anything noticed. A check of assets rather than a test: no decision of the code is its subject.
+// Localization and pack-language verification (C7 INV-LANG-01..INV-LANG-04): one pure judge,
+// LangPackCheck, runs here over the source roots, processed build/resources/main and the freshly
+// built jar, and is unit-tested in testUnit by LangPackContractTest. One judge backs both entry
+// points so the build gate and the unit contract tests cannot drift apart.
 //
-// What it cannot see: a key built by concatenation, read from a field, or returned as a bare string
-// for a caller to localize later. A literal ending in '.' is a concatenation prefix and one with no
-// '.' is not a key; both are skipped.
-tasks.register('checkLangKeys') {
+// checks: root pack.mcmeta pack_format == 3 (so Forge never wraps the pack in LegacyV2Adapter);
+// lowercase <lang>_<region>.lang filenames matching each domain's documented locale set with
+// en_us.lang present (Ukrainian is uk_ua.lang, never ua_ua.lang); literal keys passed to the seven
+// localization call forms plus key-prefixed literals in affs sources resolve against merged
+// shipped en_us plus vanilla en_us with a two-way ratchet on exemptions; derived affs display
+// keys exist in both affs en_us and affs ru_ru; ru_ru coverage holds at 0 missing for affs and
+// non-growing legacy ceilings for stellurgy (940) and libvulpes (25); and the built jar itself
+// resolves affs and stellurgy keys under real vanilla Locale unwrapped while a LegacyV2Adapter
+// negative control loses affs keys.
+//
+// dependsOn 'jar' and sourceSets.test.runtimeClasspath guarantee fresh jar and classes before
+// checking, never a stale jar. No outputs are declared, so this task runs on every invocation
+// (like checkTestBindings) and is never skipped as up-to-date; build itself stays ungated by tests.
+// Run alone with: ./gradlew checkLangKeys
+tasks.register('checkLangKeys', JavaExec) {
     group = 'verification'
-    description = 'Fails when code passes a localization call a key that no shipped catalogue defines.'
-    def sources = fileTree('src/main/java') { include '**/*.java' }
-    def catalogues = files('src/main/resources/assets/stellurgy/lang/en_US.lang',
-            'src/main/resources/assets/libvulpes/lang/en_US.lang',
-            'src/main/resources/assets/affs/lang/en_us.lang')
-    def classpath = sourceSets.test.runtimeClasspath
-    inputs.files(sources, catalogues)
-    doLast {
-        def calls = [
-                ~/getLocalizedString\s*\(\s*"([^"]+)"/,
-                ~/I18n\s*\.\s*format\s*\(\s*"([^"]+)"/,
-                ~/translateToLocal\s*\(\s*"([^"]+)"/,
-                ~/new\s+TextComponentTranslation\s*\(\s*"([^"]+)"/,
-                ~/\btr\s*\(\s*"([^"]+)"/,
-                ~/\bmessagePilot\s*\(\s*"([^"]+)"/,
-        ]
-        // Each entry carries its reason; "it fails otherwise" is not one.
-        def exempt = [
-                'tooltip.stellurgy.none': 'optional by design: TooltipInjector guards it with I18n.hasKey',
-        ]
-        def keysOf = { String text ->
-            text.readLines().collect { it.trim() }
-                    .findAll { it && !it.startsWith('#') && it.indexOf('=') > 0 }
-                    .collect { it.substring(0, it.indexOf('=')).trim() } as Set
+    description = 'Checks lang pack_format, locale filenames, key completeness, ru_ru coverage and jar Locale load.'
+    dependsOn 'jar'
+    classpath = sourceSets.test.runtimeClasspath
+    mainClass = 'dev.stannismod.stellurgy.test.contract.LangPackCheck'
+    javaLauncher.set(javaToolchains.launcherFor {
+        languageVersion = JavaLanguageVersion.of(8)
+    })
+    workingDir = projectDir
+    inputs.files(
+            fileTree('src/main/java') { include '**/*.java' },
+            fileTree('src/main/resources') {
+                include 'pack.mcmeta'
+                include 'assets/*/lang/*.lang'
+            },
+            fileTree('valkyrienskies/src/main/resources') { include 'assets/*/lang/*.lang' },
+            'src/test/java/dev/stannismod/stellurgy/test/contract/LangPackCheck.java',
+            'src/test/java/dev/stannismod/stellurgy/test/unit/LangPackContractTest.java'
+    )
+    doFirst {
+        def builtJar = tasks.named('jar').get().archiveFile.get().asFile
+        if (!builtJar.isFile()) {
+            throw new GradleException('checkLangKeys: jar task did not produce ' + builtJar)
         }
-        Set<String> catalogue = []
-        catalogues.each { File f ->
-            if (!f.isFile()) {
-                throw new GradleException("checkLangKeys: catalogue missing: ${f}")
-            }
-            catalogue.addAll(keysOf(f.getText('UTF-8')))
-        }
-        // Code may reuse a vanilla key ("options.on"); 1.12 merges every domain's catalogue. RFG puts
-        // the decompiled resources on the classpath as a directory; a jar is accepted as well.
-        def vanillaEntry = 'assets/minecraft/lang/en_us.lang'
-        String vanillaText = null
-        for (File f : classpath.files) {
-            if (f.isDirectory() && new File(f, vanillaEntry).isFile()) {
-                vanillaText = new File(f, vanillaEntry).getText('UTF-8')
-            } else if (f.isFile() && f.name.endsWith('.jar')) {
-                new java.util.zip.ZipFile(f).withCloseable { zip ->
-                    def entry = zip.getEntry(vanillaEntry)
-                    if (entry != null) {
-                        vanillaText = zip.getInputStream(entry).getText('UTF-8')
-                    }
-                }
-            }
-            if (vanillaText != null) {
-                break
-            }
-        }
-        if (vanillaText == null) {
-            throw new GradleException('checkLangKeys: nothing on the test classpath carries the vanilla catalogue')
-        }
-        catalogue.addAll(keysOf(vanillaText))
-        def misses = new TreeMap<String, String>()
-        sources.each { File f ->
-            def body = f.getText('UTF-8')
-            calls.each { pattern ->
-                def m = pattern.matcher(body)
-                while (m.find()) {
-                    def key = m.group(1)
-                    if (key.endsWith('.') || !key.contains('.') || exempt.containsKey(key) || catalogue.contains(key)) {
-                        continue
-                    }
-                    misses[key] = project.relativePath(f)
-                }
-            }
-        }
-        if (!misses.isEmpty()) {
-            throw new GradleException("${misses.size()} localization key(s) reach a localization call but ship in no "
-                    + "catalogue, so players see the raw key:\n"
-                    + misses.collect { k, v -> "  ${k}   (${v})" }.join('\n')
-                    + '\nPoint the code at an existing key, or add the key to en_US.lang. Prefer the former: the lang '
-                    + 'key is the frozen side, and other locales and resource packs are keyed on it.')
-        }
-        logger.lifecycle("checkLangKeys: every literal key in ${sources.files.size()} source files resolves")
+        args([projectDir.absolutePath, builtJar.absolutePath])
     }
 }
 

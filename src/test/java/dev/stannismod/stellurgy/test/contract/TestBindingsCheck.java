@@ -530,6 +530,7 @@ public final class TestBindingsCheck {
             case "E2EConfinement":      // the build's confinement of e2e and mechanics test code
             case "PinMap":              // what pins a clause
             case "AssetBindingsCheck":  // what static asset/model/recipe bindings accept or refuse
+            case "LangPackCheck":       // what lang pack metadata, locale filenames, keys and ru_ru ratchets accept
             case "MixinTargetCheck":    // which mixin member selectors and @At owners exist offline
             case "ProbeVerbCheck":      // which probe command literals name real top groups and verbs
             case "TestBindingsCheck":   // this check

@@ -5,7 +5,7 @@ files: 466            sloc: 102917  # both RECOUNTED live 2026-08-20 on the merg
 entrypoints: [MinecraftBootstrap#ensure, AbstractSharedServerTest#startSharedHarness, AbstractHeadlessServerTest (ext lib), AbstractOwnBootClientTest (ext lib)]
 depends-on: [ALL — the suite is the second oracle for every gameplay subsystem]
 depended-by: []
-contracts: [C1, C2, C3, C4, C5, C6]
+contracts: [C1, C2, C3, C4, C5, C6, C7]
 source-sha: 71368140 (tier COUNTS re-measured 2026-08-17 against the tree; they had drifted
   far - unit 46->124, server 151->221, client 27->67 - so treat any other number here as of
   its own sha, not as current)
@@ -86,6 +86,7 @@ Does NOT own: the `/stellurgytest` verb *catalogue* (that is `stellurgytest-prob
 | `TestTrace` / `test/mixin/` | `test/trace/TestTrace.java`, `test/mixin/*` | the test-only mixin tree and its side router. Queued in a harness-launched JVM only (`mixins.stellurgy.test.json`, named in the harness coremod's own code, `ForgeTestCoreMod.CONSUMER_CONFIG`), so an observation a test needs never becomes a line a shipped game runs |
 | `TestBindingsCheck` | `test/contract/TestBindingsCheck.java:639` | reads clause introductions in topological Git order, including per-parent merge diffs, so a definition committed only by a merge still supplies an older `FOR:` source; unread history remains a failure [V] |
 | `AssetBindingsCheck` | `test/contract/AssetBindingsCheck.java:54` | pure static judge of model/parent/texture/`missingno` resolution, blockstate model refs and expanded blockstate variant/format/texture-sprite checks (`blockstateVariantProblems`, `missingVariantKeysProblems`, `fluidModelRequiredVariants` covering JSON variants and `.mtl` OBJ material replacements), exact-case packaged asset paths under `ResourceLocation` lowercasing, `.obj` literal paths and `renderOnly`/`renderPart` groups of the bound model, holder item model bindings, recipe JSON `type`/shape/`_factories` bindings and the two-sided reasoned debt ratchet (`applyDebt`); exercised by `test/unit/AssetBindingsContractTest.java:52` in `testUnit` (no boot), pinning `INV-CLR-45`, `INV-CLR-46`, `INV-CLR-47`, `INV-BCMP-11`, `INV-RCP-07` (helpers also pinned under `INV-VSK-51` and `INV-LVP-43` in the same class) [T] |
+| `LangPackCheck` | `test/contract/LangPackCheck.java:57` | pure static judge of lang pack `pack.mcmeta` `pack_format` 3, lowercase locale filenames and exact domain locale sets, literal (`getLocalizedString`/`I18n.format`/`translateToLocal`/`new TextComponentTranslation`/`tr`/`messagePilot`/`reportToCrew` plus `affs` key-prefixed literals) and derived `affs` display-key completeness, `ru_ru` coverage ceilings and two-way exemptions, plus vanilla glyph-width metrics; `main` also verifies source, processed and built-jar entries and runs a real `Locale` smoke over the unwrapped jar with a `LegacyV2Adapter` negative control. Invoked as Gradle `checkLangKeys` JavaExec (`build.gradle:608`, `dependsOn 'jar'`) and unit-tested in `testUnit` (`test/unit/LangPackContractTest.java:72`, no boot), pinning `INV-LANG-01`..`INV-LANG-04` [T] |
 | `MixinTargetCheck` | `test/contract/MixinTargetCheck.java:162` | offline ASM judge of mixin `method` selectors, `@Overwrite`, `@Shadow` and member-referencing `@At` targets on classpath bytecode, listing absent targets/owners separately from member mismatches; pinning `INV-TST-24` [T] |
 | `ProbeVerbCheck` | `test/contract/ProbeVerbCheck.java:182` | offline judge of `stellurgytest` command literals in probe-executing call positions against `TestProbeCommand` top-level groups and `ProbeVerbKind.of`; pinning `INV-TST-24` [T] |
 | `MachineRecipeEndToEndKit` | `test/server/MachineRecipeEndToEndKit.java:44` | generic recipe-pipeline fixture driver; parses `/stellurgytest` JSON hatch positions, no hardcoded item/fluid identities |
@@ -163,9 +164,9 @@ id, and equal text on a different mount is a new observation (`MixinRocketEventH
 
 | tier (dir) | harness | boots | side | typical role |
 |------------|---------|-------|------|--------------|
-| `unit/` | none / `MinecraftBootstrap` | JVM only | common | pure math, NBT round-trip, contract pins, static asset/model/recipe format-binding pins, no world |
+| `unit/` | none / `MinecraftBootstrap` | JVM only | common | pure math, NBT round-trip, contract pins, static asset/model/recipe and lang-pack/lang-locale format-binding pins, no world |
 | `integration/` | `MinecraftBootstrap` | static registries | common | packet wire round-trip, XML loader, atmosphere/dim logic; `[BEH]` pins whose exact production method/container/recipe/serializer runs on vanilla registries without a live ticking world or mod statics; soft-dependency adapter arms run in headless JUnit with the library on only the dedicated task's classpath (`integration/softdep/<mod>/` excluded from `testIntegration`/`test`), never global `testRuntimeOnly` (`build.gradle:399-433`) |
-| `server/` | `AbstractSharedServerTest` / `AbstractHeadlessServerTest` | real dedicated server | server | probe-driven world scenarios, persistence-restart; `server/galacticraft/` runs only in `testServerGalacticraft` on its own `galacticraftTestJar` classpath (`build.gradle:1063,1088-1093`) |
+| `server/` | `AbstractSharedServerTest` / `AbstractHeadlessServerTest` | real dedicated server | server | probe-driven world scenarios, persistence-restart; `server/galacticraft/` runs only in `testServerGalacticraft` on its own `galacticraftTestJar` classpath (`build.gradle:1021,1046-1051`) |
 | `client/` | `AbstractSharedClientTest` / `AbstractOwnBootClientTest` + helpers | server + client bot | both | cross-side replication, GUI, item right-click, keybind→packet |
 
 The compiled bindings report is the source for current test methods and their contract associations;

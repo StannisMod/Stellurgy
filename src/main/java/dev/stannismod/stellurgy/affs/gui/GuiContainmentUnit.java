@@ -36,11 +36,8 @@ public class GuiContainmentUnit extends GuiAffsBase {
         int loadingPercent = (int) Math.round(tile.getLoadingFraction() * 100);
         drawStat(I18n.format("gui.affs.containment_loading"), loadingPercent + "%", rowY(2));
 
-        int storePercent = tile.getStoreCapacitySe() > 0
-                ? (int) Math.round(tile.getStoreSe() / tile.getStoreCapacitySe() * 100) : 0;
         drawStat(I18n.format("gui.affs.containment_store"),
-                (int) tile.getStoreSe() + " / " + (int) tile.getStoreCapacitySe()
-                        + " (" + storePercent + "%)", rowY(3));
+                (int) tile.getStoreSe() + " / " + (int) tile.getStoreCapacitySe(), rowY(3));
 
         drawStat(I18n.format("gui.affs.containment_draw"), (int) tile.getDrawLastTick() + " SE/t", rowY(4));
         drawStat(I18n.format("gui.affs.containment_fe"), tile.getFeConvertedLastTick() + " FE/t", rowY(5));

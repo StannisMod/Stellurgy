@@ -27,7 +27,7 @@ import static org.junit.Assert.assertTrue;
  * MECH-HYP-15 localisation law at the member the client forecast box calls to render each line:
  * {@link NavLineSpec#render} applies a catalogue translator to the line's key and combines it with
  * the pure-built suffix or arguments, never handing a raw {@code msg.*} key to the player. Real
- * {@code en_US.lang} and {@code ru_RU.lang} catalogues from the classpath are read into local maps
+ * {@code en_us.lang} and {@code ru_ru.lang} catalogues from the classpath are read into local maps
  * with vanilla's line syntax; no global language map or static locale is mutated.
  */
 public class NavForecastLocalisationUnitTest {
@@ -60,8 +60,8 @@ public class NavForecastLocalisationUnitTest {
             fails = "org.junit.ComparisonFailure: linked forecast verdict renders the EN catalogue verdict sentence expected:<[Warning: not enough energy aboard for the whole flight]> but was:<[msg.jumpgate.energyshortfall]>",
             on = "2026-12-25", verdict = "raw-verdict-returns-lang-key")
     public void forecastLinesLocaliseFromCataloguesWithoutRawKeys() throws IOException {
-        Map<String, String> en = readCatalogue("assets/stellurgy/lang/en_US.lang");
-        Map<String, String> ru = readCatalogue("assets/stellurgy/lang/ru_RU.lang");
+        Map<String, String> en = readCatalogue("assets/stellurgy/lang/en_us.lang");
+        Map<String, String> ru = readCatalogue("assets/stellurgy/lang/ru_ru.lang");
         // Missing keys fall back to the key itself, exactly as vanilla's locale translator does.
         Function<String, String> enTr = key -> en.getOrDefault(key, key);
         Function<String, String> ruTr = key -> ru.getOrDefault(key, key);

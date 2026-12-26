@@ -188,7 +188,7 @@ Keys owned/consumed: `jei.machinerecipe.power|time`, `jei.sb.*`
 (`satellitepreview`, `copychiphint`, `assemblyhint`, `copy.output`, `copy.source`),
 `jei.stellurgy.gasgiants.*` (`title`, `orbiting`, `harvestcap[.infinite]`),
 `jei.ar.fuel.role.*` (mono/biprop_fuel/oxidizer/working_fluid), `jei.ar.asteroids`.
-Machine titles reuse existing `tile.*.name` keys. Verified present in en_US.lang:817-834.
+Machine titles reuse existing `tile.*.name` keys. Verified present in `en_us.lang` `tile.*.name` rows (`assets/stellurgy/lang/en_us.lang` lines 23–2118).
 
 ## Test coverage
 

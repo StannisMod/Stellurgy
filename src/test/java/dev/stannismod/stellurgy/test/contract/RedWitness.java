@@ -43,7 +43,7 @@ public @interface RedWitness {
     /**
      * The production decision broken: {@code Class#member} (an overloaded method with its parameter
      * types, a constructor as {@code Class#Class}, a field or enum constant by its name) or a resource and
-     * key ({@code assets/stellurgy/lang/en_US.lang#msg.key}). Its declaring type must be production code.
+     * key ({@code assets/stellurgy/lang/en_us.lang#msg.key}). Its declaring type must be production code.
      */
     String member() default "";
 

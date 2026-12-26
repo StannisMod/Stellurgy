@@ -1582,10 +1582,10 @@ public class FreeFlightModeTest extends AbstractSharedClientTest {
             at = "state.flightAssistOn ? \"msg.ff.hud.fa.on\" : \"msg.ff.hud.fa.off\"", replacedBy = "\"msg.ff.hud.fa.off\"",
             fails = "switching Flight Assist back on must reach the pilot's HUD", on = "2026-10-18")
     @dev.stannismod.stellurgy.test.contract.RedWitness(verdict = "off is labelled",
-            member = "assets/stellurgy/lang/en_US.lang#msg.ff.hud.fa.off", at = "OFF — Newtonian", replacedBy = "OFF",
+            member = "assets/stellurgy/lang/en_us.lang#msg.ff.hud.fa.off", at = "OFF — Newtonian", replacedBy = "OFF",
             fails = "HUD must label the Newtonian mode when FA is off", on = "2026-10-19")
     @dev.stannismod.stellurgy.test.contract.RedWitness(verdict = "on drops the label",
-            member = "assets/stellurgy/lang/en_US.lang#msg.ff.hud.fa.on", at = "ON", replacedBy = "ON — Newtonian",
+            member = "assets/stellurgy/lang/en_us.lang#msg.ff.hud.fa.on", at = "ON", replacedBy = "ON — Newtonian",
             fails = "HUD must drop the Newtonian label when FA is back on", on = "2026-10-19")
     @Test
     public void hudShowsNewtonianLabelWhenFlightAssistIsOff() throws Exception {

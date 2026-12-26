@@ -379,7 +379,7 @@ public class WitnessReplayTest {
         assertTrue("the reason must report a member span change around a still-present at fragment",
                 around.reason.contains("around at fragment"));
 
-        String langPath = "assets/stellurgy/lang/en_US.lang";
+        String langPath = "assets/stellurgy/lang/en_us.lang";
         String langBase = "item.foo.name=Foo\nitem.bar.name=Bar\n";
         WitnessReplay.SpanDecision otherKey = WitnessReplay.memberSpanChange(langBase,
                 langBase.replace("Bar", "Baz"), langPath + "#item.foo.name", "Foo");

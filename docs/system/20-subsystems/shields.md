@@ -4,7 +4,7 @@ owns: [affs/]
 entrypoints: [ShieldNetworkManager#DOMAIN, TileEntityFieldGenerator#update, ShieldStrikeService#resolve]
 depends-on: [subsystem-network, structural-damage, api-public, network-wire, integration-vs]
 depended-by: [turrets (planned), client-render]
-contracts: [C1, C3, C4]
+contracts: [C1, C3, C4, C7]
 confidence: high
 ---
 
@@ -250,6 +250,12 @@ a draw and the failure ladder C32 owns — including the family's own activation
 shape) and the emitter tier law's step (MECH-SHD-05's ladder). One failed unit breaches the chamber's
 wall: a wall is a chain. `affs/block/BlockContainmentUnit`, `affs/te/TileEntityContainmentUnit#update`
 [V] — the pure laws it runs are C32-2..C32-5 [T `ContainmentLawsTest`].
+
+The containment unit's screen draws its title, five stat rows and warning row from `affs` domain keys
+(`affs/gui/GuiContainmentUnit.java:29-47`); its store row prints `<store> / <capacity>` without a
+repeated percentage (`affs/gui/GuiContainmentUnit.java:39-40`) [V]. Catalogue completeness and the
+160 px inner-width fit are C7's `INV-LANG-03` and `INV-LANG-04` [T `LangPackContractTest`]; client
+loading of the `affs` catalogue is `INV-LANG-01`/`INV-LANG-02`.
 
 - **MECH-SHD-26 — The line is survival-obtainable, and priced only where its ladder is real.**
   Every player-facing piece has a crafting recipe that registers on a real boot: the emitter's tier
