@@ -88,7 +88,7 @@ cable and adds 1 to the chip's data type. When all three types hit the chip's ma
 ejected to the output hatch. Toggles are 3 bits packed into packet id 4. The inventory is four
 slots: 0 the chip slot, and 1..3 the reduction's carrier slots (MECH-MBM-37), which admit
 `IMeasurementCarrier` items only. [V]
-`TileAstrobodyDataProcessor.java:80-107,283-332,166-177,766-769`.
+`TileAstrobodyDataProcessor.java:106-133,283-332,173-203,766-769`.
 
 ### MECH-MBM-22 — Planet selector
 Extends `TilePointer`. `getModules` builds a `ModulePlanetSelector` seeded from the player's

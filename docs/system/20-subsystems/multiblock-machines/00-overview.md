@@ -91,7 +91,7 @@ and beam positions without swapping a block ([comparator](./comparator.md), MECH
 `update()` on most tiles guards `timeAlive == 0` to run one deferred `attemptCompleteStructure`,
 then sets `completeStructure`/`canRender` and (server) `checkCanRun`. `shouldHideBlock` returns
 true so the structural blocks disappear once formed. [V] `TileOrbitalLaserDrill.java:466-471`,
-`TileSolarArray.java:128-131`, `TileAstrobodyDataProcessor.java:239-258`.
+`TileSolarArray.java:128-131`, `TileAstrobodyDataProcessor.java:334-351`.
 
 ### MECH-MBM-02 — Inventory snapshot/restore across (de)construction
 
@@ -102,7 +102,7 @@ restored by a MERGE (`dst.grow`) would double every stack. `TileObservatory` sti
 data-bus's full NBT and writes it back with `readFromNBT` — an overwrite with the same data, redundant
 and harmless.
 `TileAstrobodyDataProcessor` re-locks data-bus types on integrate/deconstruct.
-[V] `TileObservatory.java:212-306`, `TileAstrobodyDataProcessor.java:80-128`.
+[V] `TileObservatory.java:212-306`, `TileAstrobodyDataProcessor.java:106-146`.
 
 ## Dependency edges
 

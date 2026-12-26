@@ -574,7 +574,7 @@ collides with a `DimensionProperties` key (`orbitalDistance`≠`orbitalDist`, `r
 
 | key(s) | owner | note |
 |--------|-------|------|
-| `researchingAtmosphere`/`researchingDistance`/`researchingMass` | `TileAstrobodyDataProcessor` | `readFromNBT` omits them (only `readNetworkData` reads, `TileAstrobodyDataProcessor.java:501-506`) → research toggles reset on restart |
+| `researchingAtmosphere`/`researchingDistance`/`researchingMass` | `TileAstrobodyDataProcessor` | `readFromNBT` omits them (only `readNetworkData` reads, `TileAstrobodyDataProcessor.java:658-669`) → research toggles reset on restart |
 | `peakInsolationMultiplier`(+`WithoutAtmosphere`) | `DimensionProperties` | written+read but both getters recompute+overwrite → dead-on-read |
 | `target_sea_level` | `DimensionProperties` | both read and write fully commented — a dead key |
 | `seatShip` | `EntityDummy` | UUID of the ship a pilot-seat dummy was bound under; read back as saved, never re-derived — an orphan loaded with its old chunk must not claim the ship given that claim since |
