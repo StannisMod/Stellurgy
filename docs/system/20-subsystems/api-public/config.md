@@ -68,7 +68,7 @@ Copy constructor iterates `@ConfigProperty` fields sorted by name and shallow-co
   The remote-client registration does not yet satisfy this promise when the server's id differs
   from the client's startup id; the characterization below is not a whole-clause pin.
 - **INV-API-04 [T][BEH]** A connected client's `stationSize` uses the server's build radius instead of
-  its local value (`PacketConfigSync.java:42-45`, `ClientProxy.java:594-602`). The disk option defaults
+  its local value (`PacketConfigSync.java:42-45`, `ClientProxy.java:598-606`). The disk option defaults
   to 1024 blocks and warns that changing it after stations exist damages those stations
   (`StellurgyConfiguration.java:879`) `[V]`.
   Pinned by `ModPacketDeliveryClientGroupTest#aServerStationRadiusReplacesTheLocalRadiusOnConnection`.

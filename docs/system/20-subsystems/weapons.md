@@ -142,19 +142,21 @@ A registered block with no blockstate fails `test/unit/ModelAssetsAreAddressable
 path consults a network before aiming or firing: `TileTurret#update` reads a target that is the
 network's if it has one and the gun's own otherwise, and every other condition — charge, heat, cooldown,
 drive — is the gun's own state. A battery of one, wired to nothing, is a supported build.
-`TileTurret.java:107-133`, `:148-154` [V]
+`TileTurret.java:171-205,455-462,470-502` [V]
 [T `TurretStandaloneTest#aGunWithNoNetworkFiresAtWhatItWasPointedAt`]
 
 **MECH-GUN-02 — A gun's numbers are DERIVED from what was built, never authored.** `GunAssembly.scan`
 walks block adjacency from the controller, asks every `IGunPart` it meets to contribute, and sums. Two
 guns with the same parts have the same spec wherever they stand, and adding a barrel is a change the
-player can measure. `GunAssembly.java:62-108`, `GunSpec.java:134-232` [V]
+player can measure. The result also exposes the credited member positions through `getMemberCells()`
+as an unmodifiable list in walk order (same count as `spec.getPartCount()`, controller excluded).
+`GunAssembly.java:64-70,76-131` [V]
 [T `GunSpecTest`, `TurretStandaloneTest#theRoundItFiresIsTheRoundItsBuildDescribes`]
 
 **MECH-GUN-03 — Connectivity, not a template.** There is no fixed shape to match, so a part shipped by
 an addon joins a gun by being placed against one and the walk that finds it was not written knowing it
 exists. The walk is bounded at `MAX_PARTS` = 256 — a bound on work; a build past it is still a gun,
-just not credited further. `GunAssembly.java:34,77` [V]
+just not credited further. `GunAssembly.java:37,92` [V]
 
 **MECH-GUN-04 — Parts add; only spread may subtract, and it floors at true.** A part never resets what
 another contributed. More barrel makes a gun truer, which is the one place a negative contribution is
@@ -165,19 +167,21 @@ meaningful, and the result is floored at zero rather than becoming an undeclared
 leave the world without its own `onBlockAdded` / `breakBlock` running — whoever put it there, a player,
 a fill command or another mod — so a part tells the guns around it and the walk happens on the next
 tick. Idle guns cost one boolean per tick. The notification is a TRIGGER, not a source of truth: what
-it causes is the same full walk, so a missed one costs latency and never a wrong number.
-`BlockGunPart.java:41-58`, `GunAssembly.java:113-161`, `TileTurret.java:86-92,177-186` [V]
+it causes is the same full walk, so a missed one costs latency and never a wrong number. After the walk
+updates `spec`/`assemblyReach` and resizes the buffer, the turret also hands the credited member cells
+to `CompositionRevisionSync.onTurretAssembly` (derived visual revision only; gun numbers untouched).
+`BlockGunPart.java:41-58`, `GunAssembly.java:148-180`, `TileTurret.java:82,143-151,780-788` [V]
 
 **MECH-GUN-05a — The marker is a walk, not a look at six neighbours.** A section added at the far end
 of a ten-block barrel is nowhere near the controller whose numbers it changes, so the mark propagates
 out through the parts still standing. Bounded by the same `MAX_PARTS`. On a break the part is already
 gone from the world, so a removal that SPLITS a gun marks only the halves still reachable — which is
 the right answer, since the other half's controller does not have it either.
-`GunAssembly.java:113-161` [V]
+`GunAssembly.java:148-180` [V]
 
 **MECH-GUN-05b — The re-walk is deferred one tick.** Laying a run of barrel sections would otherwise
 pay for a full walk per block placed, and a walk running inside `breakBlock` would be reading a world
-in the middle of being changed. `TileTurret.java:177-186` [V]
+in the middle of being changed. `TileTurret.java:143-151,780-788` [V]
 
 **MECH-GUN-06 — A commanded bearing outside the arc SATURATES visibly.** The mount goes as far as it
 may and reports saturation for as long as the command is out of reach; `isOnTarget` is measured against
@@ -201,13 +205,13 @@ locked is a player's decision rather than a fault; dead alone stops the shooting
 bearing is held in whichever frame the gun sits in, so a rolling hull carries the barrel exactly as it
 carries the deck. The ship id comes from the REGISTRY (`shipIdOfBlock`), so a gun does
 not stop belonging to its ship when nobody is near enough for it to be simulated.
-`TurretFireControl.java:48-73`, `TileTurret.java:115-121` [V]
+`TurretFireControl.java:56-71,82-105`, `TileTurret.java:180-186` [V]
 
 **MECH-GUN-10 — At the muzzle, point and direction are converted separately, and ship motion is
 inherited.** `toWorldFrameFor` maps the muzzle point, `rotateToWorldFrameFor` maps the aim direction,
 and `shipVelocityAtPointFor` is ADDED to the round's velocity — a gun on a hull doing forty blocks a
 tick that fired with only its own muzzle speed would be firing backwards.
-`TurretFireControl.java:80-124` [V] Both are blocks per TICK: the conversion from the per-second figure lives in
+`TurretFireControl.java:82-105,213-228` [V] Both are blocks per TICK: the conversion from the per-second figure lives in
 the port (`VSBridge#shipVelocityAtPointFor`).
 
 **MECH-GUN-16 — RETIRED 2026-10-07, superseded by MECH-GUN-46.** It said a gun "aboard an
@@ -222,10 +226,10 @@ same decision as the aim's, so it lives in one place.
 
 **MECH-GUN-46 — A gun block in the shipyard that no ship owns has NO PLACE IN THE WORLD.** A remnant
 (C11 PORT-16) is a built gun and runs like one — it counts its build, cools, joins its network — but
-its coordinates are a shipyard address, so `TurretFireControl#isRemnant` (`TurretFireControl.java:73`)
+its coordinates are a shipyard address, so `TurretFireControl#isRemnant` (`TurretFireControl.java:72-81`)
 withholds everything that would read them as world coordinates: no bearing is commanded
-(`aimDirection`, `:83`), no world position is given (`worldPositionOf`, `:107` — so a sensor block
-there sweeps nothing), and no muzzle is formed (`muzzleOf`, `:198`). A gun on a NAMED ship nobody is
+(`aimDirection`, `:82-105`), no world position is given (`worldPositionOf`, `:106-134` — so a sensor block
+there sweeps nothing), and no muzzle is formed (`muzzleOf`, `:197`). A gun on a NAMED ship nobody is
 near is a different case and needs no rule of its own: its id-keyed transforms answer `null` while
 the hull is not simulated, and every one of the three already treats that as "do nothing". [V]
 [T `TurretStandaloneTest#aGunInTheShipyardThatNoShipOwnsNeitherTurnsNorFires`]
@@ -236,13 +240,17 @@ turret is recessed into, a superstructure its arc crosses, the wall a ground bat
 refuses the shot. Deliberately short: this is a self-shelling check, not a clear-shot guarantee, and
 a target behind a distant wall remains a legitimate miss. Reusing `StructureCrossing` rather than
 asking the world directly means the gun and the round cannot disagree about what counts as structure.
-`TurretFireControl.java:41-47,133-140`, `StructureCrossing.java:68-79` [V]
+`TurretFireControl.java:230-237`, `StructureCrossing.java:68-79` [V]
 [T `TurretStandaloneTest#aGunWithItsOwnHullInFrontOfTheBarrelHoldsFire`]
 
 **MECH-GUN-11 — The round is born clear of its own gun.** The muzzle is placed `reach + 1.5` blocks
 along the aim, where `reach` is how far the furthest counted part sits from the controller. A round
 spawned inside the barrel resolves a structure crossing on its first tick and the weapon destroys
-itself. `TurretFireControl.java:92-96`, `GunAssembly.java:54,105` [V]
+itself. `TurretFireControl.java:201-205,277-279`, `GunAssembly.java:56-62,119,183-186` [V]
+Generated variable-composition `muzzleSocket` is published metadata only and is never read by
+`TurretFireControl.muzzleOf` or `TileTurret.launch` (`GeneratedComposition.java:16-18`,
+`TurretFireControl.java:190-205`, `TileTurret.java:395-408`; see
+[client-render/variable-composition](client-render/variable-composition.md) `MECH-CLR-36`) [V].
 
 **MECH-GUN-12 — The environment is read from the world once, at the muzzle.** AStellurgy planet contributes
 its own gravity multiplier; a vanilla world gets vanilla's 0.03 per tick squared. The shot then carries
@@ -252,12 +260,12 @@ it. `TurretFireControl.java:127-143` [V]
 registered into the weapons domain on its first server tick and unregistered on invalidate or chunk
 unload; its requested amount is its free capacity and its stated consumption is FE-per-shot over the
 fire interval, so a readout can tell a topping-up buffer from a firing gun.
-`TileTurret.java:82-88`, `:236-268`, `:274-289` [V]
+`TileTurret.java:133-137,926-967` [V]
 
 **MECH-GUN-14 — The network's target wins when it has one; its silence is not an order to stop.** A
 console assigning a target points the whole component; when the network has no target the gun uses its
 own. Hold-fire is a separate switch from having a target, so a battery can track without shooting.
-`TileTurret.java:148-160`, `WeaponNetworkState.java:19-45` [V]
+`TileTurret.java:470-502,754-763`, `WeaponNetworkState.java:19-45` [V]
 
 A console picture designation is an opaque held-contact key, not a linker body order. It outranks
 older gun orders and follows only that installation's measured point and velocity. Measurement loss
@@ -271,22 +279,32 @@ something. `WeaponNetworkDomain.java:41-51` [V]
 [T `WeaponConsoleTest#losingTheLastConsoleClearsTheTarget`, falsified: with the clear disabled
 that test goes red and the other two stay green]
 
-**MECH-GUN-17 — The barrel is DRAWN, not built, because a block cannot be turned.** A block occupies
-a grid cell at one of a handful of fixed orientations, so a gun made of blocks cannot point anywhere
-off-axis. The bearing lives as two doubles and `RendererTurret` is the only thing that turns it into
-something a player sees; the parts a player places are the gun's EQUIPMENT and the drawn barrel is as
-long as the build earned (capped at 5 segments). Rejected alternative: moving the barrel into a
+**MECH-GUN-17 — The barrel is DRAWN, not built, because a block cannot be turned — and a valid variable
+composition draws it instead of the capped legacy loop.** A block occupies a grid cell at one of a handful
+of fixed orientations, so a gun made of blocks cannot point anywhere off-axis. The bearing lives as two
+doubles and `RendererTurret` is what turns them into what a player sees (`RendererTurret.java:28-32,57-63`).
+When the client's variable-composition gate holds an active, current, hash-matching valid revision for
+the controller, `RendererTurret` draws that revision's generated run meshes and detail instances through
+`VariableCompositionRenderBridge.renderTurret` and returns BEFORE its legacy segment loop — the drawn
+model then has no five-segment cap while real member cubes are suppressed render-only and real blocks
+stay untouched in the world (`RendererTurret.java:23-26,46-52`, `TileTurret.java:70-73`). In every other
+case — no active revision, unsupported barrel junction, unresolved detail or budget refusal, replica
+drift, controller missing — `renderTurret` returns false and `RendererTurret` runs the legacy loop
+unchanged, drawing `getBarrelLength()` = `max(1, min(5, spec.getPartCount()/2))` barrel segments when
+`turret.getSpec().isOperable() || getBarrelLength() > 1`, with real member blocks still present
+(`RendererTurret.java:49-78`, `TileTurret.java:903-906`). Rejected alternative: moving the barrel into a
 `StorageChunk` — its rotation is 90-degree steps over an array, its blocks live in a `WorldDummy`
 outside the real world, and both the shot substrate and the damage engine read the real world, so the
-barrel would stop being something a round could hit. `RendererTurret.java:13-25`,
-`TileTurret#getBarrelLength` [V]
+barrel would stop being something a round could hit. Generation, suppression and gate rules live in
+[client-render/variable-composition](client-render/variable-composition.md) (`MECH-CLR-36`, `MECH-CLR-39`).
+`RendererTurret.java:22-78`, `TileTurret.java:70-73,900-906` [V]
 
 - **MECH-GUN-18 — The client is sent the COMMAND, not the pose.** The bearing changes every tick while
   a mount swings and the command changes once per engagement, so the tile's update tag carries the
   commanded bearing, the traverse rate and the drive state, and the client runs the same
   `TurretMechanism` against them. Sent only when the command has moved more than 2 degrees or the drive
   state changed — a battery would otherwise put its barrels on the connection at the same rate as its
-  rounds. `TileTurret.java:198-224`, `:330-360` [V]
+  rounds. `TileTurret.java:871-888,1032-1059` [V]
   [T `WeaponClientGroupTest#theBearingTheServerCommandsArrivesAtTheClient` (INV-GUN-09) — falsified against a build with the sync disabled]
 
 **MECH-GUN-44 — Only a player within reach operates a console or a sensor.**
@@ -382,7 +400,7 @@ aboard carries our code — "aboard" is `ShipFrameTravel#isOnShip`, held by that
 on it, never inside its box; fire-control-sensor MECH-FCS-04), `NONE`, and — a fourth on the cycle,
 ruling 2026-10-20, the default unchanged — `TRANSPONDER` (a HULL TRANSPONDER aboard that ship holds a
 code device carrying our code; `HullAllegianceRule.java:86-100`). An empty code recognises no hull, as it recognises no creature. A
-friend below the observer's damage/loss tolerance is not fired on (`TileTurret.java:652`), and the same rule
+friend below the observer's damage/loss tolerance is not fired on (`TileTurret.java:658-694`), and the same rule
 measures their credential at the sweep (fire-control-sensor MECH-FCS-03). The live consequence of the default: once
 hulls are acquired, a player's own parked or unarmed ship that answers no rule is a contact for his
 own base's acquisition.
@@ -407,10 +425,10 @@ the two share the carried code, not behaviour. [V]
 (fire-control-sensor MECH-FCS-15) the gun treats it as an acquisition in every respect, and as a hull
 in the three places an entity's handling would be wrong: it is re-read by the ship's id every tick —
 aimed at the middle of its current world bounds, led by its motion, exactly as a ship order is
-(`TileTurret.java:479-483`), never at where the sweep last saw it; it is held to the lock floor like
+(`TileTurret.java:514-556`), never at where the sweep last saw it; it is held to the lock floor like
 any acquisition (MECH-GUN-27), because a ship ORDER is the only thing that bypasses that gate and an
 acquired hull is not one; and at the trigger it is screened by the network's hull rule
-(`TileTurret.java:628-634`), the depth half that answers within a tick of a credential arriving aboard.
+(`TileTurret.java:456,658-694`), the depth half that answers within a tick of a credential arriving aboard.
 [V] What re-reads authoritative state each tick here is the same per-tick refresh entities get.
 
 **MECH-GUN-43 — A battery's orders live on its CONSOLES and come back after a restart (rulings 2026-10-05).** The network is still never saved — it has no durable name and is rebuilt from
@@ -451,7 +469,7 @@ stop shooting. Releasing it resumes. `TileWeaponConsole.java:133-150`, `WeaponNe
 - **MECH-GUN-21 — A gun tracks an ENTITY, not only a point.** A target that moves is followed: the
   aim is recomputed each tick from the entity's body centre, and an entity that dies or logs out simply
   stops being found, which leaves the mount holding its bearing rather than swinging to a remembered
-  position. `TileTurret.java:172-206` [V]
+  position. `TileTurret.java:484-489,620-657` [V]
   [T `WeaponClientGroupTest#aGunHoldsFireOnAPlayerCarryingItsCodeAndFiresOnOneWhoIsNot` — the gun follows
   the player it was pointed at]
 
@@ -462,7 +480,7 @@ stop shooting. Releasing it resumes. `TileWeaponConsole.java:133-150`, `WeaponNe
   who is friendly. A gun with no code recognises nobody, deliberately: a battery that shoots nothing is
   indistinguishable from a broken one. The code lives on the NETWORK when there is one, because "whose
   side are we on" is a property of the installation and guns that disagreed would shoot the crew at
-  random. `TileTurret.java:208-230`, `TileWeaponConsole.java:133-160`, `CodeUtils#entityHasMatchingCode` [V]
+  random. `TileTurret.java:658-694,724-731`, `TileWeaponConsole.java:133-160`, `CodeUtils#entityHasMatchingCode` [V]
   [T `WeaponClientGroupTest#aGunHoldsFireOnAPlayerCarryingItsCodeAndFiresOnOneWhoIsNot` (INV-GUN-10),
   falsified: with the check removed the gun is permitted to fire on the code-carrying player]
 
@@ -490,7 +508,7 @@ the mount obeys the bearing it is handed, and firing is an explicit act — thro
 the automatic path uses, so heat, cooldown, charge, line of fire and friend-or-foe all still apply. A
 manned gun that skipped any of them would be strictly better than the same gun on a console, which is
 a balance decision nobody made. The seat and the first-person view are a later wave; this is the half
-that has to exist for them not to be a rewrite. `TileTurret.java:150-158,196-247` [V]
+that has to exist for them not to be a rewrite. `TileTurret.java:160-169,395-408,445-454` [V]
 [T `TurretStandaloneTest#aGunUnderManualControlIgnoresItsTargetAndFiresOnlyWhenTold`]
 
 **MECH-GUN-25 — Mount telemetry is READ off the guns, never accumulated.** The console counts how
@@ -504,7 +522,7 @@ at where the target and the round arrive together, solved from the track's veloc
 muzzle speed. Aboard a moving hull the shooter's own motion is subtracted first, because the round
 inherits it — the lead that matters is relative. A target a human named carries no velocity, so it is
 aimed at directly; that is not an oversight but the absence of the measurement.
-`TileTurret.java:281-301`, `TurretFireControl.java:101-134` [V]
+`TileTurret.java:514-533`, `TurretFireControl.java:135-161` [V]
 [T `TurretInterceptTest` — the contract is a ARRIVAL, not a formula: round and target reach the aim
 point together]
 
@@ -513,7 +531,7 @@ resolved below `fireControlSensorLockQualityToFire` is followed and not fired at
 that makes illuminating worth its emission. An order a human gave is never vetoed this way: the
 sensor's opinion of a target is not authority over a player's. Precedence is console target → gun's
 own target → acquisition, with manual control outranking all three.
-`TileTurret.java:234-242,315-342` [V]
+`TileTurret.java:455-469,608-619` [V]
 [T `FireControlSensorTest#aCoolTargetTooFarToHoldByListeningIsHeldByIlluminating`, falsified: with
 the gate forced true the battery puts six rounds into a contact held at 0.038 and only that test
 reddens]
@@ -522,16 +540,16 @@ reddens]
 
 **INV-GUN-01 — Server only.** The gun's tick returns immediately on a client world; nothing about
 firing exists on the client except the drawing of the round.
-`TileTurret.java:79-81`, `TurretFireControl.java:83` [V]
+`TileTurret.java:125-131`, `TurretFireControl.java:192` [V]
 
 **INV-GUN-02 — A spec that is not operable never fires.** "Complete" is decided once, on the sum
 (`GunSpec#isOperable`), and both the fire gate and the launch path check it — a bare controller is not
-a gun. `GunSpec.java:63-65`, `TileTurret.java:135-141`, `TurretFireControl.java:83-85` [V]
+a gun. `GunSpec.java:96-101`, `TileTurret.java:455-462`, `TurretFireControl.java:190-195` [V]
 [T `TurretStandaloneTest#anUnbuiltControllerIsNotAGunAndFiresNothing`]
 
 **INV-GUN-03 — A round is paid for before it counts as fired.** Cooldown, heat and energy are only
 spent when the substrate accepted the launch; a refused launch (`-1`) leaves the gun exactly as it was.
-`TileTurret.java:123-133` [V]
+`TileTurret.java:395-408` [V]
 
 **INV-GUN-04 — A part is a block, not a tile entity.** A hundred-block gun costs a hundred block
 lookups and no tile entities, and an addon adds a part by implementing one interface with nothing to
@@ -539,7 +557,7 @@ register. `IGunPart.java:6-21`, `BlockGunPart.java:23-38` [V]
 
 **INV-GUN-05 — The mount's bearing survives a save.** Yaw, pitch, the standing command and the drive
 state round-trip; a reloaded gun points where it was left.
-`TurretMechanism.java:170-193`, `TileTurret.java:330-375` [V] (no test).
+`TurretMechanism.java:211-229`, `TileTurret.java:1064-1095` [V] (no test).
 
 - **INV-GUN-06** [T][BEH] A gun that has answered to a console holds its fire while its network has no
   console — across a save and a reload of its chunk — and fires again once a console joins; a gun that
@@ -579,6 +597,17 @@ state round-trip; a reloaded gun points where it was left.
   screened again, once a device carrying the network's code is put into a transponder aboard that hull
   under the rule `TRANSPONDER` (MECH-GUN-47, MECH-GUN-42). `TileTurret#targetIsFriendly` [V]. Pinned by
   `HullContactGroupTest#aCredentialArrivingAboardStopsTheShootingAtTheTrigger`.
+- **INV-GUN-16** [T][BEH] On the ground (`ship` empty in `turret_muzzle`), a charged operable eight-part
+  turret gun on a clear corridor (four vertical `gunbarrel` barrels at dy `1..4`, two `gunammofeed` at
+  `dx` in `{-1, 1}`, two `guncooling` at `dz` in `{-1, 1}`, so Chebyshev member reach `max(|dx|,|dy|,|dz|)`
+  from the controller is `4` per `GunAssembly`) emits a `turret_muzzle` record whose direction
+  `(dx, dy, dz)` has unit length within `1e-6`, whose muzzle point `(px, py, pz)` equals the mount block
+  centre `(x+0.5, y+0.5, z+0.5)` plus `d * (reach + 1.5)` with `reach = 4` within `1e-9` on each axis,
+  and whose inherited motion `(cx, cy, cz)` is `(0, 0, 0)` exactly (`0.0` tolerance), and the gun then
+  leaves a round (`turret_fired` after the muzzle mark via `Weapons.awaitFired`); production computes
+  this in `TurretFireControl.muzzleOf` with `standoff = reach + 1.5D`
+  (`TurretFireControl.java:190-204,239,277-279`, `GunAssembly.java:118-119,183-186`). Pinned by
+  `TurretStandaloneTest#onTheGroundAMuzzleSitsOnTheAimRayAtReachPlusOneAndAHalf`.
 
 ## Failure modes & edge cases
 
@@ -614,7 +643,7 @@ turning, turning slowly, seized. Seized is not dead — it holds the bearing it 
 down it, which is why the ladder ends in a name and not in a rate of zero. Nothing pushes: the stage
 is a fact in the world and one lookup a tick is cheaper than a subscription, so this survives a save,
 a chunk reload and a ship reassembly for free, exactly as the stage does. The two rungs' positions
-are config; their ORDER is the mechanic. `TileTurret.java:190-201`, `TurretDriveState.java:57-64` [V]
+are config; their ORDER is the mechanic. `TileTurret.java:141,221-251`, `TurretDriveState.java:57-64` [V]
 [T `TurretDamageDegradesTest`, falsified: with the read removed only that test reddens and all
 seven standalone gun tests stay green; `TurretConditionTest`]
 
@@ -629,7 +658,7 @@ contribution by its own condition, so a battered barrel adds less speed AND tigh
 the negative contribution scales too, which is the case a plain multiply gets backwards. A part
 damaged to nothing still counts as a part: it is bolted on, it is in the way, and it is something to
 repair. Read during the walk, so it takes effect on the next re-walk rather than instantly.
-`GunAssembly.java:96-104`, `GunSpec.java:183-195` [V] [T `GunPartConditionTest`]
+`GunAssembly.java:108-119`, `GunSpec.java:214-225` [V] [T `GunPartConditionTest`]
 
 ## Relationships
 

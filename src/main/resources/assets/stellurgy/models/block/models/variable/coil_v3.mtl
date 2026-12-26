@@ -1,0 +1,21 @@
+# Stellurgy style dictionary - canonical sRGB Kd (untextured)
+
+newmtl common_frame
+Kd 0.101961 0.101961 0.101961
+d 1.000000
+
+newmtl common_hull_main
+Kd 0.635294 0.647059 0.662745
+d 1.000000
+
+newmtl common_hull_shadow
+Kd 0.427451 0.435294 0.447059
+d 1.000000
+
+newmtl v3_crystal_purple
+Kd 0.549020 0.313725 0.490196
+d 1.000000
+
+newmtl v3_seam_cyan
+Kd 0.560784 0.937255 0.937255
+d 1.000000

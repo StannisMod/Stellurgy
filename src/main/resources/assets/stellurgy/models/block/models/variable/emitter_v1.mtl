@@ -1,0 +1,21 @@
+# Stellurgy style dictionary - canonical sRGB Kd (untextured)
+
+newmtl common_hull_main
+Kd 0.635294 0.647059 0.662745
+d 1.000000
+
+newmtl common_recess
+Kd 0.200000 0.200000 0.200000
+d 1.000000
+
+newmtl v1_accent_copper
+Kd 0.819608 0.407843 0.262745
+d 1.000000
+
+newmtl v1_process_cyan
+Kd 0.137255 0.647059 0.756863
+d 1.000000
+
+newmtl v1_trim_gold
+Kd 0.937255 0.890196 0.560784
+d 1.000000

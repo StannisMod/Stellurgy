@@ -1501,6 +1501,509 @@ public class WeaponClientGroupTest extends AbstractSharedClientTest {
     }
 
     /**
+     * INV-VC-10 wiring region: valid straight barrel turret with eight barrels, one feed and one
+     * cooling jacket on a real client (controller placed last so no partial assembly bakes). Pins
+     * the wire revision/hash handoff, the full budget total, the composed draw delegation and
+     * member-only cube suppression plus an isolated unconnected member control. Pure run/centring
+     * laws are pinned in the unit tier and are not re-swept here.
+     */
+    @Test
+    @Pins("INV-VC-10")
+    @RedWitness(verdict = "wire notice hash handoff", member = "PacketCompositionRevision#write",
+            note = "wrote hash + 1L instead of hash in PacketCompositionRevision.write so wire hash differed from server published hash",
+            fails = "server notice hash vs client wire notice hash", on = "2026-12-26")
+    @RedWitness(verdict = "budget total triangle sum", member = "VariableBudget#evaluate",
+            note = "skipped detailTriangles sum in VariableBudget.evaluate by adding 0 per instance so budget total omitted detail triangles",
+            fails = "full budget total chassis + runs + detail instances", on = "2026-12-26")
+    @RedWitness(verdict = "composed turret branch delegation", member = "VariableCompositionWorldPart#drawTurret",
+            note = "inverted active composition check in drawTurret so an active host with non-null composition returned false instead of drawing",
+            fails = "renderer must draw composed branch", on = "2026-12-26")
+    @RedWitness(verdict = "member cube suppression", member = "CompositionRenderSuppression#shouldSuppress",
+            note = "made shouldSuppress return false unconditionally instead of querying the client suppression snapshot",
+            fails = "member barrel cube must be suppressed while composed", on = "2026-12-26")
+    public void aValidStraightTurretComposesAndSuppressesOnlyItsMemberCubes() throws Exception {
+        Events server = serverEvents();
+        Events client = clientEvents();
+        int x = site().x, y = site().y, z = site().z, dim = plot().dim;
+        clearAtEnd(x - 12, y - 1, z - 12, x + 16, y + 12, z + 16,
+                "straight turret variable composition fixture");
+        holdChunkUntilEnd(dim, x >> 4, z >> 4);
+        arrange("stellurgytest fill " + dim + " " + (x - 12) + " " + (y - 1) + " " + (z - 12) + " "
+                + (x + 16) + " " + (y + 12) + " " + (z + 16) + " minecraft:air")
+                .requireOk("clear straight turret fixture volume");
+        arrange("stellurgytest fill " + dim + " " + (x - 4) + " " + (y - 1) + " " + (z - 8) + " "
+                + (x + 4) + " " + (y - 1) + " " + (z + 8) + " minecraft:stone")
+                .requireOk("lay stone floor for turret and observer");
+
+        int standDz = (z & 15) >= 8 ? -6 : 6;
+        double standX = x + 0.5D, standZ = z + standDz + 0.5D;
+        float[] look = vcLookAngles(standX, y, standZ, x + 0.5D, y + 2.5D, z + 0.5D);
+        standOnFloorTheClientHolds(standX, y, standZ, look[0], look[1],
+                "stand beside the straight turret site with controller in view");
+        assertTrue("client must already hold the controller chunk non-empty",
+                !bot().blockState(x, y, z).get("chunkEmpty").getAsBoolean());
+
+        for (int i = 1; i <= 8; i++) {
+            place("stellurgy:gunbarrel", x, y + i, z);
+        }
+        place("stellurgy:gunammofeed", x + 1, y + 1, z);
+        place("stellurgy:guncooling", x - 1, y + 1, z);
+
+        long cMark = client.mark(), sMark = server.markInstrumented();
+        place("stellurgy:turret", x, y, z);
+
+        String assembled = Weapons.awaitAssembled(server, sMark, x, y, z, 10,
+                "ten-part turret did not finish its assembly walk");
+        String pubRec = server.awaitRecordWithFields(seqOf(assembled) + 1L, "var_vc_server_pub",
+                "server never published a notice for the ten-part turret",
+                Weapons.SUBJECT_TICKS, "x", String.valueOf(x), "y", String.valueOf(y),
+                "z", String.valueOf(z));
+        String pubRev = Events.text(pubRec, "revision");
+        String pubHash = Events.text(pubRec, "hash");
+
+        String noticeRec = client.awaitRecordWithFields(cMark, "var_vc_notice",
+                "client never received a notice at the published revision", Weapons.SUBJECT_TICKS,
+                "x", String.valueOf(x), "y", String.valueOf(y), "z", String.valueOf(z),
+                "noticeRev", pubRev);
+        Events.assertInstrumentRan(server.since(sMark, "var_vc_server_pub"),
+                "var_vc_server_pub_trace", "server notice dispatch was observed");
+        Events.assertInstrumentRan(client.since(cMark, "var_vc_notice"),
+                "var_vc_notice_trace", "client notice intake was observed");
+
+        assertEquals("server notice hash vs client wire notice hash", pubHash,
+                Events.text(noticeRec, "noticeHash"));
+        assertEquals("gate lastNotifiedHash vs wire notice hash",
+                Events.text(noticeRec, "noticeHash"), Events.text(noticeRec, "gateHash"));
+
+        String bakeRec = client.awaitRecordWithFields(seqOf(noticeRec) + 1L, "var_vc_bake",
+                "client never baked for the published notice revision",
+                Weapons.SUBJECT_TICKS, "x", String.valueOf(x), "y", String.valueOf(y),
+                "z", String.valueOf(z), "revision", pubRev);
+        Events.assertInstrumentRan(client.since(cMark, "var_vc_bake"),
+                "var_vc_bake_trace", "client bake application was observed");
+        assertEquals("bake must apply for the current notice", "true",
+                Events.text(bakeRec, "applied"));
+        assertEquals("bake failure code must be OK", "OK", Events.text(bakeRec, "reason"));
+        assertEquals("applied bake hash must equal notice hash", pubHash,
+                Events.text(bakeRec, "hash"));
+        assertEquals("composed member count", 10L, (long) Events.number(bakeRec, "members"));
+        assertEquals("pitch run triangles for 8 barrels", 380L,
+                (long) Events.number(bakeRec, "runTriangles"));
+        assertEquals("detail triangles for one feed and one cooling", 292L,
+                (long) Events.number(bakeRec, "detailTriangles"));
+        assertEquals("full budget total chassis + runs + detail instances", 684L,
+                (long) Events.number(bakeRec, "triangles"));
+
+        String drawRec = client.awaitRecordWithFields(seqOf(bakeRec) + 1L, "var_vc_turret_draw",
+                "turret renderer never recorded a pass after active bake",
+                Weapons.SUBJECT_TICKS, "x", String.valueOf(x), "y", String.valueOf(y),
+                "z", String.valueOf(z));
+        Events.assertInstrumentRan(client.since(cMark, "var_vc_turret_draw"),
+                "var_vc_turret_draw_trace", "turret draw pass recorder executed");
+        assertEquals("renderer must draw composed branch", "true",
+                Events.text(drawRec, "composed"));
+        assertEquals("legacy barrel segments while composed", 0L,
+                (long) Events.number(drawRec, "legacySegments"));
+
+        String cubeBarrel = vcCubeGateSince(client, seqOf(bakeRec) + 1L, x, y + 4, z,
+                "member barrel suppression decision after active bake");
+        Events.assertInstrumentRan(client.since(cMark, "var_vc_cube_gate"),
+                "var_vc_cube_gate_trace", "cube suppression gate recorder executed");
+        assertEquals("member barrel cube must be suppressed while composed", "true",
+                Events.text(cubeBarrel, "suppressed"));
+        String cubeFeed = vcCubeGateSince(client, seqOf(bakeRec) + 1L, x + 1, y + 1, z,
+                "member feed suppression decision after active bake");
+        assertEquals("member feed cube must be suppressed while composed", "true",
+                Events.text(cubeFeed, "suppressed"));
+
+        assertEquals("controller replica block unchanged while active", "stellurgy:turret",
+                bot().blockState(x, y, z).get("block").getAsString());
+        assertEquals("member barrel replica block unchanged while active", "stellurgy:gunbarrel",
+                bot().blockState(x, y + 4, z).get("block").getAsString());
+
+        long isoMark = client.mark();
+        place("stellurgy:gunbarrel", x + 10, y, z + 10);
+        String cubeIso = vcCubeGateSince(client, isoMark, x + 10, y, z + 10,
+                "isolated unconnected gunbarrel suppression decision after activation");
+        assertEquals("isolated unconnected gunbarrel must keep drawing its cube", "false",
+                Events.text(cubeIso, "suppressed"));
+    }
+
+
+    /**
+     * INV-VC-11 wiring region: a straight seven-part build on one controller first bakes active,
+     * draws composed and suppresses a member barrel (positive half on the same instruments), then
+     * adding one barrel forms an L-bend whose corner touches barrels on two axes. That refused
+     * revision falls back to unsuppressed real member cubes and the legacy RendererTurret segment
+     * loop after legacy barrel length sync. Pure reason codes are pinned in the unit tier.
+     */
+    @Test
+    @Pins("INV-VC-11")
+    @RedWitness(verdict = "junction refusal on unsupported bend", member = "VariableCompositionGenerator#generate",
+            note = "raised barrel junction axis threshold from axes > 1 to axes > 99 so a two-axis L-bend corner was not refused",
+            fails = "junction refusal must not apply composition", on = "2026-12-26")
+    @RedWitness(verdict = "legacy segment loop fallback count", member = "RendererTurret#render",
+            note = "added one extra segment to legacy loop length in RendererTurret.render so fallback drew getBarrelLength() + 1 segments",
+            fails = "legacy segment count matches max(1, min(5, parts/2))", on = "2026-12-26")
+    @RedWitness(verdict = "member cube non-suppression on refused composition",
+            member = "CompositionRenderSuppression#shouldSuppress",
+            note = "made shouldSuppress return true unconditionally so member cubes were hidden even when composition failed",
+            fails = "member barrel cube must be drawn when composition failed", on = "2026-12-26")
+    public void anLShapedBarrelBendFallsBackToRealCubesAndLegacyLoop() throws Exception {
+        Events server = serverEvents();
+        Events client = clientEvents();
+        int x = site().x, y = site().y, z = site().z, dim = plot().dim;
+        clearAtEnd(x - 12, y - 1, z - 12, x + 16, y + 12, z + 16,
+                "L-bend turret variable composition fixture");
+        holdChunkUntilEnd(dim, x >> 4, z >> 4);
+        arrange("stellurgytest fill " + dim + " " + (x - 12) + " " + (y - 1) + " " + (z - 12) + " "
+                + (x + 16) + " " + (y + 12) + " " + (z + 16) + " minecraft:air")
+                .requireOk("clear L-bend fixture volume");
+        arrange("stellurgytest fill " + dim + " " + (x - 4) + " " + (y - 1) + " " + (z - 8) + " "
+                + (x + 4) + " " + (y - 1) + " " + (z + 8) + " minecraft:stone")
+                .requireOk("lay stone floor for L-bend fixture");
+
+        int standDz = (z & 15) >= 8 ? -6 : 6;
+        double standX = x + 0.5D, standZ = z + standDz + 0.5D;
+        float[] look = vcLookAngles(standX, y, standZ, x + 0.5D, y + 2.5D, z + 0.5D);
+        standOnFloorTheClientHolds(standX, y, standZ, look[0], look[1],
+                "stand beside L-bend turret so its TESR renders");
+        assertTrue("client must hold L-bend controller chunk non-empty",
+                !bot().blockState(x, y, z).get("chunkEmpty").getAsBoolean());
+
+        for (int i = 1; i <= 5; i++) {
+            place("stellurgy:gunbarrel", x, y + i, z);
+        }
+        place("stellurgy:gunammofeed", x - 1, y + 1, z);
+        place("stellurgy:guncooling", x, y, z + 1);
+
+        long cA = client.mark(), sA = server.markInstrumented();
+        place("stellurgy:turret", x, y, z);
+
+        String asmA = Weapons.awaitAssembled(server, sA, x, y, z, 7,
+                "seven-part straight turret did not assemble as operable");
+        String pubA = server.awaitRecordWithFields(seqOf(asmA) + 1L, "var_vc_server_pub",
+                "straight turret never published its initial notice", Weapons.SUBJECT_TICKS,
+                "x", String.valueOf(x), "y", String.valueOf(y), "z", String.valueOf(z));
+        String pubRevA = Events.text(pubA, "revision");
+
+        String bakePos = client.awaitRecordWithFields(cA, "var_vc_bake",
+                "straight control build never baked at its published revision",
+                Weapons.SUBJECT_TICKS, "x", String.valueOf(x), "y", String.valueOf(y),
+                "z", String.valueOf(z), "revision", pubRevA);
+        assertEquals("straight control bake must apply", "true", Events.text(bakePos, "applied"));
+        String drawPos = client.awaitRecordWithFields(seqOf(bakePos) + 1L, "var_vc_turret_draw",
+                "straight control build never recorded a draw pass", Weapons.SUBJECT_TICKS,
+                "x", String.valueOf(x), "y", String.valueOf(y), "z", String.valueOf(z));
+        assertEquals("straight control draw must be composed", "true",
+                Events.text(drawPos, "composed"));
+        String cubePos = vcCubeGateSince(client, seqOf(bakePos) + 1L, x, y + 3, z,
+                "straight control member barrel suppression");
+        assertEquals("straight control member barrel suppressed", "true",
+                Events.text(cubePos, "suppressed"));
+
+        long cB = client.mark(), sB = server.mark();
+        place("stellurgy:gunbarrel", x + 1, y + 2, z);
+
+        String asmB = Weapons.awaitAssembled(server, sB, x, y, z, 8,
+                "eight-part L-bend turret did not count its eight parts");
+        String pubB = server.awaitRecordWithFields(seqOf(asmB) + 1L, "var_vc_server_pub",
+                "L-bend turret never published its new revision notice", Weapons.SUBJECT_TICKS,
+                "x", String.valueOf(x), "y", String.valueOf(y), "z", String.valueOf(z));
+        String pubRevB = Events.text(pubB, "revision");
+
+        String bakeRec = client.awaitRecordWithFields(cB, "var_vc_bake",
+                "client never recorded a bake decision for the L-bend notice revision",
+                Weapons.SUBJECT_TICKS, "x", String.valueOf(x), "y", String.valueOf(y),
+                "z", String.valueOf(z), "revision", pubRevB);
+        Events.assertInstrumentRan(client.since(cB, "var_vc_bake"),
+                "var_vc_bake_trace", "bake recorder ran for junction refusal");
+        assertEquals("junction refusal must not apply composition", "false",
+                Events.text(bakeRec, "applied"));
+        assertEquals("junction refusal reason code", "UNSUPPORTED_BARREL_JUNCTION",
+                Events.text(bakeRec, "reason"));
+        assertEquals("refused bake has no composition total", -1L,
+                (long) Events.number(bakeRec, "triangles"));
+
+        aimTurret(x, y, z, x + 14.5D, y + 1.5D, z + 0.5D);
+        Reply readAfter = readTurret(x, y, z).requireOk("read L-bend turret after aiming");
+        int parts = readAfter.integer("parts");
+        final int expectedLegacy = Math.max(1, Math.min(5, parts / 2));
+        assertEquals("assembled part count for legacy length formula", 8L, (long) parts);
+
+        String drawReply = client.awaitMatching(cB, "var_vc_turret_draw",
+                reply -> {
+                    List<String> m = Events.recordsWhereAll(reply, "x", String.valueOf(x),
+                            "y", String.valueOf(y), "z", String.valueOf(z));
+                    return !m.isEmpty()
+                            && Events.number(m.get(m.size() - 1), "legacySegments") >= 2.0D;
+                }, "with legacySegments >= 2 after junction refusal",
+                "legacy loop fallback after junction refusal", Weapons.SUBJECT_TICKS);
+        List<String> dm = Events.recordsWhereAll(drawReply, "x", String.valueOf(x),
+                "y", String.valueOf(y), "z", String.valueOf(z));
+        String drawRec = dm.get(dm.size() - 1);
+        Events.assertInstrumentRan(client.since(cB, "var_vc_turret_draw"),
+                "var_vc_turret_draw_trace", "turret draw recorder ran on fallback");
+        assertEquals("turret renderer must fall back from composed branch", "false",
+                Events.text(drawRec, "composed"));
+        assertEquals("legacy segment count matches max(1, min(5, parts/2))", expectedLegacy,
+                (int) Events.number(drawRec, "legacySegments"));
+
+        int stoneX = (x & 15) >= 4 ? (x - 3) : (x + 3);
+        int stoneZ = (z & 15) >= 4 ? (z - 3) : (z + 3);
+        long stoneMark = client.mark();
+        place("minecraft:stone", stoneX, y + 4, stoneZ);
+
+        String cubeRec = vcCubeGateSince(client, stoneMark, x, y + 4, z,
+                "member barrel cube gate after junction failure and section rebuild");
+        Events.assertInstrumentRan(client.since(cB, "var_vc_cube_gate"),
+                "var_vc_cube_gate_trace", "cube gate recorder ran on fallback");
+        assertEquals("member barrel cube must be drawn when composition failed", "false",
+                Events.text(cubeRec, "suppressed"));
+    }
+
+    /**
+     * INV-VC-12 wiring region: non-destructive composition and fallback on the real world blocks,
+     * client replica blocks and stable gameplay fields across activation, an atomic over-budget
+     * refusal and client chunk unload plus re-watch. Pure budget thresholds are pinned in the unit
+     * tier; here only one over-budget geometry is staged.
+     */
+    @Test
+    @Pins("INV-VC-12")
+    @RedWitness(verdict = "turret over-budget assembly refusal", member = "VariableBudget#evaluate",
+            note = "replaced applicableCap comparison with fixed total > 100000 in VariableBudget.evaluate so over-budget turret passed budget",
+            fails = "over-budget composition must not apply", on = "2026-12-26")
+    @RedWitness(verdict = "active member cube suppression", member = "CompositionRenderSuppression#shouldSuppress",
+            note = "made shouldSuppress return false unconditionally during active turret composition",
+            fails = "active member barrel suppressed while real block stays placed", on = "2026-12-26")
+    @RedWitness(verdict = "active turret draw delegation", member = "VariableCompositionWorldPart#drawTurret",
+            note = "inverted active composition check in drawTurret so active host fell back to legacy loop while active",
+            fails = "turret composed draw while active", on = "2026-12-26")
+    public void turretCompositionLeavesWorldBlocksAndStateUntouchedThroughFallbackAndReload()
+            throws Exception {
+        Events server = serverEvents();
+        Events client = clientEvents();
+        int x = site().x, y = site().y, z = site().z, dim = plot().dim;
+        clearAtEnd(x - 12, y - 1, z - 12, x + 16, y + 12, z + 16,
+                "non-destructive turret composition fixture");
+        holdChunkUntilEnd(dim, x >> 4, z >> 4);
+        arrange("stellurgytest chunk warmup " + dim + " " + ((x - 16) >> 4) + " " + ((z - 16) >> 4)
+                + " " + ((x + 32) >> 4) + " " + ((z + 32) >> 4))
+                .requireOk("warm turret fixture chunks");
+        arrange("stellurgytest fill " + dim + " " + (x - 12) + " " + (y - 1) + " " + (z - 12) + " "
+                + (x + 16) + " " + (y + 12) + " " + (z + 16) + " minecraft:air")
+                .requireOk("clear non-destructive fixture air");
+        arrange("stellurgytest fill " + dim + " " + (x - 6) + " " + (y - 1) + " " + (z - 8) + " "
+                + (x + 6) + " " + (y - 1) + " " + (z + 8) + " minecraft:stone")
+                .requireOk("lay stone floor for non-destructive fixture");
+
+        int farX = x + 800, farZ = z, floorY = y - 1;
+        clearAtEnd(farX - 4, floorY, farZ - 4, farX + 4, y + 6, farZ + 4, "far landing pad");
+        arrange("stellurgytest fill " + dim + " " + (farX - 4) + " " + y + " " + (farZ - 4)
+                + " " + (farX + 4) + " " + (y + 6) + " " + (farZ + 4) + " minecraft:air")
+                .requireOk("clear air above far landing pad");
+        arrange("stellurgytest fill " + dim + " " + (farX - 4) + " " + floorY + " " + (farZ - 4)
+                + " " + (farX + 4) + " " + floorY + " " + (farZ + 4) + " minecraft:stone")
+                .requireOk("lay far landing pad for chunk unload leg");
+
+        int standDz = (z & 15) >= 8 ? -6 : 6;
+        double standX = x + 0.5D, standZ = z + standDz + 0.5D;
+        float[] look = vcLookAngles(standX, y, standZ, x + 0.5D, y + 2.5D, z + 0.5D);
+        standOnFloorTheClientHolds(standX, y, standZ, look[0], look[1],
+                "stand beside turret for non-destructive baseline");
+        assertTrue("client must hold turret chunk non-empty",
+                !bot().blockState(x, y, z).get("chunkEmpty").getAsBoolean());
+
+        for (int i = 1; i <= 8; i++) {
+            place("stellurgy:gunbarrel", x, y + i, z);
+        }
+        place("stellurgy:gunammofeed", x + 1, y + 1, z);
+        long cAct = client.mark(), sAct = server.mark();
+        place("stellurgy:turret", x, y, z);
+
+        String actAsm = Weapons.awaitAssembled(server, sAct, x, y, z, 9,
+                "nine-part non-destructive turret never assembled");
+        String actPub = server.awaitRecordWithFields(seqOf(actAsm) + 1L, "var_vc_server_pub",
+                "nine-part non-destructive turret never published its notice",
+                Weapons.SUBJECT_TICKS, "x", String.valueOf(x), "y", String.valueOf(y),
+                "z", String.valueOf(z));
+        String actRev = Events.text(actPub, "revision");
+        String actBake = client.awaitRecordWithFields(cAct, "var_vc_bake",
+                "initial nine-member turret never baked at its published revision",
+                Weapons.SUBJECT_TICKS, "x", String.valueOf(x), "y", String.valueOf(y),
+                "z", String.valueOf(z), "revision", actRev);
+        assertEquals("initial active bake must apply", "true",
+                Events.text(actBake, "applied"));
+        assertEquals("initial active member count", 9L, (long) Events.number(actBake, "members"));
+        String actCube = vcCubeGateSince(client, seqOf(actBake) + 1L, x, y + 4, z,
+                "active member barrel suppression while real block stays placed");
+        assertEquals("active member barrel suppressed while real block stays placed", "true",
+                Events.text(actCube, "suppressed"));
+        String actDraw = client.awaitRecordWithFields(seqOf(actBake) + 1L, "var_vc_turret_draw",
+                "turret never drew composed branch while active", Weapons.SUBJECT_TICKS,
+                "x", String.valueOf(x), "y", String.valueOf(y), "z", String.valueOf(z));
+        assertEquals("turret composed draw while active", "true",
+                Events.text(actDraw, "composed"));
+
+        int nInitial = 10;
+        int[] ix = new int[nInitial], iy = new int[nInitial], iz = new int[nInitial];
+        String[] expectedIds = new String[nInitial];
+        ix[0] = x; iy[0] = y; iz[0] = z; expectedIds[0] = "stellurgy:turret";
+        for (int i = 1; i <= 8; i++) {
+            ix[i] = x; iy[i] = y + i; iz[i] = z; expectedIds[i] = "stellurgy:gunbarrel";
+        }
+        ix[9] = x + 1; iy[9] = y + 1; iz[9] = z; expectedIds[9] = "stellurgy:gunammofeed";
+        String[][] activeSnap = new String[nInitial][];
+        for (int i = 0; i < nInitial; i++) {
+            activeSnap[i] = vcBlockSignature(dim, ix[i], iy[i], iz[i]);
+            assertEquals("server block id at active baseline index " + i, expectedIds[i],
+                    activeSnap[i][0]);
+            assertEquals("client block id at active baseline index " + i, expectedIds[i],
+                    activeSnap[i][3]);
+        }
+        Reply baseRead = readTurret(x, y, z).requireOk("baseline turret read");
+        assertEquals("baseline turret parts", 9L, (long) baseRead.integer("parts"));
+        double baseHeat = baseRead.number("heat"), baseEnergy = baseRead.number("energy");
+        double baseYaw = baseRead.number("yaw"), basePitch = baseRead.number("pitch");
+        int baseShots = baseRead.integer("shots");
+
+        long expMark = client.mark();
+        arrange("stellurgytest fill " + dim + " " + (x + 1) + " " + (y + 1) + " " + (z - 1) + " "
+                + (x + 3) + " " + (y + 3) + " " + (z + 1) + " stellurgy:gunammofeed")
+                .requireOk("expand turret to 3x3x3 feed detail box over 1600 budget");
+
+        String expBake = client.awaitRecordWithFields(expMark, "var_vc_bake",
+                "no bake decision arrived after over-budget feed expansion", Weapons.SUBJECT_TICKS,
+                "x", String.valueOf(x), "y", String.valueOf(y), "z", String.valueOf(z));
+        assertEquals("over-budget composition must not apply", "false",
+                Events.text(expBake, "applied"));
+        assertEquals("over-budget refusal reason code", "ASSEMBLY_BUDGET_EXCEEDED",
+                Events.text(expBake, "reason"));
+
+        String fbDraw = client.awaitRecordWithFields(seqOf(expBake) + 1L, "var_vc_turret_draw",
+                "turret renderer never left composed branch after over-budget refusal",
+                Weapons.SUBJECT_TICKS, "x", String.valueOf(x), "y", String.valueOf(y),
+                "z", String.valueOf(z));
+        assertEquals("turret draw falls back after over-budget refusal", "false",
+                Events.text(fbDraw, "composed"));
+        String fbCube = vcCubeGateSince(client, seqOf(expBake) + 1L, x, y + 4, z,
+                "member barrel suppression after over-budget refusal");
+        assertEquals("member barrel cube drawn again after over-budget refusal", "false",
+                Events.text(fbCube, "suppressed"));
+
+        String[][] fbSnap = new String[nInitial][];
+        for (int i = 0; i < nInitial; i++) {
+            fbSnap[i] = vcBlockSignature(dim, ix[i], iy[i], iz[i]);
+            for (int k = 0; k < 5; k++) {
+                assertEquals("initial block signature unchanged after over-budget at " + i + "/" + k,
+                        activeSnap[i][k], fbSnap[i][k]);
+            }
+        }
+        assertEquals("expanded feed still a real server block", "stellurgy:gunammofeed",
+                read("stellurgytest block at " + dim + " " + (x + 3) + " " + (y + 3) + " " + (z + 1))
+                        .text("block"));
+        assertEquals("expanded feed still a real client block", "stellurgy:gunammofeed",
+                bot().blockState(x + 3, y + 3, z + 1).get("block").getAsString());
+        Reply fbRead = readTurret(x, y, z).requireOk("turret read after over-budget fallback");
+        assertEquals("all 35 real parts still counted by gameplay scan", 35L,
+                (long) fbRead.integer("parts"));
+        assertEquals("shots never advanced by composition", (long) baseShots,
+                (long) fbRead.integer("shots"));
+        assertEquals("heat unchanged", baseHeat, fbRead.number("heat"), 1.0e-9D);
+        assertEquals("energy unchanged", baseEnergy, fbRead.number("energy"), 1.0e-9D);
+        assertEquals("yaw unchanged", baseYaw, fbRead.number("yaw"), 1.0e-9D);
+        assertEquals("pitch unchanged", basePitch, fbRead.number("pitch"), 1.0e-9D);
+
+        // Restore the nine-member active build before testing chunk unload and re-watch, linked to
+        // the exact revision published after the restored nine-part assembly walk.
+        long restoreMark = client.mark(), sRestore = server.mark();
+        arrange("stellurgytest fill " + dim + " " + (x + 1) + " " + (y + 1) + " " + (z - 1) + " "
+                + (x + 3) + " " + (y + 3) + " " + (z + 1) + " minecraft:air")
+                .requireOk("clear feed box back to nine-member build");
+        place("stellurgy:gunammofeed", x + 1, y + 1, z);
+        String restoredAsm = Weapons.awaitAssembled(server, sRestore, x, y, z, 9,
+                "restored turret never re-counted nine parts");
+        String restorePub = server.awaitRecordWithFields(seqOf(restoredAsm) + 1L, "var_vc_server_pub",
+                "restored turret never published a notice after its nine-part walk",
+                Weapons.SUBJECT_TICKS, "x", String.valueOf(x), "y", String.valueOf(y),
+                "z", String.valueOf(z));
+        String restoreRev = Events.text(restorePub, "revision");
+        String reActive = client.awaitRecordWithFields(restoreMark, "var_vc_bake",
+                "restored nine-member turret never baked at the restored revision",
+                Weapons.SUBJECT_TICKS, "x", String.valueOf(x), "y", String.valueOf(y),
+                "z", String.valueOf(z), "revision", restoreRev);
+        assertEquals("restored turret bake applies", "true", Events.text(reActive, "applied"));
+        assertEquals("restored active member count", 9L, (long) Events.number(reActive, "members"));
+
+        long dispMark = client.mark();
+        standOnFloorTheClientHolds(farX + 0.5D, y, farZ + 0.5D, 0.0F, 0.0F,
+                "stand on far pad outside controller chunk watch range");
+        String disp = client.awaitRecordWithFields(dispMark, "var_vc_chunk_dispose",
+                "client never disposed composition state for controller chunk after bot left watch range",
+                Weapons.SUBJECT_TICKS, "cx", String.valueOf(x >> 4), "cz", String.valueOf(z >> 4));
+        Events.assertInstrumentRan(client.since(dispMark, "var_vc_chunk_dispose"),
+                "var_vc_chunk_dispose_trace", "chunk disposal recorder ran");
+        assertEquals("server member barrel still present during client unload", "stellurgy:gunbarrel",
+                read("stellurgytest block at " + dim + " " + x + " " + (y + 4) + " " + z).text("block"));
+
+        long retMark = client.mark();
+        standOnFloorTheClientHolds(standX, y, standZ, look[0], look[1],
+                "return to re-watch controller chunk and rebuild composition");
+        String reBake = client.awaitRecordWithFields(retMark, "var_vc_bake",
+                "re-watch never produced a fresh applied bake for the controller",
+                Weapons.SUBJECT_TICKS, "x", String.valueOf(x), "y", String.valueOf(y),
+                "z", String.valueOf(z), "applied", "true");
+        assertEquals("re-watched active member count", 9L, (long) Events.number(reBake, "members"));
+        assertEquals("server member barrel still present after re-bake", "stellurgy:gunbarrel",
+                read("stellurgytest block at " + dim + " " + x + " " + (y + 4) + " " + z).text("block"));
+        assertEquals("restored feed still present after re-bake", "stellurgy:gunammofeed",
+                read("stellurgytest block at " + dim + " " + (x + 1) + " " + (y + 1) + " " + z)
+                        .text("block"));
+        Reply endRead = readTurret(x, y, z).requireOk("turret read after re-watch");
+        assertEquals("turret parts unchanged after re-watch", 9L, (long) endRead.integer("parts"));
+        assertEquals("shots unchanged after re-watch", (long) baseShots,
+                (long) endRead.integer("shots"));
+        assertEquals("heat unchanged after re-watch", baseHeat, endRead.number("heat"), 1.0e-9D);
+        assertEquals("energy unchanged after re-watch", baseEnergy, endRead.number("energy"), 1.0e-9D);
+        for (int i = 0; i < nInitial; i++) {
+            String[] afterReload = vcBlockSignature(dim, ix[i], iy[i], iz[i]);
+            for (int k = 0; k < 5; k++) {
+                assertEquals("initial block signature unchanged after reload at " + i + "/" + k,
+                        activeSnap[i][k], afterReload[k]);
+            }
+        }
+
+        arrange("stellurgytest fill " + dim + " " + (farX - 4) + " " + floorY + " " + (farZ - 4)
+                + " " + (farX + 4) + " " + floorY + " " + (farZ + 4) + " minecraft:air")
+                .requireOk("remove far landing pad after bot returned");
+    }
+
+    private String vcCubeGateSince(Events client, long mark, int cx, int cy, int cz, String what)
+            throws Exception {
+        return client.awaitRecordWithFields(mark, "var_vc_cube_gate", what, Weapons.SUBJECT_TICKS,
+                "x", String.valueOf(cx), "y", String.valueOf(cy), "z", String.valueOf(cz));
+    }
+
+    private String[] vcBlockSignature(int dim, int x, int y, int z) throws Exception {
+        Reply r = read("stellurgytest block at " + dim + " " + x + " " + y + " " + z);
+        JsonObject cb = bot().blockState(x, y, z);
+        return new String[]{
+                r.text("block"), String.valueOf(r.integer("meta")), r.object("properties"),
+                cb.get("block").getAsString(), cb.get("tile").getAsString()
+        };
+    }
+
+    private float[] vcLookAngles(double standX, double standY, double standZ,
+                                 double tx, double ty, double tz) {
+        double eyeY = standY + 1.62D;
+        double dx = tx - standX, dy = ty - eyeY, dz = tz - standZ;
+        float yaw = (float) Math.toDegrees(Math.atan2(-dx, dz));
+        float pitch = (float) (-Math.toDegrees(
+                Math.asin(dy / Math.sqrt(dx * dx + dy * dy + dz * dz))));
+        return new float[]{yaw, pitch};
+    }
+
+    /**
      * What THIS scenario put into the world that a later scenario must not meet, newest first. Per
      * instance, and JUnit makes one instance per scenario, so it is this scenario's.
      */

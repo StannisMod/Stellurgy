@@ -59,6 +59,11 @@ fields to the player's OPEN `ContainerNavigationComputer`, gated on the reply's 
 matching the cell that container already inspected, so a reply racing a re-selection or a closed screen
 changes nothing; `read`/`executeServer` stay no-ops (INV-NW-02). `[V]` `PacketNavBodyInfo.java:96-98`
 (the packet's payload shape is [C2](../30-contracts/C2-network-wire.md)'s row).
+`PacketCompositionRevision` is the variable-composition S→C revision/hash notice: bytes-only
+`write`/`readClient` (28 bytes), empty `read`/`executeServer` (`INV-NW-02`), dim-guarded `executeClient`
+handing to `VariableCompositionClientEvents.onPacketNotice`; its server producer
+`CompositionRevisionSync` dispatches via `PacketHandler.sendToRealPlayer` from `WorldRuntime` state
+(`PacketCompositionRevision.java:41-76`, `CompositionRevisionSync.java:168-185`, `MECH-NW-11` below) `[V]`.
 
 ## Mechanics
 
@@ -190,6 +195,26 @@ changes nothing; `read`/`executeServer` stay no-ops (INV-NW-02). `[V]` `PacketNa
   that any viewer used to send (`EntityRocket.java:844`, `EntityElevatorCapsule.java:151`,
   `TileOrbitalLaserDrill.java:588,599`) [V]. `REQUESTNBT` stays in `EntityRocket.PacketType` only to
   keep the later ordinals.
+- **MECH-NW-11 — variable-composition revision notice producer and dispatch (`PacketCompositionRevision`).**
+  `PacketCompositionRevision` is S→C only and appended at the tail of `declared()` (`PacketRegistry.java:75`,
+  after `PacketCellGravitySync`, never renumbering earlier entries): `write` writes `int dimension` then
+  `long packedPos`, `long revision`, `long hash` (28 bytes) and `readClient` reads the same four in the same
+  order into primitive fields with no world lookup on the Netty thread; `read` and `executeServer` are
+  empty no-ops (`INV-NW-02`), and `executeClient` runs on the client game thread (`BasePacket` handler
+  convention MECH-NW-09) after checking `player != null`, `player.world != null` and
+  `player.world.provider.getDimension() == dimension` (`PacketCompositionRevision.java:41-76`). The server
+  producer lives in `CompositionRevisionSync` (`@Mod.EventBusSubscriber(Side.SERVER)`) with per-world state
+  in `WorldRuntime` and never writes NBT: turrets publish from `TileTurret`'s existing dirty assembly walk
+  (`TileTurret.java:143-151`) and dispatch only when `RevisionProducer.observe` advances the per-controller-position
+  monotonic revision; non-ticking bank controllers (`TileHyperdriveGenerator`, `TileJumpCapacitor`) are
+  found by reverse connectivity floods from coalesced dirty seeds at `WorldTickEvent` END and announced
+  on initial chunk load (`forceSend = true`) or revision change, and `ChunkWatchEvent.Watch` pushes current
+  notices to that one player (`CompositionRevisionSync.java:60-92,243-353,402-422`). Single dispatch
+  `sendNotice` calls libVulpes `PacketHandler.sendToRealPlayer` for `onlyPlayer` or each watcher of the
+  controller's `PlayerChunkMapEntry` (`CompositionRevisionSync.java:168-185`). The client gate, replica
+  hash check and atomic bake handoff consuming this packet are owned by
+  [client-render/variable-composition](client-render/variable-composition.md) (`MECH-CLR-38`) and are not
+  restated here. `[V]`
 
 ## State & persistence
 
@@ -216,7 +241,8 @@ written to disk.
   order; client and server must register the identical set in the identical order (same mod
   build) or ids desync. `Stellurgy.java:334-352`; libVulpes `BasePacket.idMap`. FOR: wire format: same build on both sides.
 - **INV-NW-02 [V][SYS]** Client-bound packets treat `read`/`executeServer` as no-ops, so a spoofed
-  inbound copy on the server does nothing (`PacketAtmSync.java:81` "we don't want hackers"). FOR: INV-LVP-28.
+  inbound copy on the server does nothing (`PacketAtmSync.java:81` "we don't want hackers";
+  `PacketCompositionRevision.java:57-60,73-76` where `read` is likewise an empty no-op). FOR: INV-LVP-28.
 - **INV-NW-03** — retired.
 - **INV-NW-04 [T][SYS]** NBT-envelope packets round-trip byte-for-byte through
   `writeCompoundTag`/`readCompoundTag`: each writes its compound and reads it back with the

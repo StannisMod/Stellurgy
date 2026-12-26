@@ -19,10 +19,17 @@ import net.minecraftforge.fml.relauncher.SideOnly;
  * can see. The parts a player builds are the gun's EQUIPMENT — feed, cooling, barrel sections that
  * lengthen it — and the barrel drawn here is as long as the build earned.</p>
  *
+ * <h3>Composed revision first, legacy loop as fallback</h3>
+ * <p>When the client's variable-composition gate holds an active, current, valid revision for this
+ * controller, this renderer draws that revision's compiled display lists (runs in PITCH and detail
+ * instances in YAW/PITCH) and draws no legacy barrel segments. Otherwise it runs the legacy loop
+ * below, capped by {@code getBarrelLength()} at five segments.</p>
+ *
  * <h3>It draws the client's own mechanism</h3>
- * <p>The client runs the same traverse the server does, from the command it was sent, so the barrel
+ * <p>The client runs the same traverse the server does, from the command it was sent, so the mount
  * swings at the declared rate instead of teleporting between synced poses. When the two disagree the
- * next command corrects the client silently — nothing here is authoritative for anything.</p>
+ * next command corrects the client silently - nothing here is authoritative for anything. Both the
+ * composed lists and the legacy segments turn under the same mount yaw and pitch stack.</p>
  */
 @SideOnly(Side.CLIENT)
 public class RendererTurret extends TileEntitySpecialRenderer<TileTurret> {
@@ -33,7 +40,17 @@ public class RendererTurret extends TileEntitySpecialRenderer<TileTurret> {
     @Override
     public void render(TileTurret turret, double x, double y, double z, float partialTicks,
                        int destroyStage, float alpha) {
-        if (turret == null || !turret.getSpec().isOperable() && turret.getBarrelLength() <= 1) {
+        if (turret == null) {
+            return;
+        }
+        // An active valid composed revision draws the whole generated gun and replaces the legacy
+        // barrel loop; on false (no active revision, unsupported build, unresolved detail or budget
+        // failure) the member blocks stay real cubes and the legacy loop below draws unchanged.
+        if (dev.stannismod.stellurgy.client.render.variable.VariableCompositionRenderBridge
+                .renderTurret(turret, x, y, z)) {
+            return;
+        }
+        if (!turret.getSpec().isOperable() && turret.getBarrelLength() <= 1) {
             return;
         }
 

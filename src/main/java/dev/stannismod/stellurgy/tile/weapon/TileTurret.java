@@ -67,7 +67,8 @@ public class TileTurret extends TileEntity implements ITickable, ISubsystemSink,
     private static final double COMMAND_SYNC_DEGREES = 2.0D;
 
     /**
-     * The longest barrel the renderer draws, however many parts were built.
+     * The longest barrel the legacy fallback barrel loop draws, however many parts were built.
+     * Active generated variable compositions are not capped by this number.
      */
     private static final int MAX_DRAWN_BARREL = 5;
 
@@ -144,6 +145,8 @@ public class TileTurret extends TileEntity implements ITickable, ISubsystemSink,
             spec = assembly.getSpec();
             assemblyReach = assembly.getReach();
             resizeBufferFor(spec);
+            dev.stannismod.stellurgy.network.CompositionRevisionSync.onTurretAssembly(
+                    this, assembly.getMemberCells());
             assemblyDirty = false;
         }
 

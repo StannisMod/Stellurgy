@@ -72,6 +72,7 @@ public final class PacketRegistry {
             PacketProbeFall.class,
             PacketTransmitters.class,
             PacketCellGravitySync.class,
+            PacketCompositionRevision.class,
         };
     }
 

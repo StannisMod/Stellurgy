@@ -137,7 +137,12 @@ the tile (progress/enabled) or wall-clock; no client-side persistence.
 - **← libVulpes**: `RotatableBlock.getFront`, `TileMultiblockMachine`, `TileMultiPowerConsumer`,
   `MaterialRegistry.getColorFromItemMaterial`.
 - **← api-public**: `StellurgyConfiguration.advancedVFX`.
-- Bindings registered in `ClientProxy.registerRenderers` (`ClientProxy.java:82-129`).
+- Bindings registered in `ClientProxy.registerRenderers` (`ClientProxy.java:82-133`). The hyperdrive
+  generator and jump capacitor TESRs bound at `ClientProxy.java:112-115`
+  (`RendererHyperdriveComposition`, `RendererJumpCapacitorComposition`) draw variable-composition
+  sockets and struts rather than fixed-template `SocketRenderContext` models; they and the composed
+  branch of `RendererTurret` are documented in [variable-composition](./variable-composition.md)
+  (`MECH-CLR-36`, `MECH-CLR-37`) `[V]`.
 
 ## Invariants
 

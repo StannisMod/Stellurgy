@@ -109,6 +109,10 @@ public class ClientProxy extends CommonProxy {
         ClientRegistry.bindTileEntitySpecialRenderer(dev.stannismod.stellurgy.tile.multiblock.machine.TileCentrifuge.class, new dev.stannismod.stellurgy.client.render.multiblocks.RenderCentrifuge());
         ClientRegistry.bindTileEntitySpecialRenderer(TilePrecisionLaserEtcher.class, new RendererPrecisionLaserEtcher());
         ClientRegistry.bindTileEntitySpecialRenderer(TileSolarArray.class, new RendererSolarArray());
+        ClientRegistry.bindTileEntitySpecialRenderer(dev.stannismod.stellurgy.tile.hyperdrive.TileHyperdriveGenerator.class,
+                new dev.stannismod.stellurgy.client.render.RendererHyperdriveComposition());
+        ClientRegistry.bindTileEntitySpecialRenderer(dev.stannismod.stellurgy.tile.hyperdrive.TileJumpCapacitor.class,
+                new dev.stannismod.stellurgy.client.render.RendererJumpCapacitorComposition());
 
         //ClientRegistry.bindTileEntitySpecialRenderer(TileModelRenderRotatable.class, modelBlock);
 

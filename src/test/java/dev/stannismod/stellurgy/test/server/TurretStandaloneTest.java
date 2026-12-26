@@ -486,6 +486,119 @@ public class TurretStandaloneTest extends AbstractSharedServerTest {
      * The reference gun: a controller with four barrel sections, two feeds and two cooling jackets
      * around it. Every one of them touches the run, which is all the assembly asks of a build.
      */
+    /**
+     * INV-GUN-16: on the ground (empty ship id), a firing operable gun's muzzle lies on the ray from
+     * the controller block centre along its unit direction at reach + 1.5, with zero inherited
+     * velocity, where reach is the maximum Chebyshev axis distance of its member parts from the
+     * controller. Generated variable-composition muzzle metadata never supplies this point.
+     */
+    @Test
+    @Pins("INV-GUN-16")
+    @RedWitness(member = "TurretFireControl#muzzleOf",
+            note = "changed standoff in TurretFireControl.muzzleOf from reach + 1.5D to reach + 0.5D",
+            fails = "muzzle point x on centre ray at reach + 1.5", on = "2026-12-26")
+    public void onTheGroundAMuzzleSitsOnTheAimRayAtReachPlusOneAndAHalf() throws Exception {
+        int dim = site().dim, bx = site().x, by = site().y, bz = site().z;
+        assertTrue("muzzle fixture and clear corridor must stay inside own plot",
+                plot().containsBox(bx - 10, bz - 8, bx + 24, bz + 8));
+        int cx = bx >> 4, cz = bz >> 4;
+
+        try {
+            arrange("stellurgytest chunk warmup " + dim + " " + ((bx - 16) >> 4) + " "
+                    + ((bz - 16) >> 4) + " " + ((bx + 32) >> 4) + " " + ((bz + 16) >> 4))
+                    .requireOk("warm muzzle fixture chunks");
+            arrange("stellurgytest chunk forceload " + dim + " " + cx + " " + cz)
+                    .requireOk("hold muzzle fixture chunk");
+            arrange("stellurgytest fill " + dim + " " + (bx - 10) + " " + (by - 1) + " " + (bz - 8)
+                    + " " + (bx + 24) + " " + (by + 10) + " " + (bz + 8) + " minecraft:air")
+                    .requireOk("clear muzzle fixture and forward corridor air");
+            arrange("stellurgytest fill " + dim + " " + (bx - 4) + " " + (by - 1) + " " + (bz - 4)
+                    + " " + (bx + 4) + " " + (by - 1) + " " + (bz + 4) + " minecraft:stone")
+                    .requireOk("lay base slab below muzzle fixture");
+
+            long built = events.markInstrumented();
+            arrange("stellurgytest place " + dim + " " + bx + " " + by + " " + bz + " stellurgy:turret")
+                    .requireOk("place muzzle turret controller").bool("placed");
+            for (int i = 1; i <= 4; i++) {
+                arrange("stellurgytest place " + dim + " " + bx + " " + (by + i) + " " + bz
+                        + " stellurgy:gunbarrel").requireOk("place muzzle barrel").bool("placed");
+            }
+            arrange("stellurgytest place " + dim + " " + (bx - 1) + " " + by + " " + bz
+                    + " stellurgy:gunammofeed").requireOk("place west feed").bool("placed");
+            arrange("stellurgytest place " + dim + " " + (bx + 1) + " " + by + " " + bz
+                    + " stellurgy:gunammofeed").requireOk("place east feed").bool("placed");
+            arrange("stellurgytest place " + dim + " " + bx + " " + by + " " + (bz - 1)
+                    + " stellurgy:guncooling").requireOk("place north cooling").bool("placed");
+            arrange("stellurgytest place " + dim + " " + bx + " " + by + " " + (bz + 1)
+                    + " stellurgy:guncooling").requireOk("place south cooling").bool("placed");
+
+            Weapons.awaitAssembled(events, built, bx, by, bz, 8,
+                    "reference muzzle gun never counted its eight parts as an operable gun");
+            Reply gun = read("stellurgytest turret read " + dim + " " + bx + " " + by + " " + bz)
+                    .requireOk("read assembled muzzle gun");
+            assertTrue("reference muzzle gun must be operable", gun.bool("operable"));
+            assertEquals("reference muzzle gun parts", 8L, (long) gun.integer("parts"));
+
+            int[] dxs = {0, 0, 0, 0, 1, -1, 0, 0};
+            int[] dys = {1, 2, 3, 4, 0, 0, 0, 0};
+            int[] dzs = {0, 0, 0, 0, 0, 0, 1, -1};
+            int reach = 0;
+            for (int i = 0; i < 8; i++) {
+                int axisDist = Math.max(Math.abs(dxs[i]), Math.max(Math.abs(dys[i]), Math.abs(dzs[i])));
+                reach = Math.max(reach, axisDist);
+            }
+            assertEquals("independent Chebyshev reach of reference fixture", 4L, (long) reach);
+
+            long mMark = events.markInstrumented();
+            arrange("stellurgytest turret target " + dim + " " + bx + " " + by + " " + bz + " "
+                    + (bx + 20.5D) + " " + (by + 0.5D) + " " + (bz + 0.5D))
+                    .requireOk("aim muzzle gun along clear corridor");
+            arrange("stellurgytest turret charge " + dim + " " + bx + " " + by + " " + bz)
+                    .requireOk("charge muzzle gun");
+
+            String muzzleRec = events.awaitRecordWithFields(mMark, "turret_muzzle",
+                    "a charged operable gun aimed down a clear corridor never formed a muzzle",
+                    Weapons.SUBJECT_TICKS, "x", String.valueOf(bx), "y", String.valueOf(by),
+                    "z", String.valueOf(bz));
+            Events.assertInstrumentRan(events.since(mMark, "turret_muzzle"),
+                    "turret_muzzle_events", "muzzleOf return observation point executed");
+
+            assertEquals("ground muzzle ship id must be empty", "", Events.text(muzzleRec, "ship"));
+            double dx = Events.number(muzzleRec, "dx");
+            double dy = Events.number(muzzleRec, "dy");
+            double dz = Events.number(muzzleRec, "dz");
+            double dirLen = Math.sqrt(dx * dx + dy * dy + dz * dz);
+            assertEquals("muzzle direction unit length", 1.0D, dirLen, 1.0e-6D);
+
+            double standoff = reach + 1.5D;
+            double ex = (bx + 0.5D) + dx * standoff;
+            double ey = (by + 0.5D) + dy * standoff;
+            double ez = (bz + 0.5D) + dz * standoff;
+            assertEquals("muzzle point x on centre ray at reach + 1.5", ex,
+                    Events.number(muzzleRec, "px"), 1.0e-9D);
+            assertEquals("muzzle point y on centre ray at reach + 1.5", ey,
+                    Events.number(muzzleRec, "py"), 1.0e-9D);
+            assertEquals("muzzle point z on centre ray at reach + 1.5", ez,
+                    Events.number(muzzleRec, "pz"), 1.0e-9D);
+            assertEquals("ground muzzle inherited motion x is zero", 0.0D,
+                    Events.number(muzzleRec, "cx"), 0.0D);
+            assertEquals("ground muzzle inherited motion y is zero", 0.0D,
+                    Events.number(muzzleRec, "cy"), 0.0D);
+            assertEquals("ground muzzle inherited motion z is zero", 0.0D,
+                    Events.number(muzzleRec, "cz"), 0.0D);
+
+            Weapons.awaitFired(events, mMark, bx, by, bz,
+                    "gun formed a ground muzzle yet never left the trigger with a round");
+        } finally {
+            arrange("stellurgytest turret cleartarget " + dim + " " + bx + " " + by + " " + bz);
+            arrange("stellurgytest fill " + dim + " " + (bx - 10) + " " + (by - 1) + " " + (bz - 8)
+                    + " " + (bx + 24) + " " + (by + 10) + " " + (bz + 8) + " minecraft:air")
+                    .requireOk("fill muzzle fixture and corridor with air at cleanup");
+            arrange("stellurgytest chunk release " + dim + " " + cx + " " + cz)
+                    .requireOk("release muzzle fixture chunk forceload");
+        }
+    }
+
     private void buildGun(int bx) throws Exception {
         place("stellurgy:turret", bx, Y, Z);
         buildParts(bx);

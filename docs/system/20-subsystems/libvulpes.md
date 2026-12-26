@@ -271,7 +271,7 @@ inventory (`TileInventoryHatch.java:49-64`).
 
 `PacketHandler.openChannel(list)` creates the FML channel named `libVulpes`, one codec, and registers each class with the **index in the
 list as its wire id**; the list is the host's (`PacketRegistry`), which places `PacketMachine`, `PacketEntity`, `PacketChangeKeyState` at
-ids 0-2 and `PacketItemModifcation` at 6 [V] `network/PacketHandler.java:42-66`, `PacketRegistry.java:43-49,91`. Sending before opening
+ids 0-2 and `PacketItemModifcation` at 6 [V] `network/PacketHandler.java:42-66`, `PacketRegistry.java:38-44,93`. Sending before opening
 throws `IllegalStateException` [V] `PacketHandler.java:99-105`; the `sendTo*` family selects reach through FML outbound attributes
 [V] `:107-148`. The codec decodes on the netty thread — client side through `readClient`, server side through `read` — and **nothing
 else**; per-class handlers then queue `executeClient`/`executeServer` on that side's game thread, resolving the **player when it runs**

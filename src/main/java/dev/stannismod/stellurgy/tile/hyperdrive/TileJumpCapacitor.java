@@ -169,22 +169,31 @@ public class TileJumpCapacitor extends TileShipComponent {
     }
 
     private ComponentScan.Result scan() {
-        if (world == null) {
+        return scanAt(world, pos);
+    }
+
+    /** Shared walk used by capacity/accept rules, server revision production and replica verification. */
+    public static ComponentScan.Result scanAt(net.minecraft.world.World world, BlockPos origin) {
+        if (world == null || origin == null) {
             return ComponentScan.from(null, null, 0);
         }
-        return ComponentScan.from(pos, new ComponentScan.Component() {
+        return ComponentScan.from(origin, new ComponentScan.Component() {
             @Override
             public String kindAt(BlockPos at) {
-                Block block = world.getBlockState(at).getBlock();
-                if (block == StellurgyBlocks.blockJumpCapacitorCell) {
-                    return KIND_CELL;
-                }
-                if (block == StellurgyBlocks.blockJumpHeatSink) {
-                    return KIND_SINK;
-                }
-                return null;
+                return componentKindAt(world, at);
             }
         }, DriveTuning.MAX_CAPACITOR_COMPONENTS);
+    }
+
+    private static String componentKindAt(net.minecraft.world.World world, BlockPos at) {
+        Block block = world.getBlockState(at).getBlock();
+        if (block == StellurgyBlocks.blockJumpCapacitorCell) {
+            return KIND_CELL;
+        }
+        if (block == StellurgyBlocks.blockJumpHeatSink) {
+            return KIND_SINK;
+        }
+        return null;
     }
 
     @Override

@@ -53,7 +53,7 @@ the fake entities the planet-selector / observatory GUIs spawn to draw orbiting 
 
 **MECH-CLR-29 — Craft & item entity renderers.** `RenderHoverCraft` and `RenderElevatorCapsule`
 draw their OBJ/model at the entity transform; `RendererItem` wraps the vanilla item renderer for
-`EntityItemAbducted`. `RenderHoverCraft.java:58`, bindings in `ClientProxy.java:144-149`.
+`EntityItemAbducted`. `RenderHoverCraft.java:58`, bindings in `ClientProxy.java:148-153`.
 
 **MECH-CLR-30 — Jetpack armour model.** `RenderJetPack extends ModelBiped`; loads `jetPack.obj`
 once (static) and is returned by `ItemSpaceArmor.getArmorModel` (reverse dep, atmosphere-oxygen) so
@@ -77,7 +77,7 @@ world-unload). No config owned.
 - **← rocket-entity `entity/fx/`** (reverse spawn): `RocketFx`/`InverseTrailFx` classes.
 - **Events (C5)**: `RenderWorldLastEvent`, `ClientTickEvent`, `WorldEvent.Unload`
   (`DelayedParticleRenderingEventHandler`); `RenderPlayerEvent.Post` (`RenderComponents`).
-- Entity-renderer bindings in `ClientProxy.registerRenderers` (`ClientProxy.java:142-149`).
+- Entity-renderer bindings in `ClientProxy.registerRenderers` (`ClientProxy.java:146-153`).
 
 ## Invariants
 
@@ -105,7 +105,7 @@ world-unload). No config owned.
   commented out — a registered handler that does nothing. `RenderComponents.java:14-30`.
 
 - **No-op registered handler**: `RenderComponents` is registered
-  (`ClientProxy.java:331`) but `renderPostSpecial` only sets up/tears down a matrix around a
+  (`ClientProxy.java:335`) but `renderPostSpecial` only sets up/tears down a matrix around a
   commented-out `pack.render(...)` — pure overhead. `RenderComponents.java:16-25`.
 
 ## Test coverage

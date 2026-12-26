@@ -95,7 +95,7 @@ falsified: with the screen removed the code-carrying player enters the list and 
 **MECH-FCS-05 — The sweep is on a cadence; the tracking is every tick.** The sensor refreshes its
 measurements every `fireControlSensorScanIntervalTicks`, and the gun re-reads the selected contact's
 position from the entity itself every tick — so a slow sweep costs the choice of target, never the
-accuracy of the aim. `TileFireControlSensor.java:114-119`, `TileTurret.java:281-296` [V]
+accuracy of the aim. `TileFireControlSensor.java:114-119`, `TileTurret.java:484-489,514-533` [V]
 The period is EXACTLY the interval: after a sweep the cooldown is set to `interval − 1`, so the next
 lands on `t + interval` and the floor of 1 means every tick.
 `TileFireControlSensor.update` [V]
@@ -218,7 +218,7 @@ carries only the `sensor` flag. `TileFireControlSensor#update` [V]
 
 **INV-FCS-03 — A gun's own orders outrank an acquisition, always.** A console target, a linker
 target, a gun's own target and manual control each take precedence; the acquisition is what is left
-when nobody has said anything. `TileTurret.java:247-270,315-324` [V]
+when nobody has said anything. `TileTurret.java:160-169,470-502` [V]
 
 **INV-FCS-04 — No contact survives a save.** Nothing about a track is written to NBT: a reloaded
 sensor sees nothing and sweeps within one interval, because a contact restored from disk is an

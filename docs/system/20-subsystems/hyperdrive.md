@@ -82,8 +82,12 @@ machine ids also carry — a satellite-subsystem surface on this same tile, owne
 component kinds, stopping at its own edge and at a hard visit cap which it reports
 (`Result.truncated()`). The generator counts coils; the capacitor counts cells and heat sinks. A fixed
 `Object[][][]` multiblock template was rejected at implementation: a template is one size by
-construction and so cannot express "bigger machine, better machine" at all. [T]
-`ComponentScan.java:78-116`, `test/unit/HyperdriveStatsTest.java`.
+construction and so cannot express "bigger machine, better machine" at all. The result also exposes
+the exact accepted cells in discovery order through `Result.members()` (the same positions and
+count as `count(kind)`/`total()`, never the controller or cells refused past the cap) — the shared
+member list used by variable-composition visuals as well as tallies
+([client-render/variable-composition](client-render/variable-composition.md) `MECH-CLR-37`).
+`ComponentScan.java:81-88,103-138` [V], `test/unit/HyperdriveStatsTest.java` [T].
 
 ### MECH-HYP-02 — The drive's three stats all derive from its power
 `ShipDriveStats.ofPower` produces `inFlightDraw` and `burstCost` from `drivePower`, so a player who
@@ -94,7 +98,7 @@ that come with it. Ratios `tunable`. [T] `ShipDriveStats.java:35-46`.
 `TileHyperdriveGenerator.stats()` re-scans. The coils ride the ship exactly as the generator does, so
 re-counting can never disagree with the ship that is actually flying — a number written at assembly
 time eventually would. The scan runs on a gate check (a key press), not per tick. [V]
-`TileHyperdriveGenerator.java:36-52`.
+`TileHyperdriveGenerator.java:38-40`, `TileHyperdriveGenerator.java:74-76`.
 
 ### MECH-HYP-04 — The capacitor holds REAL energy, pushed in by the ship
 `TileJumpCapacitor` is a Forge Energy receiver like any other machine: reactors, arrays and cables push

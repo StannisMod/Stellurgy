@@ -61,7 +61,9 @@
     "MixinRenderLivingBaseShipRoll",
     "MixinRenderArmorStandShipRoll",
     "MixinRenderSquidShipRoll",
-    "MixinEntityDeckLookTurn"
+    "MixinEntityDeckLookTurn",
+    "MixinBlockRendererDispatcherVariableComposition",
+    "MixinBlockVariableCompositionCulling"
   ],
   "server": []
 }

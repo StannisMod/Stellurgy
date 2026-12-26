@@ -509,7 +509,7 @@ timestamps and the announcer's memory are runtime state — on the entity, the w
   state, a teleport after its own, the destruction of its craft, or an announced give-up; it survives a
   departure (`DeckHold#onPlayerTick`, `#onShipGone`).
 - **INV-VSI-13 [V][BEH]** A machine on a shipyard block no ship claims does nothing.
-  `TileTurret.java:114`, `TileWeaponConsole.java:103`, `TileFireControlSensor.java:125`, `TileEntityFieldGenerator.java:108`, all on `VSIntegration.java:1184`.
+  `TileTurret.java:180-181`, `TileWeaponConsole.java:103`, `TileFireControlSensor.java:125`, `TileEntityFieldGenerator.java:108`, all on `VSIntegration.java:1184`.
   Pinned by `TurretStandaloneTest#aGunAboardAnUnnamedShipDoesNothingAtAll` (the turret) and
   `ShieldTwoBlockFloorTest#anEmitterInTheShipyardThatNoShipClaimsProjectsNothing` (the field generator); the weapon
   console and the fire-control sensor have no test.

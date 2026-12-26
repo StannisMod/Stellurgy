@@ -68,6 +68,8 @@ per-dim weather/time (`world/weather/*`, `dimension/`), FF camera
 | `MixinEntityDeckHeld` | Connects the body's lifecycle to its own `DeckHeld` state; [C6](../30-contracts/C6-mixin-asm-at.md) owns the exact injection sites and C31 the control/request lifecycle |
 | `MixinEntityMinecartDeckWrite` | `@Inject(HEAD)` `setPosition` on `EntityMinecart` — the base method's write admission on the one deck body whose override does not call super; [C6](../30-contracts/C6-mixin-asm-at.md) owns the exact site |
 | `MixinEntityShipLocalMove` | `@Inject(HEAD)` `move`, cancellable, `priority = 0` — runs before the physics mod's own callback; a body a deck holds is replayed against the deck's blocks in the deck frame, otherwise inert unless armed through `ShipLocalMoveControl` (`MixinEntityShipLocalMove.java:31-44`) |
+| `MixinBlockRendererDispatcherVariableComposition` (client) | `@Inject(HEAD, cancellable)` `BlockRendererDispatcher.renderBlock(...)Z`, `require = 1` — returns false only for an active variable-composition member cube in the client suppression snapshot ([client-render/variable-composition](client-render/variable-composition.md) `MECH-CLR-39`; C6 owns the injection row) (`MixinBlockRendererDispatcherVariableComposition.java:25-36`) |
+| `MixinBlockVariableCompositionCulling` (client) | `@Inject(RETURN, cancellable)` `Block.shouldSideBeRendered(...)Z`, `require = 1` — un-culls a neighbour face when the adjacent neighbour position is in that snapshot, never changing opacity or collision ([client-render/variable-composition](client-render/variable-composition.md) `MECH-CLR-39`; C6 owns the injection row) (`MixinBlockVariableCompositionCulling.java:25-37`) |
 
 ## Mechanics
 

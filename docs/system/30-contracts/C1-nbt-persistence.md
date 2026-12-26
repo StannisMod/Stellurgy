@@ -688,7 +688,7 @@ a flight that no longer exists.
 | `mount` | compound: `yaw`, `pitch`, `cmdYaw`, `cmdPitch`, `commanded`, `drive` (a `TurretDriveState` ORDINAL) |
 | `energy` / `energyMax` | the FE buffer's contents and its size. The size is saved because it is derived from the build, and a reload that resized it to the default would silently dump a big gun's reserve |
 | `heat` / `cooldown` | how hot it is, and ticks left before the next round |
-| `beamRecharging` | boolean: a beam gun whose FE feed fell behind has gone dark and is saving up one full firing quantum before re-lighting, rather than sputtering tick by tick (`TileTurret.java:272-279`; persisted `:1067`, restored `:1095`) `[V]` |
+| `beamRecharging` | boolean: a beam gun whose FE feed fell behind has gone dark and is saving up one full firing quantum before re-lighting, rather than sputtering tick by tick (`TileTurret.java:275-282`; persisted `:1070`, restored `:1098`) `[V]` |
 | `shots` | how many rounds this gun has fired; diagnostics, and what the standalone tests read |
 | `hasTarget` + `targetX/Y/Z` | the gun's OWN target (the linker's), absent when it has none. The network's target is not saved here — it belongs to the network, not to the gun |
 | `targetEntity` | the entity this gun follows on its own (absent = none). The network's entity target is the network's, not saved here |

@@ -28,14 +28,35 @@ public final class ComponentScan {
         String kindAt(BlockPos pos);
     }
 
-    /** The tally: how many of each kind the walk reached, and whether it ran out of budget. */
+    /** One component block the walk accepted into its count, with its kind. */
+    public static final class Member {
+        private final BlockPos pos;
+        private final String kind;
+
+        Member(BlockPos pos, String kind) {
+            this.pos = pos;
+            this.kind = kind;
+        }
+
+        public BlockPos getPos() {
+            return pos;
+        }
+
+        public String getKind() {
+            return kind;
+        }
+    }
+
+    /** The tally: how many of each kind the walk reached, whether it ran out of budget, and which cells. */
     public static final class Result {
         private final Map<String, Integer> counts;
         private final boolean truncated;
+        private final List<Member> members;
 
-        Result(Map<String, Integer> counts, boolean truncated) {
-            this.counts = counts;
+        Result(Map<String, Integer> counts, boolean truncated, List<Member> members) {
+            this.counts = Collections.unmodifiableMap(new LinkedHashMap<>(counts));
             this.truncated = truncated;
+            this.members = Collections.unmodifiableList(new ArrayList<>(members));
         }
 
         public int count(String kind) {
@@ -57,6 +78,15 @@ public final class ComponentScan {
             return truncated;
         }
 
+        /**
+         * Accepted component cells in walk discovery order - exactly the cells `count(kind)` and
+         * `total()` tally. Never includes cells refused past the cap, and never the controller itself.
+         * Immutable list over immutable positions.
+         */
+        public List<Member> members() {
+            return members;
+        }
+
         @Override
         public String toString() {
             return "ComponentScan.Result" + counts + (truncated ? "(capped)" : "");
@@ -72,8 +102,9 @@ public final class ComponentScan {
      */
     public static Result from(BlockPos origin, Component world, int cap) {
         Map<String, Integer> counts = new LinkedHashMap<>();
+        List<Member> members = new ArrayList<>();
         if (origin == null || world == null || cap <= 0) {
-            return new Result(counts, false);
+            return new Result(counts, false, members);
         }
         Set<BlockPos> seen = new HashSet<>();
         Deque<BlockPos> frontier = new ArrayDeque<>();
@@ -97,11 +128,12 @@ public final class ComponentScan {
                     continue; // keep draining the frontier so the answer stays deterministic
                 }
                 counted++;
+                members.add(new Member(next, kind));
                 Integer prior = counts.get(kind);
                 counts.put(kind, prior == null ? 1 : prior + 1);
                 frontier.add(next);
             }
         }
-        return new Result(counts, truncated);
+        return new Result(counts, truncated, members);
     }
 }

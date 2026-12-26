@@ -235,7 +235,8 @@
     "MixinTileSatelliteBuilderEvents",
     "MixinProbePreparationEvents",
     "MixinProbeFallEvents",
-    "MixinProbeImpactEvents"
+    "MixinProbeImpactEvents",
+    "MixinCompositionRevisionSyncEvents"
   ],
   "client": [
     "M2PowerBeaconModelCensusEvents",
@@ -371,6 +372,10 @@
     "M10EtcherGravityModelCensusEvents",
     "MixinSocketDetailDrawTrace",
     "MixinCuttingSocketFrameTrace",
-    "MixinSocketPlaceholderSyncTrace"
+    "MixinSocketPlaceholderSyncTrace",
+    "MixinCompositionRenderSuppressionEvents",
+    "MixinVariableCompositionWorldPartEvents",
+    "MixinRendererTurretVariableDrawEvents",
+    "MixinVariableBankDrawEvents"
   ]
 }

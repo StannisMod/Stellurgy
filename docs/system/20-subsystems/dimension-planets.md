@@ -249,10 +249,10 @@ implementations (→ satellite); space-station objects (→ space-stations); the
   `ClientProxy` field `serverView`, built on `ClientConnectedToServerEvent` and released on the game
   thread when the client unloads a world with that connection already closed — the moment it stops
   showing that server; a REMOTE server's Forge dimension registrations are withdrawn there
-  (`ClientProxy.java:335`, `:350`, `:370`, `:386`) `[V]`.
+  (`ClientProxy.java:339`, `:354`, `:374`, `:390`) `[V]`.
   `getInstance()` / `getSpaceManager()` decide by the CALLER: `CommonProxy` answers the server's;
   `ClientProxy` answers the server's on a thread of Forge's server group and the connection's
-  otherwise (`CommonProxy.java:146`, `ClientProxy.java:595`); with none to answer they THROW, never
+  otherwise (`CommonProxy.java:146`, `ClientProxy.java:599`); with none to answer they THROW, never
   hand back an empty galaxy. So in single player the integrated server and the client do not
   share one object: the client sees only what the server syncs, exactly as on a dedicated server,
   and the login sync now also sends the asteroid kinds and the globally known planets

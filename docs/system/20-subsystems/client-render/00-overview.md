@@ -50,6 +50,7 @@ the ordinary renderer lifecycle, documented in [proxy-lifecycle](./proxy-lifecyc
 | Sky rendering | [sky-rendering.md](./sky-rendering.md) | MECH-CLR-17..22 — star display-list precompile, planetary sky, warp detection, space-station sky, interplanetary travel sky, asteroid sky |
 | Tile (machine) renderers | [tile-renderers.md](./tile-renderers.md) | MECH-CLR-23..25, MECH-CLR-35 — shared OBJ TESR pattern, progress/real-time animation drivers, VFX config gate, fixed-machine socket composition |
 | Entity & armour renderers | [entity-armour-renderers.md](./entity-armour-renderers.md) | MECH-CLR-26..31 — rocket block-mesh render, FF attitude slerp, UI planet/star/button entities, craft/item entities, jetpack armour model, delayed particle render |
+| Variable composition | [variable-composition.md](./variable-composition.md) | MECH-CLR-36..40 — turret pattern-first runs and sockets, coil/capacitor bank sockets, revision/hash notice gate, render-only member-cube suppression and fallback, F5 budget and detail asset audit |
 
 ## Dependency edges
 
@@ -87,15 +88,20 @@ draws its own full scaled viewport, with scrolling A/B summaries, parts and raw
 observations. The real-client comparison/repair path and captured frames are covered
 by `SatelliteClientGroupTest#terminalSeriesKeepTheContactEquipmentAfterARepair`.
 
-- **C2 packets (out only)**: `PacketEntity(rocket, PacketType.*)` for the rocket sub-packets (`rocket-entity` `persistence-wire`; `C2`) plus `OPENGUI` and `TOGGLE_RCS`;
-  `PacketChangeKeyState` for jetpack toggle + space-bar sync. No packet *handlers* live here.
+- **C2 packets**: outgoing `PacketEntity(rocket, PacketType.*)` for the rocket sub-packets (`rocket-entity` `persistence-wire`; `C2`) plus `OPENGUI` and `TOGGLE_RCS`;
+  `PacketChangeKeyState` for jetpack toggle + space-bar sync. Inbound `PacketCompositionRevision`
+  notices are received in `network/` (`executeClient`) and handed to `VariableCompositionClientEvents.onPacketNotice`
+  by client-render variable composition — no packet class or Netty handler is declared in this package
+  ([variable-composition](./variable-composition.md) `MECH-CLR-38`) `[V]`.
 - **C4 config**: `spaceDimId`, `advancedVFX`, `oxygenVentSize` (read). The suit-HUD layout is NOT
   config: it is a function of the screen, computed in the drawing code from the
   frame's `ScaledResolution` (`client/HudLayout.java`) — maintainer ruling, *"Расположение элементов
   любого графического интерфейса является функцией не мода, а ЭКРАНА"*.
 - **C5 events**: `@SubscribeEvent` on `ModelBakeEvent`, `ItemTooltipEvent`, `ClientTickEvent`,
-  `KeyInputEvent`, `RenderWorldLastEvent`, `RenderPlayerEvent.Post`, `WorldEvent.Unload`;
-  `@Mod.EventBusSubscriber(Side.CLIENT)` on `ClientProxy` and `TooltipInjector`.
+  `KeyInputEvent`, `RenderWorldLastEvent`, `RenderPlayerEvent.Post`, `WorldEvent.Unload`, plus
+  variable-composition client `ChunkEvent.Unload` and `TextureStitchEvent.Post` and `ClientTickEvent` END
+  (`VariableCompositionClientEvents`, [variable-composition](./variable-composition.md) `Integration seams`);
+  `@Mod.EventBusSubscriber(Side.CLIENT)` on `ClientProxy`, `TooltipInjector` and `VariableCompositionClientEvents` `[V]`.
 - **C7 lang/assets**: tooltip base keys `tooltip.stellurgy.*` + `.shift.N/.alt.N`
   and `hold_shift`/`hold_alt`/`none`; HUD keys `msg.ff.hud.*` / `msg.ff.engines.*`; keybind
   lang `key.*`; OBJ/PNG `ResourceLocation`s and item/block `ModelResourceLocation`s.
@@ -104,7 +110,7 @@ by `SatelliteClientGroupTest#terminalSeriesKeepTheContactEquipmentAfterARepair`.
 
 - **INV-CLR-01** — retired.
 - **INV-CLR-02 [V][BEH]** Renderers treat replicated state as possibly-null and bail rather than
-  crash (station rotation, world time, sky `DimensionProperties`). `ClientProxy.java:448-469`.
+  crash (station rotation, world time, sky `DimensionProperties`). `ClientProxy.java:452-473`.
 
 ## Open questions
 

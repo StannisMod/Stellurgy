@@ -72,12 +72,25 @@ public class TileHyperdriveGenerator extends TileShipComponent {
     }
 
     private ComponentScan.Result scan() {
-        return ComponentScan.from(pos, new ComponentScan.Component() {
+        return scanAt(world, pos);
+    }
+
+    /** Shared walk used by stats, server revision production and client replica verification alike. */
+    public static ComponentScan.Result scanAt(net.minecraft.world.World world, BlockPos origin) {
+        if (world == null || origin == null) {
+            return ComponentScan.from(null, null, 0);
+        }
+        return ComponentScan.from(origin, new ComponentScan.Component() {
             @Override
             public String kindAt(BlockPos at) {
-                return isCoil(at) ? KIND_COIL : null;
+                return isCoilAt(world, at) ? KIND_COIL : null;
             }
         }, DriveTuning.MAX_COILS);
+    }
+
+    private static boolean isCoilAt(net.minecraft.world.World world, BlockPos at) {
+        Block block = world.getBlockState(at).getBlock();
+        return block != null && block == StellurgyBlocks.blockHyperdriveCoil;
     }
 
     private void collectCoils(BlockPos origin, List<BlockPos> into) {

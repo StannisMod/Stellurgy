@@ -38,10 +38,13 @@ public final class GunAssembly {
 
     private final GunSpec spec;
     private final int reach;
+    private final java.util.List<BlockPos> memberCells;
 
-    private GunAssembly(GunSpec spec, int reach) {
+    private GunAssembly(GunSpec spec, int reach, java.util.List<BlockPos> memberCells) {
         this.spec = spec;
         this.reach = reach;
+        this.memberCells = java.util.Collections.unmodifiableList(
+                new java.util.ArrayList<>(memberCells));
     }
 
     /** What this build is worth. Never null; an unbuilt controller answers a spec that is not operable. */
@@ -59,17 +62,26 @@ public final class GunAssembly {
     }
 
     /**
+     * Positions of the IGunPart cells credited into `spec` by this walk (the controller itself is not
+     * included). Same cells and same count as `spec.getPartCount()`; unmodifiable list, walk order.
+     */
+    public java.util.List<BlockPos> getMemberCells() {
+        return memberCells;
+    }
+
+    /**
      * Walk the assembly rooted at {@code origin} — the controller's own position, which is NOT
      * counted as a part.
      */
     public static GunAssembly scan(World world, BlockPos origin) {
         GunSpec.Builder builder = new GunSpec.Builder();
         if (world == null || origin == null) {
-            return new GunAssembly(builder.build(), 0);
+            return new GunAssembly(builder.build(), 0, java.util.Collections.<BlockPos>emptyList());
         }
 
         Set<BlockPos> visited = new HashSet<>();
         Deque<BlockPos> frontier = new ArrayDeque<>();
+        java.util.List<BlockPos> memberCells = new java.util.ArrayList<>();
         visited.add(origin);
         for (EnumFacing facing : EnumFacing.VALUES) {
             frontier.add(origin.offset(facing));
@@ -103,6 +115,7 @@ public final class GunAssembly {
             builder.withContributionScale(1.0D);
             builder.countPart();
             counted++;
+            memberCells.add(pos);
             reach = Math.max(reach, axisDistance(origin, pos));
             if (!part.conductsAssembly()) {
                 continue;
@@ -114,7 +127,7 @@ public final class GunAssembly {
                 }
             }
         }
-        return new GunAssembly(builder.build(), reach);
+        return new GunAssembly(builder.build(), reach, memberCells);
     }
 
     /**
