@@ -346,24 +346,23 @@ public class ShipDeckCameraAndAttitudeHoldTest {
     }
 
     /**
-     * Documents a known open production defect (NOT fixed here): on physics steps where the attitude
-     * target and the current transform hold bit-identical quaternion components, the caller's error
-     * quaternion {@code target * current.conjugate()} normalizes to {@code w = 1.0}. JOML's
-     * {@code AxisAngle4d.set} divides by {@code sqrt(1 - w*w)} without an infinite guard, so it yields
-     * a {@code NaN} axis at {@code angle = 0}. Fed that axis with non-zero residual spin, the hold law
-     * multiplies {@code speed = 0} by the NaN axis ({@code 0 * NaN = NaN}) and returns {@code null} at
-     * its non-finite-output guard instead of the {@code -omega/dt} brake its javadoc promises. This
-     * pins the CURRENT wrong answer so a future fix flips the last assertion deliberately; the fixed
-     * behaviour is asserted by {@link #zeroErrorWithResidualSpinCommandsAccelerationOpposingTheSpin}.
+     * The identity error is the hold's zero-error limit, and the brake must fire there exactly as
+     * {@link #zeroErrorWithResidualSpinCommandsAccelerationOpposingTheSpin} asserts it does for a
+     * finite axis: on physics steps whose attitude error normalizes to {@code w = 1.0}, JOML's
+     * {@code AxisAngle4d.set} divides by {@code sqrt(1 - w*w)} without an infinite guard and
+     * yields a non-finite axis at {@code angle = 0}. An undefined error axis must not suppress
+     * the {@code -omega/dt} deadbeat the law's javadoc promises: the P term contributes nothing
+     * at zero error, so the desired rate is the feed-forward alone, whatever the axis reads.
      */
     @Test
-    @Pins("MOTION-1")
+    @Pins("MOTION-8")
     @RedWitness(member = "FreeFlightPhysics#attitudeHoldAngAccel(double,double,double,double,double,double,double,double,double,double,double,double,double,double)",
-            at = "if (Double.isNaN(am) || Double.isInfinite(am)) return null;",
-            replacedBy = "if (Double.isNaN(am) || Double.isInfinite(am)) return new double[]{0.0, 0.0, 0.0};",
-            fails = "identity-error NaN axis suppresses the residual-spin brake",
-            on = "2026-12-24")
-    public void identityErrorFromJomlAxisAngleSuppressesTheResidualSpinBrake() {
+            note = "pre-fix law multiplied the undefined zero-error axis into the desired rate"
+                    + " (speed = 0 times JOML's non-finite identity axis = NaN), so the non-finite-output"
+                    + " guard returned null instead of the -omega/dt brake",
+            fails = "an undefined error axis must not suppress the residual-spin brake",
+            on = "2026-12-26")
+    public void identityErrorFromJomlAxisAngleStillBrakesTheResidualSpin() {
         Quaterniond q = new Quaterniond(0.3d, -0.4d, 0.5d, 0.7d).normalize();
         Quaterniond err = new Quaterniond(q).mul(new Quaterniond(q).conjugate()).normalize();
         AxisAngle4d aa = new AxisAngle4d().set(err);
@@ -374,9 +373,13 @@ public class ShipDeckCameraAndAttitudeHoldTest {
                         && (Double.isNaN(aa.y) || Double.isInfinite(aa.y))
                         && (Double.isNaN(aa.z) || Double.isInfinite(aa.z)));
 
+        double[] omega = {0.4d, -0.2d, 0.1d};
         double[] a = FreeFlightPhysics.attitudeHoldAngAccel(
-                aa.x, aa.y, aa.z, aa.angle, 0.4d, -0.2d, 0.1d, 0.05d, 4.0d, 2.0d, 10.0d);
-        assertNull("identity-error NaN axis suppresses the residual-spin brake (current defect)"
-                + " - finite-axis form returns -omega/dt while NaN axis returns null", a);
+                aa.x, aa.y, aa.z, aa.angle, omega[0], omega[1], omega[2],
+                0.05d, 4.0d, 2.0d, 10.0d);
+        assertNotNull("an undefined error axis must not suppress the residual-spin brake", a);
+        assertTrue("the brake is finite",
+                Double.isFinite(a[0]) && Double.isFinite(a[1]) && Double.isFinite(a[2]));
+        assertTrue("acceleration opposes the residual spin", dot(a, omega) < 0.0);
     }
 }

@@ -1,12 +1,12 @@
 ---
 id: C22
 covers: what a tier-2 craft does with momentum — commanded, uncommanded, manned and not
-confidence: RULED; MOTION-7 implemented (MOTION-3 is retired in place) — production still violates MOTION-2, MOTION-5 and MOTION-6, and MOTION-1's angular half
+confidence: RULED; MOTION-7 and MOTION-8 implemented (MOTION-3 is retired in place) — production still violates MOTION-2, MOTION-5 and MOTION-6, and MOTION-1's angular half
 owner-subsystem: rocket-entity (TileAdvancedFlightComputer, which is the physics force controller itself) + the vendored physics substrate
 see-also: [C9 (ship control — the input CHAIN; this says what the input does to the craft), C11 (physics-substrate port), C19 (reference frames — which body a velocity is measured AGAINST), C10 (ship stats)]
 ---
 
-# C22 — Craft motion, clauses MOTION-1..MOTION-7
+# C22 — Craft motion, clauses MOTION-1..MOTION-8
 
 Maintainer direction, 2026-08-22, on being shown that the attitude law
 holds whatever tilt the ground gave a craft: *"то есть мы в своей модели не в состоянии выразить
@@ -89,6 +89,15 @@ every state either fights it or adopts it, and two independent mechanisms do the
   (not the loss), so vacuum is exactly 1.0 and the full-atmosphere end keeps the substrate's own
   constant. Angular decay is covered, which tier 1's own linear-only drag
   (`FreeFlightPhysics.atmosphericDrag`) is not `[V]`.
+- **MOTION-8** *(the brake does not depend on the error axis being defined)* `[T][BEH]` At zero
+  attitude error the hold's deadbeat is `-omega/dt` whatever the error AXIS reads — including the
+  exact-identity error, where the angle-axis form's axis is undefined (JOML 1.9.25 answers
+  non-finite at `angle = 0`, `AxisAngle4d.set` dividing by `sqrt(1 - w*w)` with no guard). At zero
+  error the P term contributes nothing, so the desired rate is the feed-forward alone and the axis
+  never enters the result (`api/FreeFlightPhysics.java` `[V]`); the caller sanitizes the axis to a
+  finite unit before its rate cap, so no NaN propagates there either
+  (`tile/TileAdvancedFlightComputer.java` `[V]`). FOR: MOTION-2 (the hold law's zero-error limit).
+  Pinned by `ShipDeckCameraAndAttitudeHoldTest#identityErrorFromJomlAxisAngleStillBrakesTheResidualSpin`.
 
 ## Rationale — recorded because it is the REASON, not a clause
 
@@ -103,11 +112,12 @@ this contract. MOTION-1 already covers the outcome: a craft that is not holding 
 |---|---|---|
 | MOTION-1 | no pin of its own `[A]` — its halves are guarded through C30's anchors: the bystander half by `server/VSJumpingShipDoesNotFlingBystanders` (pins ENT-8), the mirror half by `server/VSHeldBodyLeavesItsShipThroughAResultWrite` (pins HOLD-3, ENT-4); the ambient-drag half's law is held by MOTION-7's `[T]` law tests | the ambient-drag half is pinned. The **bystander** half is pinned: a craft's jump invents no velocity for a body it was carrying — A/B measured at ≤ 1.0 block with the guard against 23 832 blocks without it. Its **mirror** is pinned: the two ways a lever arm can appear are the ship moving and the BODY moving, and only the first was guarded — a body relocated 4 500 blocks with its 20-tick association intact was written 3 145 blocks in 20 ticks by the hull it left, with its own motion reading zero. The bound is the ship's own AABB (`ValkyrienUtils.isEntityWithinShipBounds`), so the timer is asked for TIME and the ship for PLACE. **Uncovered**: the craft's OWN ω — nothing rams a craft and then measures it, and the attitude law drives ω to zero unconditionally. The same run measured that law from a new angle: a directly-written 0.5 rad/s spin on an assembled craft reads back `omega=0.000` on every tick, so a test that needs rotation must command it THROUGH the controller |
 | MOTION-2 (linear) | `unit/ShipVelocityCommandTest.faOffIdleCoastsWithNoForce`, `.faOffCutCoasts` `[T]` | held, and the template for the angular half |
-| MOTION-2 (angular) | `unit/ShipDeckCameraAndAttitudeHoldTest.zeroErrorWithResidualSpinCommandsAccelerationOpposingTheSpin` `[T]` | it pins the law OF THE HOLD, not a claim about the CRAFT. The clause itself is still unpinned, but it is now OBSERVABLE: `stellurgytest vs …` reports `pilotCmdAtt` and `pilotCmdAngVel` beside the linear `pilotCmdVel` `[V]`, so "is an attitude target published at all?" can be asked from a test. A pin needs the mode gate to exist first — it would be red today |
+| MOTION-2 (angular) | `unit/ShipDeckCameraAndAttitudeHoldTest.zeroErrorWithResidualSpinCommandsAccelerationOpposingTheSpin` `[T]` | it pins the law OF THE HOLD, not a claim about the CRAFT. The clause itself is still unpinned, but it is now OBSERVABLE: `stellurgytest vs …` reports `pilotCmdAtt` and `pilotCmdAngVel` beside the linear `pilotCmdVel` `[V]`, so "is an attitude target published at all?" can be asked from a test. A pin needs the mode gate to exist first — it would be red today. The zero-error limit of the same law, including the undefined identity axis, is pinned separately as MOTION-8 |
 | MOTION-4 | C9 SHIPCTL-18 (FA as a retained setting) `[T]`; `VSShipUnmannedCruise` | half-held — the angular channel is not a setting |
 | MOTION-5 | — | uncovered |
 | MOTION-6 | — | uncovered; a launch from a pad that tips the craft demonstrates that it fails |
 | MOTION-7 | `unit/FreeFlightPhysicsTest.vacuumTakesNoMomentumAtAll`, `.aFullAtmosphereRetainsExactlyWhatTheSubstrateAlwaysDid`, `.thickerAirNeverTakesLessMomentum`, `.twoHalfStepsTakeTheSameAsOneWholeStep`, `.anAbsurdDensityIsClampedNotObeyed` `[T]` | **HELD** at the law level. At the craft level the LINEAR vacuum half is pinned by `TierTwoCraftFlightModelGroupTest#aCraftLetGoInVacuumKeepsItsMomentum` (a released craft in an airless overworld keeps its sideways velocity exactly over a two-read window; red-witnessed with the drag taken at one atmosphere whatever the medium, which read 3.9204 of a commanded 4.0 already at the first read). Still uncovered at the craft level: the ANGULAR half (the attitude law drives ω to zero whatever the medium) and the density scaling between vacuum and one atmosphere |
+| MOTION-8 | `unit/ShipDeckCameraAndAttitudeHoldTest.identityErrorFromJomlAxisAngleStillBrakesTheResidualSpin` `[T]` | pinned at birth 2026-12-26: the identity-error NaN axis no longer suppresses the brake — the law's zero-error branch takes the feed-forward alone and the caller sanitizes the axis before its rate cap; red-witnessed on the unfixed law the same day |
 
 **Six e2e arrangements silently assume the hold is the default** and will need to ENGAGE it once it
 is not: `VSShipFlightTelemetry.aStationKeepingShipHoldsAltitudeInsteadOfSinking`,

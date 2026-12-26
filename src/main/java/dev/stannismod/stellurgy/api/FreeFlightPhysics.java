@@ -1200,7 +1200,10 @@ public final class FreeFlightPhysics {
      * attitude reference without the standing lag a proportional law would otherwise settle at.
      *
      * <p>Both halves still hold when the pilot centres his controls: the feed-forward is zero, the
-     * error is zero, and the deadbeat becomes {@code -omega/dt} - it brakes the residual spin.</p>
+     * error is zero, and the deadbeat becomes {@code -omega/dt} - it brakes the residual spin. That
+     * includes the exact-identity error, whose axis is undefined in the angle-axis form (non-finite
+     * from some constructors): at zero error the P term contributes nothing, so the desired rate is
+     * the feed-forward alone and the axis never enters the result.</p>
      */
     public static double[] attitudeHoldAngAccel(double errAxisX, double errAxisY, double errAxisZ,
                                                 double errAngle, double ffX, double ffY, double ffZ,
@@ -1226,9 +1229,17 @@ public final class FreeFlightPhysics {
         double speed = errAngle * pGain;
         if (speed > maxAngSpeed) speed = maxAngSpeed;
         if (speed < -maxAngSpeed) speed = -maxAngSpeed;
-        double wDesX = errAxisX * speed + ffX;
-        double wDesY = errAxisY * speed + ffY;
-        double wDesZ = errAxisZ * speed + ffZ;
+        // At zero error the P term contributes nothing and the axis of a zero rotation is
+        // undefined (the angle-axis form answers non-finite there), so the desired rate is the
+        // feed-forward alone: an undefined axis must not suppress the -omega/dt brake.
+        double wDesX, wDesY, wDesZ;
+        if (speed == 0.0) {
+            wDesX = ffX; wDesY = ffY; wDesZ = ffZ;
+        } else {
+            wDesX = errAxisX * speed + ffX;
+            wDesY = errAxisY * speed + ffY;
+            wDesZ = errAxisZ * speed + ffZ;
+        }
         double wDesMag = Math.sqrt(wDesX * wDesX + wDesY * wDesY + wDesZ * wDesZ);
         if (wDesMag > maxAngSpeed && wDesMag > 1e-9) {
             double s = maxAngSpeed / wDesMag;

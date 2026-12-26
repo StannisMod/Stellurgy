@@ -2789,6 +2789,13 @@ public class TileAdvancedFlightComputer extends TileEntity
             Quaterniond err = new Quaterniond(target).mul(new Quaterniond(current).conjugate()).normalize();
             AxisAngle4d aa = new AxisAngle4d().set(err);
             double angle = aa.angle > Math.PI ? aa.angle - 2.0 * Math.PI : aa.angle; // shortest arc
+            // At exact identity JOML answers a non-finite axis at angle 0. Everything downstream
+            // multiplies that axis by quantities that are zero there (the P term, the stoppable
+            // rate's angle), so its VALUE cannot matter - only its finiteness does, and a
+            // non-finite axis would propagate NaN into the rate cap before the law ever sees it.
+            if (!(Double.isFinite(aa.x) && Double.isFinite(aa.y) && Double.isFinite(aa.z))) {
+                aa.x = 0.0; aa.y = 0.0; aa.z = 1.0;
+            }
             // With an attitude target, an angular-velocity command is the rate that target is TURNING
             // at - the feed-forward, not an independent command.
             double ffX = 0.0, ffY = 0.0, ffZ = 0.0;
