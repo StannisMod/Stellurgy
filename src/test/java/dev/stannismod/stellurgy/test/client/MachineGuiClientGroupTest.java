@@ -518,6 +518,127 @@ public class MachineGuiClientGroupTest extends AbstractSharedClientTest {
         bot().closeScreen();
     }
 
+    /** The Δv line's placement in the assembler's screen, in that screen's own module coordinates. */
+    private static final int DELTA_V_MODULE_X = 70, DELTA_V_MODULE_Y = 140;
+    /** The monopropellant tank line's placement in the same half-scale column. */
+    private static final int MONOPROPELLANT_MODULE_X = 70, MONOPROPELLANT_MODULE_Y = 116;
+    /** The bipropellant tank line's placement — the line a build with no such tank must leave hidden. */
+    private static final int BIPROPPELLANT_MODULE_X = 70, BIPROPELLANT_MODULE_Y = 96;
+
+    /**
+     * The open screen's slot sync has no record of its own, and it does not need one: the scan's end
+     * is the link above it, and what follows that link is one server tick (the open container's
+     * {@code detectAndSendChanges} sending the changed slots) and one client tick (the container
+     * applying them). Ten ticks is that round trip with room for the pair's scheduling, not a budget
+     * the verdict leans on — the scan itself was already fixed by the link.
+     */
+    private static final int SYNC_ARRIVAL_TICKS = 10;
+
+    /**
+     * MECH-RASM-18's client half: the Δv and tank figures the assembler's screen shows are the
+     * numbers the scan solved, on the REAL screen — read off the client's own module objects after
+     * the open container's sync has set them, and held against the server's own figures read through
+     * the assembler's probe. What that pins is the client half of the handoff: the sync slots that
+     * carry the bill and the stats to every viewer of the screen, not only to the player who asked
+     * for the scan. The builder draws the scan pass's power from the fixture's own creative power
+     * battery, which the fixture stands on the machine itself, so no energy is arranged here.
+     *
+     * <p>The reader is the named instrument {@code MachineGuiReading#screenTextsOnClient}, which
+     * reads the open screen's module texts where the player reads them; the craft is a tier-2 build
+     * scanned through the screen's own Scan button. Not visited: the UNMETERED / NO_REGIMES /
+     * NO_SHIP wordings of the Δv line (the server scenario holds the number itself, and the
+     * wordings are the bill's own reasons carried by the same line), and a build with bipropellant
+     * or nuclear tanks — the monopropellant-only fixture visits the visible-line and the
+     * hidden-line regions together, because it carries monopropellant capacity and no other.</p>
+     */
+    @Pins("MECH-RASM-18")
+    @Wait(shape = Wait.Shape.WINDOW, at = "advanceServerAndClient(SYNC_ARRIVAL_TICKS);",
+            why = "the container's slot sync publishes no record: the scan's end is the link above, and"
+                    + " this advance is the one server-then-client round trip the sync needs after it")
+    @RedWitness(member = "TileRocketAssemblingMachine#applySynced",
+            note = "dropped the bill's value where the sync delivers it - the client stored 0 whatever slot 15 carried",
+            fails = "expected:<\u0394v (project): [647] m/s> but was:<\u0394v (project): [0] m/s>", on = "2026-12-26")
+    @Test
+    public void clickingScanPutsTheDesignBillAndTankFiguresOnTheRealScreen() throws Exception {
+        // Arranged: fuel required - the harness server ships with consumption unmetered, and an
+        // unmetered bill shows its reason where this scenario reads a number.
+        try (ConfigFlag fuelRequired = ConfigFlag.set(commands(), "rocketRequireFuel", true)) {
+            int dim = plot().dim;
+            int baseX = plot().x(16);
+            int baseZ = plot().z(16);
+
+            scenario().arranging("lay the tier-2 craft on its pad inside this scenario's plot");
+            warmupPlotChunks();
+            int[] bp = RocketFixture.placeAt(plot().siteAt(16, 16), c -> arrange(c).raw(),
+                    "with-advanced-flight-computer", 2, 10,
+                    "the craft whose screen figures this scenario reads, and the pad it stands on");
+            int bx = bp[0];
+            int by = bp[1];
+            int bz = bp[2];
+            String builder = dim + " " + bx + " " + by + " " + bz;
+            String machinePos = bx + "," + by + "," + bz;
+            scenario().record("builderPos", machinePos);
+
+            scenario().arranging("stand on the pad within reach of the builder");
+            long standMark = clientEvents().mark();
+            arrange("tp @a " + (baseX + 2.5) + " " + (Y + 1) + " " + (baseZ + 2.5) + " 0 0");
+            awaitClientPlacedNear(standMark, baseX + 2.5, baseZ + 2.5,
+                    "\"within reach of the builder\" is a claim about where the client stands, and the"
+                            + " GUI below is opened from there");
+
+            String screen = openMachineGui(bp);
+            scenario().requireArranged("expected the assembler GUI to open, got: " + screen,
+                    screen.startsWith(GUI_MODULAR));
+
+            scenario().asserting("Scan, clicked on the real GUI, puts the design bill and the tank figures on the screen");
+            Events events = serverEvents();
+            long scanMark = events.markInstrumented();
+            bot().clickButtonById(0);
+            events.awaitRecordWithFields(scanMark, "assembler_pass_finished",
+                    "the scan pass started by the button must end before its figures exist", PASS_TICKS,
+                    "pos", machinePos, "building", "false");
+            advanceServerAndClient(SYNC_ARRIVAL_TICKS);
+
+            JsonObject screenTexts = bot().invokeStaticInt(
+                    "dev.stannismod.stellurgy.test.client.MachineGuiReading", "screenTextsOnClient");
+            scenario().requireArranged("the open screen's own texts must be readable: " + screenTexts,
+                    screenTexts.has("returned"));
+            JsonObject carried = new com.google.gson.JsonParser()
+                    .parse(screenTexts.get("returned").getAsString()).getAsJsonObject();
+            Reply shown = read("stellurgytest assembler state " + builder)
+                    .requireOk("the server's own figures of the same scan are read");
+            int monopropellantCapacity = new com.google.gson.JsonParser().parse(shown.object("fuel"))
+                    .getAsJsonObject().getAsJsonObject("LIQUID_MONOPROPELLANT").get("capacity").getAsInt();
+
+            assertEquals("the \u0394v line on the real screen must show the design bill's total the scan solved,"
+                            + " marked project, with the tank state beside it (the screen's texts: " + carried
+                            + " | the server's figures: " + shown + ")",
+                    "\u0394v (project): " + shown.longInteger("deltaV") + " m/s",
+                    moduleTextAt(carried, DELTA_V_MODULE_X, DELTA_V_MODULE_Y));
+            assertEquals("the monopropellant tank line must show the stats the scan filled - the fixture's"
+                            + " tanks stand empty, so nothing is held against the capacity (the screen's texts: "
+                            + carried + " | the server's figures: " + shown + ")",
+                    "Monopropellant: 0/" + monopropellantCapacity + " mB",
+                    moduleTextAt(carried, MONOPROPELLANT_MODULE_X, MONOPROPELLANT_MODULE_Y));
+            assertEquals("a tank type the build does not carry must leave its line hidden (the screen's texts: "
+                            + carried + ")",
+                    "", moduleTextAt(carried, BIPROPPELLANT_MODULE_X, BIPROPELLANT_MODULE_Y));
+
+            bot().closeScreen();
+        }
+    }
+
+    /** The open screen's module text standing at the given placement, or {@code null} when none does. */
+    private String moduleTextAt(JsonObject screenTexts, int x, int y) {
+        for (JsonElement element : screenTexts.getAsJsonArray("texts")) {
+            JsonObject entry = element.getAsJsonObject();
+            if (entry.get("x").getAsInt() == x && entry.get("y").getAsInt() == y) {
+                return entry.get("text").getAsString();
+            }
+        }
+        return null;
+    }
+
     // ── railgun ───────────────────────────────────────────────────────────────
 
     /**

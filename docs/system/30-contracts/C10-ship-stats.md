@@ -454,6 +454,9 @@ to read a field, an air or a surface from yet, so a TARGETED body is not billed;
 — no field (a space cell), no orbit line, or a pose that cannot be read — the bill says which and shows the
 Δv aboard alone (`FlightBill.NoBody`). What the bill does not model is listed at STAT-46.
 
+Before any of this, the pad builder's screen shows the craft its own design bill, tanks full, no body
+(STAT-50): the same law answering the builder's question rather than the pilot's.
+
 Pinned by `TierTwoCraftFlightModelGroupTest#aCraftToldItCannotClimbBackOutDescendsAnyway`.
 
 ## The tier-1 launch gate — STAT-26..29
@@ -494,13 +497,13 @@ mechanic, warns rather than refuses (STAT-34) and is disabled with `rocketRequir
 The launch asks it at the gravity of the world the craft stands in
 (`entity/EntityRocket.java:2880`). The rocket assembler and the unmanned-vehicle assembler ask
 it of the scanned craft FULL at the gravity of the world they stand in (`canLaunchFullFromHere`,
-`tile/TileRocketAssemblingMachine.java:332`), and refuse a craft it answers no for as `NOENGINES`
-("Not enough thrust!") — rulings 1-3 (`TileRocketAssemblingMachine.java:721`,
+`tile/TileRocketAssemblingMachine.java:361`), and refuse a craft it answers no for as `NOENGINES`
+("Not enough thrust!") — rulings 1-3 (`TileRocketAssemblingMachine.java:754`,
 `TileUnmannedVehicleAssembler.java:382`). The assembler's TWR readout is the same full-tank,
-local-gravity ratio (`getThrustToWeightRatio`, `TileRocketAssemblingMachine.java:337`). So a craft the
+local-gravity ratio (`getThrustToWeightRatio`, `TileRocketAssemblingMachine.java:366`). So a craft the
 assembler builds can launch full from where it was built. A tank with no fluid chosen yet is
 weighed full of the HEAVIEST fluid the fuel registry accepts for it
-(`StatsRocket.withTanksFull`, `:332`; `api/fuel/FuelRegistry.java`): ruling 1 says "full" and leaves the
+(`StatsRocket.withTanksFull`, `:361`; `api/fuel/FuelRegistry.java`): ruling 1 says "full" and leaves the
 fluid open, and only the heaviest makes "built ⇒ launchable full" hold for every fuel the craft can
 take; every shipped fuel has its own density row (INV-WGT-09). The choice is made in one place,
 `WeightEngine#heaviestFluidOf`, which the tier-2 assembler's full-tank weighing reads too (STAT-12). The heaviest-fluid choice and the absence of a
@@ -577,7 +580,7 @@ bell and the retired knobs (2026-10-17).
   `StatsRocket#forecastAscent`, `api/StatsRocket.java:540`): the burn's weight at the height the
   burn is then — pinned through `effectiveGravityMultiplier`, as every weight is — and the coast's
   fall at the height it coasts at, raw; the assembler's own gates and readouts stay at the pad's
-  value, the one height its question is asked at (`tile/TileRocketAssemblingMachine.java:362,432`).
+  value, the one height its question is asked at (`tile/TileRocketAssemblingMachine.java:391,461`).
   A craft that would not reach the line is TOLD so — how high it would get against the
   line — and still launches or builds. So the propellant a rocket needs to reach a height grows with
   its loaded mass as the rocket equation says, and falls as the climb outruns the body's field. The
@@ -714,7 +717,7 @@ electric drive exist; power-drawing families stay on the binary stage); the boos
 HUD (no engine has two regimes). The feed-exit heat of C12
 HEAT-4 does not exist; when it does, it reads the drain and is off with it.
 
-## The bill — STAT-45..49 (tier 2)
+## The bill — STAT-45..50 (tier 2)
 
 STAT-25 made concrete (`ship/control/FlightBill`, `integration/vs/FlightBillSurvey`). **Terms.** **a leg** =
 one stretch of flight the bill follows: the ascent, the landing, the climb back. **the step** = one physics
@@ -783,6 +786,20 @@ the pressure the climb meets, step by step, never a vacuum figure.
   (measured 2026-10-19 at a quarter gee in the overworld's air, the line at Y 255 from a pad at Y 154: the
   bill of six full tanks spends 3 092 kg for 32.3 m/s; a craft carrying 3 401 kg crossed, one carrying
   2 782 kg was told it runs dry at Y 240.6 and turned back at Y 237.8).
+- **STAT-50** `[T][BEH]` **The pad's preview bill is the design bill, tanks full, no body.** A craft
+  standing on the assembler's pad is shown the Δv its tanks-full design buys before it is anything:
+  `FlightBill.withoutBody` over the DESIGN view of the scan's survey, the tanks-full pool, no pose —
+  the figure the builder is owed at assembly time, marked `project` on the screen because no flight
+  has spent anything yet. It is the same law STAT-45 names, composed by the assembler over its own
+  scan and never re-derived by the screen: the number shown is the bill's own total summed over its
+  regimes. REGIONS: `TOTAL`. The other states a scan can leave the line in - UNMETERED (consumption
+  off, STAT-22), NO_REGIMES (nothing the pool feeds) and NO_SHIP (a tier-1 build: no bill, the line
+  hidden; the ascent forecast is its question, STAT-34) - are the bill's own reasons carried by the
+  same line, not regions this clause quantifies. Pinned by
+  `RocketAssemblySmokeTest#theDeltaVTheScreenShowsIsTheFlightLawsDesignBillOfTheSameCraft` (the
+  screen's figure against the law's own composition over the same scan) and, for the line the player
+  reads, `MachineGuiClientGroupTest#clickingScanPutsTheDesignBillAndTankFiguresOnTheRealScreen`.
+  `FlightBill.java:238-240` `[V]`, `TileRocketAssemblingMachine.java:904-921` `[V]`.
 
 ## Status of the tier-2 clauses (read with `ship-flight-model`)
 

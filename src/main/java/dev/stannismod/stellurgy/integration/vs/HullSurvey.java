@@ -123,6 +123,14 @@ public final class HullSurvey {
         return ShipHullMass.frameOfBoxWithTanksFull(world, min, max);
     }
 
+    /**
+     * The propellant pool of the pad's tanks, every one FULL, kg per fluid — the pool a design bill of
+     * the pad's craft spends, the same full tanks {@link #padMassWithTanksFull} weighs.
+     */
+    public static Map<String, Double> padPoolWithTanksFull(World world, BlockPos min, BlockPos max) {
+        return ShipHullMass.fullPoolKg(world, min, max);
+    }
+
     private static void collect(World world, BlockPos pos, List<Actuator> design, List<Actuator> working,
                                 List<BlockPos> tiles) {
         IBlockState state = world.getBlockState(pos);

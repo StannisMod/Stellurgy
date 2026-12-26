@@ -115,6 +115,14 @@ public class TileRocketAssemblingMachine extends TileEntityRFConsumer implements
      * is a snapshot, and the next one replaces it.
      */
     private dev.stannismod.stellurgy.ship.control.ShipReadout tier2Readout = null;
+    /** What the screen's Δv line says of the last scan; see {@link PreviewDeltaVState}. */
+    private PreviewDeltaVState previewDeltaVState = PreviewDeltaVState.NO_SHIP;
+    /** The design bill's total Δv of the last scan's craft, m/s; meaningful only in {@code TOTAL}. */
+    private long previewDeltaVMetersPerSecond;
+    /** The box the last scan walked, tightened to the blocks it found; {@code null} before any scan. */
+    private BlockPos lastScanMin;
+    /** @see #lastScanMin */
+    private BlockPos lastScanMax;
 
     /** Who pressed Scan or Build last; the one player a ship readout is sent to. */
     private java.util.UUID scanRequester = null;
@@ -161,8 +169,29 @@ public class TileRocketAssemblingMachine extends TileEntityRFConsumer implements
     public dev.stannismod.stellurgy.ship.control.ShipReadout tier2Readout() {
         return tier2Readout;
     }
+
+    /** The screen's Δv line state at the last scan, by {@link PreviewDeltaVState} name; READ for probes. */
+    public String previewDeltaVStateName() {
+        return previewDeltaVState.name();
+    }
+
+    /** The design bill's total Δv of the last scan's craft, m/s; meaningful only in state {@code TOTAL}. */
+    public long previewDeltaVMetersPerSecond() {
+        return previewDeltaVMetersPerSecond;
+    }
+
+    /** The box the last scan walked, tightened to the blocks it found; {@code null} before any scan. READ for probes. */
+    public BlockPos lastScanMin() {
+        return lastScanMin;
+    }
+
+    /** @see #lastScanMin */
+    public BlockPos lastScanMax() {
+        return lastScanMax;
+    }
     protected ErrorCodes status;
     private ModuleText thrustText, weightText, fuelText, accelerationText;
+    private ModuleText deltaVText, bipropellantText, oxidizerText, monopropellantText, workingFluidText;
     private int totalProgress;
     private int progress; // How long until scan is finished from 0 -> num blocks
     private int prevProgress; // Used for client/server sync
@@ -527,6 +556,10 @@ public class TileRocketAssemblingMachine extends TileEntityRFConsumer implements
         stats = new StatsRocket(); // reset stats
         scannedFlightComputerPos = null; // reset tier-2 routing state each scan
         tier2Readout = null;
+        previewDeltaVState = PreviewDeltaVState.NO_SHIP; // reset the screen's Δv line with the rest
+        previewDeltaVMetersPerSecond = 0;
+        lastScanMin = null; // and the box a reader of this scan would survey
+        lastScanMax = null;
 
         //if already a rocket exists, output their stats
 
@@ -816,22 +849,30 @@ public class TileRocketAssemblingMachine extends TileEntityRFConsumer implements
         int maxYi = Math.max(actualMaxY, actualMinY);
         int maxZi = Math.max(actualMinZ, actualMaxZ);
 
+        // The box this scan walked, tightened to the blocks it found — the box any later reader of
+        // the scan must survey to answer the same questions of the same craft.
+        lastScanMin = new BlockPos(minXi, minYi, minZi);
+        lastScanMax = new BlockPos(maxXi, maxYi, maxZi);
+
         // A ship's readout: the flight model of the blocks on the pad as the assembled ship will be
         // surveyed, in the field of the world it stands in, but weighed with its rocket fuel tanks FULL —
         // the craft the gate judges (C10 STAT-12). Sent to whoever asked for the scan.
         if (scannedFlightComputerPos != null && status == ErrorCodes.SUCCESS && !world.isRemote) {
-            BlockPos padMin = new BlockPos(minXi, minYi, minZi);
-            BlockPos padMax = new BlockPos(maxXi, maxYi, maxZi);
+            BlockPos padMin = lastScanMin;
+            BlockPos padMax = lastScanMax;
             dev.stannismod.stellurgy.integration.vs.HullSurvey survey =
                     dev.stannismod.stellurgy.integration.vs.HullSurvey.ofBox(world, padMin, padMax);
             dev.stannismod.stellurgy.ship.mass.ShipMassFrame full =
                     dev.stannismod.stellurgy.integration.vs.HullSurvey.padMassWithTanksFull(world, padMin, padMax);
             if (survey != null && full != null) {
-                tier2Readout = dev.stannismod.stellurgy.ship.control.ShipFlightModel.solve(0L,
-                        full, survey.design(), survey.live(),
-                        dev.stannismod.stellurgy.ship.control.ControlFrame.HELM)
+                dev.stannismod.stellurgy.ship.control.ShipFlightModel model =
+                        dev.stannismod.stellurgy.ship.control.ShipFlightModel.solve(0L,
+                                full, survey.design(), survey.live(),
+                                dev.stannismod.stellurgy.ship.control.ControlFrame.HELM);
+                tier2Readout = model
                         .readout(TileAdvancedFlightComputer.localGravity(world, scannedFlightComputerPos))
                         .withPropellant(survey.poolKg(), survey.starved());
+                solvePreviewDeltaV(model, survey, padMin, padMax);
                 sendTier2Readout();
             }
         }
@@ -841,6 +882,42 @@ public class TileRocketAssemblingMachine extends TileEntityRFConsumer implements
             new BlockPos(minXi, minYi, minZi),
             new BlockPos(maxXi, maxYi, maxZi)
         );
+    }
+
+    /**
+     * What the screen's Δv line says of the last scan. {@code NO_SHIP} is every build with no flight
+     * computer (the tier-1 rockets, whose figure is the ascent forecast); the other three are the
+     * design bill's own answers.
+     */
+    enum PreviewDeltaVState {
+        NO_SHIP, UNMETERED, NO_REGIMES, TOTAL
+    }
+
+    /**
+     * The design bill's Δv for the craft standing on the pad: every device aboard over the
+     * tanks-full mass frame, spending the tanks-full pool, with no body below — the craft is not a
+     * ship yet, so there is no pose to climb from, and the figure the builder is owed at assembly
+     * time is what the propellant buys (whether it gets out is the ascent forecast's question, on
+     * the same screen). Runs on the scan's own survey, so it is the flight law's number, not a
+     * second derivation of one.
+     */
+    private void solvePreviewDeltaV(dev.stannismod.stellurgy.ship.control.ShipFlightModel model,
+                                    dev.stannismod.stellurgy.integration.vs.HullSurvey survey,
+                                    BlockPos padMin, BlockPos padMax) {
+        java.util.Map<String, Double> fullPool = survey.metered()
+                ? dev.stannismod.stellurgy.integration.vs.HullSurvey.padPoolWithTanksFull(world, padMin, padMax)
+                : null;
+        dev.stannismod.stellurgy.ship.control.FlightBill bill =
+                dev.stannismod.stellurgy.ship.control.FlightBill.withoutBody(model.design(), fullPool,
+                        dev.stannismod.stellurgy.ship.control.FlightBill.NoBody.NO_POSE);
+        previewDeltaVState = !bill.metered() ? PreviewDeltaVState.UNMETERED
+                : bill.regimes().isEmpty() ? PreviewDeltaVState.NO_REGIMES
+                : PreviewDeltaVState.TOTAL;
+        double total = 0.0D;
+        for (dev.stannismod.stellurgy.ship.control.FlightBill.Regime regime : bill.regimes()) {
+            total += regime.deltaV();
+        }
+        previewDeltaVMetersPerSecond = Math.round(total);
     }
 
     protected void removeReplaceableBlocks(AxisAlignedBB bb) {
@@ -1300,7 +1377,9 @@ public class TileRocketAssemblingMachine extends TileEntityRFConsumer implements
     }
 
     protected void updateText() {
-        if (thrustText == null || weightText == null || fuelText == null || accelerationText == null || errorText == null) {
+        if (thrustText == null || weightText == null || fuelText == null || accelerationText == null || errorText == null
+                || deltaVText == null || bipropellantText == null || oxidizerText == null
+                || monopropellantText == null || workingFluidText == null) {
             return;
         }
         thrustText.setText(isScanning() ? (LibVulpes.proxy.getLocalizedString("msg.rocketbuilder.thrust") + ": ???") : String.format("%s: %.1fkN", LibVulpes.proxy.getLocalizedString("msg.rocketbuilder.thrust"), getThrust() / 1000f));
@@ -1333,6 +1412,59 @@ public class TileRocketAssemblingMachine extends TileEntityRFConsumer implements
             if (!tier2Readout.canHover(design)) {
                 errorText.setText(LibVulpes.proxy.getLocalizedString("msg.rocketbuilder.lowtwr.gui"));
             }
+        }
+
+        updateTankLines();
+        updateDeltaVLine();
+    }
+
+    /** One tank type's line: "label: held/capacity mB", hidden when the build carries no such tank. */
+    private void setTankLine(ModuleText text, String key, FuelType type) {
+        int capacity = getRocketStats().getFuelCapacity(type);
+        if (isScanning()) {
+            text.setText(LibVulpes.proxy.getLocalizedString(key) + ": ???");
+        } else if (capacity > 0) {
+            text.setText(String.format(java.util.Locale.ROOT, "%s: %d/%d mB",
+                    LibVulpes.proxy.getLocalizedString(key), getRocketStats().getFuelAmount(type), capacity));
+        } else {
+            text.setText("");
+        }
+    }
+
+    private void updateTankLines() {
+        setTankLine(bipropellantText, "msg.rocketbuilder.tank.bipropellant", FuelType.LIQUID_BIPROPELLANT);
+        setTankLine(oxidizerText, "msg.rocketbuilder.tank.oxidizer", FuelType.LIQUID_OXIDIZER);
+        setTankLine(monopropellantText, "msg.rocketbuilder.tank.monopropellant", FuelType.LIQUID_MONOPROPELLANT);
+        setTankLine(workingFluidText, "msg.rocketbuilder.tank.workingfluid", FuelType.NUCLEAR_WORKING_FLUID);
+    }
+
+    /**
+     * The design bill's Δv, as the scan solved it: a number for a ship build, the bill's own reason
+     * when it has none to give, and nothing for a build with no flight computer — the ascent forecast
+     * already answers a rocket's question on this same screen.
+     */
+    private void updateDeltaVLine() {
+        if (isScanning()) {
+            deltaVText.setText(LibVulpes.proxy.getLocalizedString("msg.rocketbuilder.dv") + ": ???");
+            return;
+        }
+        PreviewDeltaVState state = world.isRemote ? displayDeltaVState : previewDeltaVState;
+        long value = world.isRemote ? displayDeltaVMetersPerSecond : previewDeltaVMetersPerSecond;
+        switch (state) {
+            case TOTAL:
+                deltaVText.setText(LibVulpes.proxy.getLocalizedString("msg.rocketbuilder.dv")
+                        + String.format(java.util.Locale.ROOT, ": %.0f m/s", (double) value));
+                break;
+            case UNMETERED:
+                deltaVText.setText(LibVulpes.proxy.getLocalizedString("msg.rocketbuilder.dv") + ": "
+                        + LibVulpes.proxy.getLocalizedString("msg.rocketbuilder.dv.unmetered"));
+                break;
+            case NO_REGIMES:
+                deltaVText.setText(LibVulpes.proxy.getLocalizedString("msg.rocketbuilder.dv") + ": "
+                        + LibVulpes.proxy.getLocalizedString("msg.rocketbuilder.dv.none"));
+                break;
+            default:
+                deltaVText.setText("");
         }
     }
 
@@ -1375,6 +1507,13 @@ public class TileRocketAssemblingMachine extends TileEntityRFConsumer implements
         modules.add(fuelText = new ModuleText(8, 52, "", 0xFF22FF22));
         modules.add(accelerationText = new ModuleText(8, 71, "", 0xFF22FF22));
         modules.add(errorText = new ModuleText(5, 84, "", 0xFFFFFF22));
+        // The tanks' own numbers and the design bill, a half-scale column right of the buttons: they
+        // are readouts beside the four full-scale build stats, not build stats themselves.
+        modules.add(bipropellantText = new ModuleText(70, 96, "", 0xFF22FF22, 0.5f));
+        modules.add(oxidizerText = new ModuleText(70, 106, "", 0xFF22FF22, 0.5f));
+        modules.add(monopropellantText = new ModuleText(70, 116, "", 0xFF22FF22, 0.5f));
+        modules.add(workingFluidText = new ModuleText(70, 126, "", 0xFF22FF22, 0.5f));
+        modules.add(deltaVText = new ModuleText(70, 140, "", 0xFF22FF22, 0.5f));
 
         updateText();
 
@@ -1492,6 +1631,12 @@ public class TileRocketAssemblingMachine extends TileEntityRFConsumer implements
             case 14:
                 displayForecastReaches = whole != 0;
                 break;
+            case 15:
+                displayDeltaVMetersPerSecond = whole;
+                break;
+            case 16:
+                displayDeltaVState = PreviewDeltaVState.values()[(int) whole];
+                break;
         }
         updateText();
     }
@@ -1502,6 +1647,9 @@ public class TileRocketAssemblingMachine extends TileEntityRFConsumer implements
     private long displayForecastApex = -1;
     private long displayForecastLine = -1;
     private boolean displayForecastReaches;
+    /** The screen's Δv line, client side: the scan's design bill as the sync slots delivered it. */
+    private PreviewDeltaVState displayDeltaVState = PreviewDeltaVState.NO_SHIP;
+    private long displayDeltaVMetersPerSecond;
 
     /** The full craft's mass flow at its rated thrust, g/s; 0 when its propellant has no exhaust velocity. */
     private long massFlowGramsPerSecondFull() {
@@ -1515,7 +1663,7 @@ public class TileRocketAssemblingMachine extends TileEntityRFConsumer implements
      * mass in kilograms is far wider (one motor is 490 500 N), so each slot travels as
      * {@link ShortWireParts#PARTS} parts on ids {@code slot + part * SYNC_SLOTS}.
      */
-    private static final int SYNC_SLOTS = 15, SYNC_PARTS = ShortWireParts.PARTS;
+    private static final int SYNC_SLOTS = 17, SYNC_PARTS = ShortWireParts.PARTS;
     /** The client's reassembly of each slot from the parts received so far. */
     private final long[] syncReceived = new long[SYNC_SLOTS];
 
@@ -1566,6 +1714,10 @@ public class TileRocketAssemblingMachine extends TileEntityRFConsumer implements
                 return getRocketStats().getFuelCapacity(FuelType.NUCLEAR_WORKING_FLUID);
             case 14:
                 return ascentForecast != null && ascentForecast.reaches ? 1 : 0;
+            case 15:
+                return previewDeltaVMetersPerSecond;
+            case 16:
+                return previewDeltaVState.ordinal();
         }
         return 0;
     }

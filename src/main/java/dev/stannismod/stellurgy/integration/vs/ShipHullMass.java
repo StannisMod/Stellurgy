@@ -135,6 +135,32 @@ final class ShipHullMass {
         return frameOfBox(world, min, max, true);
     }
 
+    /**
+     * The propellant pool those same full tanks hold, kg per fluid: each tank's WHOLE capacity in the
+     * fluid {@link #fullFluidOf} prices its room in, so a design bill spending this pool and the
+     * tanks-full mass frame weighing it are the same full tanks read twice, never two answers about
+     * what "full" means. Empty when no tank on the pad names a fluid.
+     */
+    static java.util.Map<String, Double> fullPoolKg(World world, BlockPos min, BlockPos max) {
+        dev.stannismod.stellurgy.util.WeightEngine table = dev.stannismod.stellurgy.Stellurgy.weights();
+        java.util.Map<String, Double> pool = new java.util.TreeMap<>();
+        for (BlockPos p : BlockPos.getAllInBox(min, max)) {
+            TileEntity tile = world.getTileEntity(p);
+            if (!(tile instanceof dev.stannismod.stellurgy.tile.TileFuelTank)) {
+                continue;
+            }
+            net.minecraftforge.fluids.Fluid fluid =
+                    fullFluidOf((dev.stannismod.stellurgy.tile.TileFuelTank) tile, table);
+            if (fluid != null) {
+                pool.merge(fluid.getName(),
+                        (double) ((dev.stannismod.stellurgy.tile.TileFuelTank) tile).capacityMb()
+                                * table.massPerMillibucket(fluid),
+                        Double::sum);
+            }
+        }
+        return pool;
+    }
+
     @Nullable
     private static ShipMassFrame frameOfBox(World world, BlockPos min, BlockPos max, boolean tanksFull) {
         final double ox = min.getX(), oy = min.getY(), oz = min.getZ();
@@ -209,12 +235,25 @@ final class ShipHullMass {
         dev.stannismod.stellurgy.util.WeightEngine table = dev.stannismod.stellurgy.Stellurgy.weights();
         net.minecraftforge.fluids.FluidStack in = tank.contents();
         int room = tank.capacityMb() - (in == null ? 0 : in.amount);
-        net.minecraftforge.fluids.Fluid fluid = in != null ? in.getFluid()
-                : tank.role() == null ? null : table.heaviestFluidOf(tank.role());
+        net.minecraftforge.fluids.Fluid fluid = fullFluidOf(tank, table);
         if (room > 0 && fluid != null) {
             builder.add(MassContributor.ofBlock(x, y, z, room * table.massPerMillibucket(fluid),
                     MassContributor.Kind.REACTION));
         }
+    }
+
+    /**
+     * The fluid a rocket fuel tank's full room is priced in: the one it already holds, or, holding none,
+     * the heaviest its role accepts. One choice shared by {@link #addRoom} and {@link #fullPoolKg} so the
+     * tanks-full mass frame and the tanks-full propellant pool can never disagree about what "full" means.
+     */
+    @Nullable
+    private static net.minecraftforge.fluids.Fluid fullFluidOf(
+            dev.stannismod.stellurgy.tile.TileFuelTank tank,
+            dev.stannismod.stellurgy.util.WeightEngine table) {
+        net.minecraftforge.fluids.FluidStack in = tank.contents();
+        return in != null ? in.getFluid()
+                : tank.role() == null ? null : table.heaviestFluidOf(tank.role());
     }
 
     /**

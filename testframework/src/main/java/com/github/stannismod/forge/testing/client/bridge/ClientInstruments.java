@@ -192,6 +192,7 @@ public final class ClientInstruments {
         rows.add(new String[]{client + "MachineGuiReading", "energyOnClient", Kind.READ.name()});
         rows.add(new String[]{client + "MachineGuiReading", "scrollOnClient", Kind.READ.name()});
         rows.add(new String[]{client + "MachineGuiReading", "originOnClient", Kind.READ.name()});
+        rows.add(new String[]{client + "MachineGuiReading", "screenTextsOnClient", Kind.READ.name()});
         rows.add(new String[]{client + "ClientDimensions", "stationDimensionOnClient", Kind.READ.name()});
         rows.add(new String[]{client + "ClientTextFields", "coordinateOnClient", Kind.READ.name()});
         rows.add(new String[]{client + "ClientDimensions", "stellurgyRegistryOnClient", Kind.READ.name()});

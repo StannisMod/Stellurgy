@@ -643,7 +643,7 @@ Server e2e: `VSCrossingLeavesNoShipBehindTest`, `VSShipTransitPersistTest` (rest
   (`VSBridge.java:1010`). A second ship or a blockless remnant nearer the probe point is searched or unparked
   instead. The departure parks by name, and a re-cut that finds no ship of its name takes no snapshot.
 - The rocket assembler asks `VSIntegration#builtTier2ShipRefusal` before it hands the craft over
-  (`TileRocketAssemblingMachine.java:860`), so an over-size or past-reach build is refused with the "ship too
+  (`TileRocketAssemblingMachine.java:937`), so an over-size or past-reach build is refused with the "ship too
   large" status for both `TOO_LARGE` and `REACH_EXCEEDED` (engine side in [valkyrienskies](./valkyrienskies.md)).
 
 **Doc drift found while mapping** (code first, doc second)

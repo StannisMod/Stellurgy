@@ -43,8 +43,8 @@ authority** (methodology §7b).
   (`ContainmentEstimate.coverageShortfallUnits` / `isCovered`,
   `api/propulsion/ContainmentEstimate.java:97,105`); a smaller chamber needs fewer units, and the
   shortfall is named in UNITS — an assembly is refused naming how many units short
-  (`TileRocketAssemblingMachine.torchContainmentRefusal`, `tile/TileRocketAssemblingMachine.java:394`;
-  the chain at `:737`). The wall's loading capacity is its WEAKEST unit's,
+  (`TileRocketAssemblingMachine.torchContainmentRefusal`, `tile/TileRocketAssemblingMachine.java:423`;
+  the chain at `:770`). The wall's loading capacity is its WEAKEST unit's,
   `w_cap · min(tier factors)` (`ContainmentEstimate.wallCapacityWattsPerSquareMetre`,
   `api/propulsion/ContainmentEstimate.java:114`) — a wall is a chain, and one weak section is where it
   yields. The tier factor is the emitter tier law's own step, `1 + step·tier`
@@ -126,9 +126,9 @@ authority** (methodology §7b).
 
   A torch on a build with no flight computer is refused assembly — the classic rocket model cannot
   price a power-limited two-regime drive, and flying it on numbers nobody derived is a wrong answer
-  wearing a thrust readout (`tile/TileRocketAssemblingMachine.java:731`, the unmanned assembler
+  wearing a thrust readout (`tile/TileRocketAssemblingMachine.java:764`, the unmanned assembler
   likewise); a torch whose chamber's containment does not hold as a BUILD is refused with the shortfall
-  named (`tile/TileRocketAssemblingMachine.java:737`). `[V]`
+  named (`tile/TileRocketAssemblingMachine.java:770`). `[V]`
 
 ## Configuration
 

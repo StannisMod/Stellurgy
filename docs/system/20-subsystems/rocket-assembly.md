@@ -22,7 +22,7 @@ Physical driver wiring follows C9 and [Ship drivers](ship-drivers.md): the scan 
 pilot seat from an inert AI core, and the assembly links every `FlightComputerLinked` component
 to the hull's own computer. An already seated physical crew member is queued by UUID for seat
 rebinding, just as the player is retained. This is hardware and passenger transport, not behaviour
-selection `[V]` (`TileRocketAssemblingMachine.java:623`, `ShipAssembly.java:34`). The inert-core/seat native
+selection `[V]` (`TileRocketAssemblingMachine.java:656`, `ShipAssembly.java:34`). The inert-core/seat native
 Build-button path and NPC assembly handoff are exercised by `ShipDriversGroupTest` `[T]`.
 
 `ShipAssembly.build` is the common operation for already built structures: all blocks in the
@@ -67,7 +67,7 @@ launch/landing-pad blocks in the tile's facing to size the pad, then scans the p
 for `blockStructureTower` columns to get height; returns `null` unless
 `xSize/zSize ≥ MIN_SIZE(3)` and tower `≥ MIN_SIZE_Y(4)`. Caps at `MAX_SIZE(16)` /
 `MAX_SIZE_Y(128)`. UV override uses a vertical tower cage and caps at `17`/`17`.
-Trigger: GUI scan/build press, load, land. `TileRocketAssemblingMachine.java:702`,
+Trigger: GUI scan/build press, load, land. `TileRocketAssemblingMachine.java:735`,
 `TileUnmannedVehicleAssembler.java:43`.
 
 **MECH-RASM-02 — Block scan → StatsRocket.** `scanRocket` first tightens the pad AABB to
@@ -75,7 +75,7 @@ non-air, calls `verifyScan` (every column floor is a viable pad block), then per
 block accumulates engines and cores into one `RocketEngineTally` (MECH-RASM-10), fuel capacity per
 fuel family, engine & seat locations, drilling power, mass in kg (via `WeightEngine` or `+1` when
 `advancedWeightSystem` off), and detects guidance/satellite tiles. Blacklisted non-replaceable blocks set
-`invalidBlock` and fire `PacketInvalidLocationNotify`. `TileRocketAssemblingMachine.java:336`.
+`invalidBlock` and fire `PacketInvalidLocationNotify`. `TileRocketAssemblingMachine.java:365`.
 
 - **MECH-RASM-03 — Error-code gating.** After accumulation, a single if/else ladder picks the
 verdict: `INVALIDBLOCK` → `FLUIDINFUELTANKS` (a rocket's fuel tank holds fluid, INV-RASM-15; the UV
@@ -92,7 +92,7 @@ root — `TileUnmannedVehicleAssembler#hasEnoughFuelUnmanned` computes the drain
 pinned by `StationDeployedFuelBudgetTest`.
 `TileRocketAssemblingMachine#scanRocket`, `TileUnmannedVehicleAssembler#scanRocket` `[V]`.
 **`NOENGINES` asks the launch gate (C10 STAT-29)**: `getThrust() <= 0 ||
-!canLaunchFullFromHere()` (`TileRocketAssemblingMachine.java:652`, `TileUnmannedVehicleAssembler.java:388`),
+!canLaunchFullFromHere()` (`TileRocketAssemblingMachine.java:685`, `TileUnmannedVehicleAssembler.java:388`),
 where `canLaunchFullFromHere()` (`:276-278`) is `StatsRocket#canLaunch` on the scanned craft with its
 tanks FULL (`StatsRocket#withTanksFull`) at the gravity of the world the assembler stands in
 (`getGravityMultiplier` `:310`). It is not `getNeededThrust()` (`weight × minLaunchTWR`, strict, dry
@@ -114,7 +114,7 @@ eventual fuel.
 sets `totalProgress = buildSpeedMultiplier * volume/10`; `performFunction` (an RF op costing
 `ENERGYFOROP`) ticks `progress` up to `totalProgress*MAXSCANDELAY`, then runs `scanRocket`
 or `assembleRocket` on the server and resets. Energy-starved server pushes a `PacketMachine`
-id 2 sync. `TileRocketAssemblingMachine.java:289`, `:924`.
+id 2 sync. `TileRocketAssemblingMachine.java:318`, `:1001`.
 
 **MECH-RASM-05 — Assemble (world → entity).** `assembleRocket` re-scans, requires
 `status==SUCCESS`, normalizes/guards the AABB (`FAIL_CUT` on degenerate), removes
@@ -122,7 +122,7 @@ replaceable blacklisted blocks, `StorageChunk.cutWorldBB` to lift the blob, spaw
 `EntityRocket` centred on the tight AABB, syncs via `PacketEntity`, links infrastructure,
 sets `FINISHED`, and rescans. UV override spawns `EntityStationDeployedRocket`, sets
 `forwardDirection`/`launchDirection=DOWN`, and rotates engine blocks to face forward.
-`TileRocketAssemblingMachine.java:636`, `TileUnmannedVehicleAssembler.java:104`.
+`TileRocketAssemblingMachine.java:669`, `TileUnmannedVehicleAssembler.java:104`.
 
 **MECH-RASM-06 — Blob capture / cut.** `StorageChunk.copyWorldBB` shrinks the box to
 non-air, copies block+meta into 3-D arrays, deep-copies each tile via NBT (coords rebased
@@ -156,7 +156,7 @@ surface wear state for the flight/GUI. `StorageChunk.java:796`, `:909`, `:954`.
 **MECH-RASM-14 — Infrastructure linking.** `onLinkComplete` registers an `IInfrastructure`
 within 15 blocks into `blockPos` and links any rocket on the pad; `onLoad`, `update`
 (retry loop, ≤15 tries), and `onRocketLand` (`@SubscribeEvent`) re-link and mark rockets to
-monitoring stations. `TileRocketAssemblingMachine.java:1208`, `:1279`, `:1373`.
+monitoring stations. `TileRocketAssemblingMachine.java:1285`, `:1356`, `:1505`.
 
 **MECH-RASM-11 — Blob rotation.** `rotateBy` remaps block/meta arrays and tile positions for
 a facing (used when the SD assembler orients its descending rocket / entity load).
@@ -170,10 +170,10 @@ list-mutated, to avoid render-thread `ConcurrentModificationException`).
 
 **MECH-RASM-13 — a ship is not gated like a rocket.** A build with an
 Advanced Flight Computer skips the tier-1 biprop-tank, COMBINEDTHRUST, NOENGINES and NOFUEL checks
-(`TileRocketAssemblingMachine.java:697,721`) `[V]`; its scan surveys the blocks on the pad into a ship
-readout (`ship-flight-model`) and sends it to whoever pressed Scan/Build (`:740`) `[V]`. If its
+(`TileRocketAssemblingMachine.java:730,754`) `[V]`; its scan surveys the blocks on the pad into a ship
+readout (`ship-flight-model`) and sends it to whoever pressed Scan/Build (`:773`) `[V]`. If its
 holdable upward thrust is below its weight in the local field, the first assemble WARNS (chat + GUI
-line) and remembers the TWR; a press on the same build (same TWR) assembles it (`:827`) `[V]`. A
+line) and remembers the TWR; a press on the same build (same TWR) assembles it (`:865`) `[V]`. A
 rocket keeps its hard refusal. e2e owed.
 
 **MECH-RASM-15 — Block damage travels with the blob.** `copyWorldBB` harvests the box's damage
@@ -208,13 +208,31 @@ price — and, in the pad builder, `NOCONTAINMENT` when the chamber the torch's 
 close its coverage shortfall, the log naming the shortfall in units a player can place. The
 station-deployed assembler refuses any torch outright: it flies the classic model. Both verdicts
 are appended at the enum's tail, so no saved ordinal moves (State & persistence).
-`TileRocketAssemblingMachine.java:731-741`, `TileUnmannedVehicleAssembler.java:353-357` `[V]`. The
+`TileRocketAssemblingMachine.java:764-774`, `TileUnmannedVehicleAssembler.java:353-357` `[V]`. The
 chamber's geometry and coverage law is C32's, not this subsystem's.
+
+- **MECH-RASM-18 — the screen's design bill and tank lines.** Beside the four build stats, the pad
+builder's screen carries a half-scale column of its own: the tank lines — one per fuel type the
+build has capacity for, `label: held/capacity mB` off the scan's own stats, hidden for a type with
+no capacity — and the Δv line, the design bill's total for the craft standing on the pad, marked
+`project` because the craft is not a ship yet and the figure is what its propellant would buy, not
+what any flight has spent. The bill is the flight law's own composition over the scan's survey
+(C10 STAT-50), never re-derived by the screen; the four states a scan can leave the line in are
+NO_SHIP (a tier-1 build — the ascent forecast answers its question, MECH-RASM-03), UNMETERED,
+NO_REGIMES and TOTAL, and a pass in flight shows `???` beside each line as it does beside the build
+stats. The figures ride the screen's sync slots to every viewer of the open screen (slot 15 the
+total, slot 16 the state), not only to the player who asked for the scan.
+`TileRocketAssemblingMachine.java:904-921` (the bill), `:1421-1439` (tank lines), `:1446-1469` (the
+Δv line), `:1512-1516` (the column), `:1634-1639` and `:1717-1721` (the sync slots) `[V]`. Pinned
+by `RocketAssemblySmokeTest#theDeltaVTheScreenShowsIsTheFlightLawsDesignBillOfTheSameCraft` (the
+figure is the law's, held against an independent composition over the same scan) and
+`MachineGuiClientGroupTest#clickingScanPutsTheDesignBillAndTankFiguresOnTheRealScreen` (the lines
+the player reads, through the client's half of the sync).
 
 ## State & persistence
 
-Assembler-tile keys (`TileRocketAssemblingMachine.writeToNBT` / `readFromNBT`, `:812` / `:850`) and `StorageChunk` blob keys
-(`:640` / `:685`, embedded in the `EntityRocket` NBT): see `C1-nbt-persistence` (rocket-assembly). Notes: `status` is
+Assembler-tile keys (`TileRocketAssemblingMachine.writeToNBT` / `readFromNBT`, `:845` / `:927`) and `StorageChunk` blob keys
+(`:673` / `:718`, embedded in the `EntityRocket` NBT): see `C1-nbt-persistence` (rocket-assembly). Notes: `status` is
 `ErrorCodes.ordinal()` — there is no migration, so reordering the enum silently reassigns saved verdicts, and a missing key
 reads 0 = SUCCESS; `pwr`, `tik` and `id` are network-only (id 2/3 sync), never persisted; `scanTotalBlocks` ≤ 0 means idle.
 `StorageChunk.mass` is the cached blob mass in kg, re-computed on scan but persisted as a `float` `[A]`; block data is indexed
@@ -236,9 +254,9 @@ holds the blob's block-damage stages (MECH-RASM-15), absent ⇒ an undamaged blo
 - **INV-RASM-02 [T][BEH]** A valid pad structure assembles to a spawned entity with a positive-axis
   storage chunk whose `storageChunkSize == sx*sy*sz`. `RocketAssemblySmokeTest.java:56`. Pinned by `RocketAssemblySmokeTest#fixtureRocketAssemblesToLiveEntity`, `RocketAssemblySmokeTest#rocketStorageChunkMatchesScanFootprint`.
 - **INV-RASM-03 [T][BEH]** `scanRocket` gives a structure with no engine the `NOENGINES` verdict
-  (`TileRocketAssemblingMachine.java:722`), and such a structure is not assembled. That
+  (`TileRocketAssemblingMachine.java:755`), and such a structure is not assembled. That
   `assembleRocket` itself also refuses any verdict other than `SUCCESS` is `[V]`
-  (`TileRocketAssemblingMachine.java:642`): the test's assemble path refuses on the scan verdict
+  (`TileRocketAssemblingMachine.java:675`): the test's assemble path refuses on the scan verdict
   before `assembleRocket` runs. Pinned by `RocketAssemblySmokeTest#invalidRocketMissingEngineFailsAssemblyWithReason`.
 - **INV-RASM-04 [T][BEH]** The pad assembler spawns `EntityRocket` (never
   `EntityStationDeployedRocket`); the UV assembler spawns `EntityStationDeployedRocket`.
@@ -268,7 +286,7 @@ holds the blob's block-damage stages (MECH-RASM-15), absent ⇒ an undamaged blo
   `RocketAssemblySmokeTest#aRecordInACapturedJukeboxLeavesNoCopyOnThePad` (the kill alone).
 - **INV-RASM-11 [T][BEH]** Biprop engines gate assembly on BOTH bipropellant and oxidizer capacity
   (`NOFUEL` otherwise), but only when `rocketRequireFuel` is on.
-  `TileRocketAssemblingMachine#scanRocket` (`:726`, `:731`). The physical-reactant capacity gate is
+  `TileRocketAssemblingMachine#scanRocket` (`:759`, `:764`). The physical-reactant capacity gate is
   separate from the rocket's climb-range requirement. Pinned regions are the complete tank combination
   in `RocketAssemblySmokeTest#aBipropellantCraftCarryingOxidizerTooPassesTheFuelGate` and all four
   propellant/oxidizer tank combinations with the flag on and off in
@@ -276,7 +294,7 @@ holds the blob's block-damage stages (MECH-RASM-15), absent ⇒ an undamaged blo
 - **INV-RASM-12 [A][BEH]** A structure flies with the stats its assembler showed: the scan on the pad
   tile, on the UV tile and `StorageChunk.recalculateStats` on the assembled craft agree for the same
   blocks. They are three implementations with nothing shared, so only a test holds them together.
-  `StorageChunk.java:207`, `TileRocketAssemblingMachine.java:578`, `TileUnmannedVehicleAssembler.java:298`.
+  `StorageChunk.java:207`, `TileRocketAssemblingMachine.java:611`, `TileUnmannedVehicleAssembler.java:298`.
   The pad tile against `recalculateStats` is pinned by
   `RocketAssemblySmokeTest#theRocketAssemblersShownStatsAreTheStatsTheBuiltRocketComputes` (one structure).
   The UV tile disagrees on seats [V]: its scan reads the WORLD block above a seat, which under the UV
@@ -308,7 +326,7 @@ holds the blob's block-damage stages (MECH-RASM-15), absent ⇒ an undamaged blo
 
 ## Failure modes & edge cases
 
-- `scanRocket` returning `null` on the ALREADY_ASSEMBLED fast path (`:352`) or UV incomplete
+- `scanRocket` returning `null` on the ALREADY_ASSEMBLED fast path (`:381`) or UV incomplete
   path (`TileUnmannedVehicleAssembler.java:187`) — callers must null-check before build.
 - Degenerate/inverted AABB ⇒ `FAIL_CUT`; `cutWorldBB` wrapped in `try/catch(Throwable)` to
   survive `NegativeArraySizeException` (`:658`). UV's catch silently `return`s without a
@@ -328,12 +346,12 @@ holds the blob's block-damage stages (MECH-RASM-15), absent ⇒ an undamaged blo
   **Partly resolved**: the engine and core leg is one `RocketEngineTally` (MECH-RASM-10); tanks,
   seats, drills and mass are still accumulated three times.
 - `status` is persisted by `ErrorCodes.ordinal()`
-  (`TileRocketAssemblingMachine.java:820`/`:858`) with no migration; reordering/inserting an
+  (`TileRocketAssemblingMachine.java:858`/`:935`) with no migration; reordering/inserting an
   enum constant reassigns every saved verdict, and a missing `status` key reads back as
   ordinal 0 = `SUCCESS` instead of `UNSCANNED`.
 - `TileUnmannedVehicleAssembler.assembleRocket` catches a
   cut failure and `return`s without setting `ErrorCodes.FAIL_CUT`
-  (`TileUnmannedVehicleAssembler.java:119`), unlike the parent (`:659`), so the GUI shows a
+  (`TileUnmannedVehicleAssembler.java:119`), unlike the parent (`:692`), so the GUI shows a
   stale status after a failed UV build.
 - `StorageChunk.isAirBlock` (`:817`) checks only
   the upper array bound; a negative `BlockPos` from any `IBlockAccess` consumer throws

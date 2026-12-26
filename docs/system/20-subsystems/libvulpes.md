@@ -550,7 +550,7 @@ and vanilla `TileEntity.java:36-39` read; the resulting key was not printed in a
   energy and build progress from no client at all (`network/PacketSenderCheck.java:99-102`,
   `inventory/ContainerModular.java:57-59`; host `TileStationGravityController.java:289-304`,
   `TileStationAltitudeController.java:265`, `TileStationOrientationController.java:239`,
-  `TileRocketAssemblingMachine.java:1256-1272`, `TileWarpController.java:558-560`; MECH-LVP-12). Pinned by
+  `TileRocketAssemblingMachine.java:1333-1349`, `TileWarpController.java:558-560`; MECH-LVP-12). Pinned by
   `ClientPacketSenderServerGroupTest#aStationControllerTakesATargetOnlyFromItsOwnOpenScreen`,
   `…#anAssemblerTakesNoStateFromAClientAndItsButtonsOnlyFromItsScreen`,
   `…#aWarpMonitorTakesADestinationOnlyFromItsOpenScreen`.

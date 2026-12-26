@@ -58,7 +58,7 @@ order with nobody at the stick (`ship/guidance/`, ship-guidance), which publishe
   tree, as does the `ShipMassSource` port that returns the frame.
   The crew walk takes a copy of the world's entity population: its carried-state queries can load
   chunks through `Entity.isInLava`, whose block reads bring persisted entities into that same world
-  list (`integration/vs/ShipHullMass.java:197-215`). A newly loaded body can enter the next round.
+  list (`integration/vs/ShipHullMass.java:223-241`). A newly loaded body can enter the next round.
 - **MECH-SFM-02 — the write seam.** `ShipNamed` ASSEMBLED/PASTED compares then writes; LOADED writes
   without comparing; the AFC's round writes content+crew every `MASS_ROUND_TICKS` (`tunable`, phased
   by ship id) (`integration/vs/ShipMassTrigger.java`, `tile/TileAdvancedFlightComputer.java:1373`,
@@ -128,7 +128,7 @@ order with nobody at the stick (`ship/guidance/`, ship-guidance), which publishe
 - **MECH-SFM-09 — readout channels.** Pilot-seat occupant and open-console viewers get
   `PacketShipReadout` on a new revision, and the live slice at most every `READOUT_PUSH_TICKS`
   (`tile/TileAdvancedFlightComputer.java:1701`) `[V]`; the assembler sends its scan readout to whoever pressed Scan/Build
-  (`TileRocketAssemblingMachine.java:740`) `[V]`.
+  (`TileRocketAssemblingMachine.java:773`) `[V]`.
 - **MECH-SFM-11 — consumption** (C10 STAT-38..44). Metered (`rocketRequireFuel`), the survey measures the
   pool in the holders aboard — the rocket fuel tanks it was built with among them (`TileFuelTank`, STAT-44)
   — and puts each working drive into LIVE at the one regime it is fed (the least-force regime while several
@@ -299,7 +299,7 @@ order with nobody at the stick (`ship/guidance/`, ship-guidance), which publishe
   chunk at the hull's border stays on disk through the read. FOR:
   MECH-SFM-02's authoritative mass recompute must finish rather than leave the old physics mass in
   place after a failed read, and must not spend its round pulling disk chunks in. [V]
-  `integration/vs/ShipHullMass.java:228-268`.
+  `integration/vs/ShipHullMass.java:267-307`.
   Pinned by `TierTwoCraftFlightModelGroupTest#aCrewMassReadLeavesASavedEntityChunkOnDisk`.
 
 - **INV-SFM-21** `[T][SYS]` A round the flight computer runs on a period is phased by the ship's own

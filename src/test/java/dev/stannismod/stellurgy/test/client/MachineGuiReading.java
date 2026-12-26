@@ -52,4 +52,31 @@ public final class MachineGuiReading {
         }
         return result.toString();
     }
+
+    /**
+     * Every text line the open modular screen carries, with each module's placement: the strings the
+     * screen actually renders, read off the client's own module objects after the container's sync
+     * has set them — what a player standing at the machine would read.
+     */
+    static String screenTextsOnClient() {
+        if (!(Minecraft.getMinecraft().currentScreen instanceof GuiModular)) {
+            throw new IllegalStateException("no modular screen");
+        }
+        GuiModular gui = (GuiModular) Minecraft.getMinecraft().currentScreen;
+        com.google.gson.JsonArray texts = new com.google.gson.JsonArray();
+        for (ModuleBase module : gui.modules()) {
+            if (module instanceof dev.stannismod.stellurgy.libvulpes.inventory.modules.ModuleText) {
+                dev.stannismod.stellurgy.libvulpes.inventory.modules.ModuleText text =
+                        (dev.stannismod.stellurgy.libvulpes.inventory.modules.ModuleText) module;
+                JsonObject entry = new JsonObject();
+                entry.addProperty("x", module.offsetX);
+                entry.addProperty("y", module.offsetY);
+                entry.addProperty("text", text.getText());
+                texts.add(entry);
+            }
+        }
+        JsonObject result = new JsonObject();
+        result.add("texts", texts);
+        return result.toString();
+    }
 }

@@ -6,6 +6,7 @@ import dev.stannismod.stellurgy.test.*;
 import dev.stannismod.stellurgy.test.contract.LegacyWitness;
 import dev.stannismod.stellurgy.test.contract.RedWitness;
 import dev.stannismod.stellurgy.test.contract.Pins;
+import dev.stannismod.stellurgy.test.contract.Regions;
 import dev.stannismod.stellurgy.test.contract.RedWitness;
 import org.junit.After;
 import org.junit.Test;
@@ -680,6 +681,60 @@ public class RocketAssemblySmokeTest extends AbstractSharedServerTest {
         assertEquals("the stats the assembler showed before the build must be the stats the built rocket"
                 + " computes for itself from the same blocks (before: " + before + " | after: " + after + ")",
                 shownStats(before), shownStats(after));
+    }
+
+    /**
+     * MECH-RASM-18, the server half: the Δv the assembler's screen shows for a scanned tier-2 build
+     * is the flight law's own design bill of that same craft — composed a second time, over the
+     * scan's own box, from the pieces the law gives the flight computer — never a figure the screen
+     * derives for itself.
+     *
+     * <p>The two readings share the law, the box, and nothing else. The screen's is the tile's own,
+     * read after the scan's pass ended; the law's is {@code assembler bill}, which surveys the
+     * scan's box and solves the bill without reading any field the screen draws from, so agreement
+     * between them is the wiring and nothing else. The state must be TOTAL with a number regimes
+     * back: a both-zero agreement would hold nothing together, and the region guard refuses it.</p>
+     *
+     * <p>Regions NOT visited: UNMETERED ({@code rocketRequireFuel} off — the consumption switch's
+     * own tests cover that side), NO_REGIMES (a build none of whose devices the pool feeds),
+     * NO_SHIP (a tier-1 build, whose screen line is hidden because the ascent forecast answers its
+     * question), and the tank lines, which the machine-GUI client group reads off the real screen.</p>
+     */
+    @Pins({"MECH-RASM-18", "STAT-50"})
+    @Regions(of = "STAT-50", value = {"TOTAL"})
+    @RedWitness(member = "TileRocketAssemblingMachine#solvePreviewDeltaV",
+            note = "fed the design bill the LIVE pool - the pad craft's tanks as they stand, empty - instead of the tanks-full pool the figure is owed",
+            fails = "expected:<647> but was:<0>", on = "2026-12-26")
+    @Test
+    public void theDeltaVTheScreenShowsIsTheFlightLawsDesignBillOfTheSameCraft() throws Exception {
+        // Arranged: fuel required. The harness server ships with consumption unmetered, and an
+        // unmetered bill has no number to hold anything to - that side is the switch's own tests'.
+        try (ConfigFlag metered = ConfigFlag.set(commands(), "rocketRequireFuel", true)) {
+            FixtureSite site = site();
+            int[] builder = RocketFixture.placeAt(site, c -> arrange(c).raw(),
+                    "with-advanced-flight-computer", 2, 10,
+                    "the tier-2 craft whose scan's screen figure this scenario holds up to the flight law");
+            Events log = log();
+
+            long scanned = log.markInstrumented();
+            press(site.dim, builder, SCAN_PACKET);
+            awaitPassEnd(log, scanned, builder, false, "the scan of the tier-2 craft ends");
+            Reply screen = assemblerState(site.dim, builder);
+            requireArranged("the tier-2 craft must scan clean so its design bill is solved: " + screen,
+                    "SUCCESS".equals(screen.text("status")));
+            Reply law = read("stellurgytest assembler bill " + site.dim + " " + xyz(builder))
+                    .requireOk("the flight law's own design bill of the scanned craft is read");
+
+            requireArranged("the scanned craft must have a bill worth showing - a state with no number, or"
+                            + " a number no regime backs, would be a both-sides-zero agreement that holds"
+                            + " nothing together (screen: " + screen + " | law: " + law + ")",
+                    "TOTAL".equals(screen.text("deltaVState"))
+                            && law.integer("regimes") > 0
+                            && law.longInteger("totalMetersPerSecond") > 0);
+            assertEquals("the \u0394v the screen shows must be the flight law's design bill of the same craft,"
+                            + " tanks full, no body below (screen: " + screen + " | law: " + law + ")",
+                    law.longInteger("totalMetersPerSecond"), screen.longInteger("deltaV"));
+        }
     }
 
     /**

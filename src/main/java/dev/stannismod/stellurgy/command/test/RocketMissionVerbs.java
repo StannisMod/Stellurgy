@@ -1556,8 +1556,9 @@ final class RocketMissionVerbs {
             // /stellurgytest assembler state <dim> <x> <y> <z> — READ: what an assembler (rocket or
             // unmanned) holds right now, read off the tile without calling anything that decides: its
             // verdict (`status`, by name), whether it holds a pad box (`canScan`) and is in a pass
-            // (`isScanning`), and the stats its screen shows, from the stats object the scan or the
-            // rescan filled. Every field in every state; a stat the scan never set reads 0.
+            // (`isScanning`), the stats its screen shows, from the stats object the scan or the
+            // rescan filled, and the screen's Δv line (`deltaVState` by name, `deltaV` in m/s) as the
+            // scan solved it. Every field in every state; a stat the scan never set reads 0.
             int dim = ProbeShared.parseIntOr(args[1], Integer.MIN_VALUE);
             int x = ProbeShared.parseIntOr(args[2], 0), y = ProbeShared.parseIntOr(args[3], 0), z = ProbeShared.parseIntOr(args[4], 0);
             net.minecraft.world.WorldServer world = server.getWorld(dim);
@@ -1584,6 +1585,8 @@ final class RocketMissionVerbs {
                     .append(",\"drillingPower\":").append(stats.getDrillingPower())
                     .append(",\"seats\":").append(stats.getNumPassengerSeats())
                     .append(",\"engines\":").append(stats.getEngineLocations().size())
+                    .append(",\"deltaVState\":\"").append(builder.previewDeltaVStateName())
+                    .append("\",\"deltaV\":").append(builder.previewDeltaVMetersPerSecond())
                     .append(",\"fuel\":{");
             boolean first = true;
             for (FuelRegistry.FuelType type : FuelRegistry.FuelType.values()) {
@@ -1594,7 +1597,61 @@ final class RocketMissionVerbs {
             ProbeShared.send(sender, out.append("}}").toString());
             return;
         }
-        ProbeShared.send(sender, "{\"error\":\"unknown assembler subcommand — try pad-bounds <dim> <x> <y> <z> | nbt-roundtrip <dim> <x> <y> <z> [dropStatus|setStatus=<int>] | state <dim> <x> <y> <z>\"}");
+        if (args.length >= 5 && "bill".equalsIgnoreCase(args[0])) {
+            // /stellurgytest assembler bill <dim> <x> <y> <z> — READ: the flight law's own design bill
+            // of the craft the last scan walked, composed here from the law's pieces over that scan's
+            // own box, without reading any field the screen's Δv line is drawn from — so a test can
+            // hold the screen's figure and the law's answer together. Nothing is mutated: the survey
+            // and the solve are the same reads the scan itself made, taken again.
+            int dim = ProbeShared.parseIntOr(args[1], Integer.MIN_VALUE);
+            int x = ProbeShared.parseIntOr(args[2], 0), y = ProbeShared.parseIntOr(args[3], 0), z = ProbeShared.parseIntOr(args[4], 0);
+            net.minecraft.world.WorldServer world = server.getWorld(dim);
+            if (world == null) {
+                ProbeShared.send(sender, "{\"error\":\"world not loaded\",\"dim\":" + dim + "}");
+                return;
+            }
+            TileEntity tile = world.getTileEntity(new BlockPos(x, y, z));
+            if (!(tile instanceof dev.stannismod.stellurgy.tile.TileRocketAssemblingMachine)) {
+                ProbeShared.send(sender, "{\"error\":\"not a rocket assembling machine\",\"tile\":\""
+                        + (tile == null ? "null" : tile.getClass().getName()) + "\"}");
+                return;
+            }
+            dev.stannismod.stellurgy.tile.TileRocketAssemblingMachine builder =
+                    (dev.stannismod.stellurgy.tile.TileRocketAssemblingMachine) tile;
+            if (builder.lastScanMin() == null || builder.lastScanMax() == null) {
+                ProbeShared.send(sender, "{\"error\":\"no scan yet\",\"hint\":\"press the screen's Scan first\"}");
+                return;
+            }
+            BlockPos min = builder.lastScanMin();
+            BlockPos max = builder.lastScanMax();
+            dev.stannismod.stellurgy.integration.vs.HullSurvey survey =
+                    dev.stannismod.stellurgy.integration.vs.HullSurvey.ofBox(world, min, max);
+            dev.stannismod.stellurgy.ship.mass.ShipMassFrame full =
+                    dev.stannismod.stellurgy.integration.vs.HullSurvey.padMassWithTanksFull(world, min, max);
+            if (survey == null || full == null) {
+                ProbeShared.send(sender, "{\"error\":\"the last scan's box holds nothing to survey\"}");
+                return;
+            }
+            dev.stannismod.stellurgy.ship.control.ShipFlightModel model =
+                    dev.stannismod.stellurgy.ship.control.ShipFlightModel.solve(0L,
+                            full, survey.design(), survey.live(),
+                            dev.stannismod.stellurgy.ship.control.ControlFrame.HELM);
+            java.util.Map<String, Double> pool = survey.metered()
+                    ? dev.stannismod.stellurgy.integration.vs.HullSurvey.padPoolWithTanksFull(world, min, max)
+                    : null;
+            dev.stannismod.stellurgy.ship.control.FlightBill bill =
+                    dev.stannismod.stellurgy.ship.control.FlightBill.withoutBody(model.design(), pool,
+                            dev.stannismod.stellurgy.ship.control.FlightBill.NoBody.NO_POSE);
+            double total = 0.0D;
+            for (dev.stannismod.stellurgy.ship.control.FlightBill.Regime regime : bill.regimes()) {
+                total += regime.deltaV();
+            }
+            ProbeShared.send(sender, "{\"ok\":true,\"metered\":" + bill.metered()
+                    + ",\"regimes\":" + bill.regimes().size()
+                    + ",\"totalMetersPerSecond\":" + Math.round(total) + "}");
+            return;
+        }
+        ProbeShared.send(sender, "{\"error\":\"unknown assembler subcommand — try pad-bounds <dim> <x> <y> <z> | nbt-roundtrip <dim> <x> <y> <z> [dropStatus|setStatus=<int>] | state <dim> <x> <y> <z> | bill <dim> <x> <y> <z>\"}");
     }
 
 

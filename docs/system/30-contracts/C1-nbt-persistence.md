@@ -199,7 +199,7 @@ station destination or an asteroid chip names, `TileGuidanceComputer.java:551-55
 
 **rocket-assembly** — `TileRocketAssemblingMachine`: `id`, `status`, `building`, `bb`, `bytes`(via),
 `minX`/`minY`/`minZ`, `maxX`/`maxY`/`maxZ` (the scanned rocket's bounding box, doubles,
-`TileRocketAssemblingMachine.java:1075-1079` write, `:1120-1121` read), `pwr`, `tik`, `scanTime`, `scanTotalBlocks`,
+`TileRocketAssemblingMachine.java:1152-1156` write, `:1197-1198` read), `pwr`, `tik`, `scanTime`, `scanTotalBlocks`,
 `infrastructureLocations`. `StorageChunk` (own compound + per-tile sub-tags): `id`, `mass` (kg),
 `xSize`/`ySize`/`zSize`, `idList`, `metaList`, `tiles`, `hasServiceMonitor`, `x`/`y`/`z` (cells),
 `damageLayer` (the blob's block-damage stages, written by `DamageLayer`; absent = an undamaged blob).
