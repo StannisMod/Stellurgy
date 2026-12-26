@@ -200,12 +200,14 @@ snapshot; this document is the authority** (methodology §7b).
   `matterSystematic` but never enter `record.value()`. `ComparatorModelTest#readingMatchesAnalyticLawAndOmitsMatterFromValue`.
   FOR: C33's DIFF-1 law and DIFF-4 amplitudes with DIFF-6's matter budget. The reduction subtracts the classical tidal projection of the apparatus; folding it into `y` would double-count it downstream.
 - **CMP-20 [SYS][T] Record conditions state regressors, build and window with exact vs unquantified
-  uncertainty** Every recorded comparator record carries exactly six conditions: `X_g` (unit
-  `s^-4 m^-2`), `X_e` (`T^2 m^-2`), `matterSystematic` (`s^-2`) and `classicalAxialTidal` (`s^-2`)
-  with their computed values and ABSENT uncertainty (model-derived, error unstated — never zero);
+  uncertainty** Every recorded comparator record carries exactly seven conditions: `X_g` (unit
+  `s^-4 m^-2`), `X_e` (`T^2 m^-2`), `matterSystematic` (`s^-2`), `classicalAxialTidal` (`s^-2`) and
+  `systematicFloor` (`s^-2`, the leak fraction's dwell-independent floor
+  `leakFraction/(1+isolationUnits)·|classicalAxialTidal|`, `ComparatorModel.java:269,301-302`) with
+  their computed values and ABSENT uncertainty (model-derived, error unstated — never zero);
   `baseline` (`m`) with the measured arm separation and `dwell` (`s`) with the window length in
   seconds, both with uncertainty present and equal to `0` (exact build/command settings). `ComparatorModelTest#recordConditionsCarryExactAndUnquantifiedSemantics`.
-  FOR: C33's DIFF-6 budget terms alongside DIFF-1's regressors. Unquantified and exact are distinct facts to a reduction (`C33`/held-measurements condition semantics), so an unstated uncertainty must never be written as zero.
+  FOR: C33's DIFF-6 budget terms alongside DIFF-1's regressors. Unquantified and exact are distinct facts to a reduction (`C33`/held-measurements condition semantics), so an unstated uncertainty must never be written as zero; the floor condition is what lets the reduction split a row's stated uncertainty into its random and systematic parts (CMP-31) without re-deriving the build it was taken on.
 - **CMP-21 [SYS][T] Engineered-source controls refuse before any environment query**
   `ComparatorModel.read` under `REVERSED_CURRENT` or `DUMMY_LOAD` returns `UNSUPPORTED_CONTROL` with
   `record() == null`, a non-empty reason, `signalState() == NO_READING` and NaN residual, without
@@ -326,6 +328,74 @@ snapshot; this document is the authority** (methodology §7b).
   separation
   Pinned by `ComparatorModelTest#outcomeExposesRegressorsOnRecordedAndOverRangeButNotRefusal`.
 
+- **CMP-31 [SYS][T] The reduction is a weighted least-squares fit over the random variance, with the
+  systematic span projected out and the estimate's own propagation stated**
+  `ResponseCoefficientReduction.reduce` (`ResponseCoefficientReduction.java:294`) fits
+  `y = A_g X_g + A_e X_e` (C33's DIFF-1) over the raw `gravityGradient` records in the evidence: one
+  row per record whose four condition values (`X_g`, `X_e`, `classicalAxialTidal`,
+  `systematicFloor`) are present — rows of another kind or quantity, rows missing a condition and
+  rows with no random variance below the systematic floor are skipped, each cause counted and
+  announced (`ResponseCoefficientReduction.java:322-353`). Weights are `1/rVar` with
+  `rVar = uncertainty² − systematicFloor²` — Gauss–Markov on the random part alone, the systematic
+  being modelled rather than averaged away — and the nuisance span
+  `{1, sign(tAxial)·systematicFloor}` (`ResponseCoefficientReduction.java:401`), the translation the
+  classical tidal background imposes on any build, is projected out of the regressors and the data
+  together with the held couplings' contribution (`ResponseCoefficientReduction.java:428`). The
+  stated sigma is the propagated uncertainty of the estimate actually made: each row's estimator
+  weight — measured by perturbing that row's value alone and reading the estimate's response —
+  enters as `weight²·rVar`. Repetition, the same placement measured in more windows, leaves the
+  estimate unchanged and divides the random part of sigma by the square root of the window count.
+  A campaign the ruled instrument supports — placements around a derived magnetotail, the
+  controller's own window length, the PLAN control alternation — meets
+  `DriveEvidenceRequirement.requiredFractionalUncertainty()` on every seed, and recovers
+  `VacuumCalibration.UNIVERSE`'s own constants because the rows were produced by
+  `ComparatorModel.read` under that calibration. REGIONS: `recovery`,
+  `weights on the random variance`, `the systematic span`, `repetition`,
+  `the first drive's requirement`. Pinned by
+  `ResponseCoefficientReductionTest#weightedFitAbsorbsTheSystematicSpanAndPropagatesItsOwnSigma`,
+  `ResponseCoefficientReductionTest#repeatedWindowsAverageTheRandomPartAsOneOverSqrtWindows`,
+  `ResponseCoefficientReductionTest#aRuledTailCampaignMeetsTheFirstDriveRequirement`.
+  FOR: C33's DIFF-1 law, whose couplings the chain exists to separate, on the maintainer direction of
+  2026-11-26 «Вторая экспедиция - разделение в записях данных, полученных из первой экспедиции.»
+  (gloss: the second expedition separates the contributions in the data obtained in the first
+  expedition).
+- **CMP-32 [SYS][T] A refusal partitions by cause, announces the rows it would not use, and never
+  writes a half-answer** `reduce` answers `ESTIMATED` only when at least one coupling earned its
+  estimate; every other verdict refuses with a non-empty reason, writes no record, and leaves no
+  coupling claiming a state it did not earn. The partition: `UNRESOLVED_INSUFFICIENT_VARIATION`
+  when a coupling's regressor shows no variation the span has not absorbed — both regressors
+  constant, or the two collinear at `|ρ| ≥ 1 − 1e-9` (`ResponseCoefficientReduction.java:483-503`) —
+  with the missing variation named and the couplings `NOT_SEPARATED`;
+  `NOTHING_TO_ESTIMATE` when both couplings were supplied held and no row is fit
+  (`ResponseCoefficientReduction.java:363`); `NO_USABLE_EVIDENCE` when no row entered, every skip
+  cause named with its count (`ResponseCoefficientReduction.java:369`); and `CONTRADICTED_MODEL`
+  when the weighted residuals exceed `CONTRADICTION_CHI2_PER_DOF = 4` per degree of freedom
+  (`ResponseCoefficientReduction.java:84,571`) — the real chi-square and dof are carried on the
+  refusal as the diagnosis, and no derived record is written, because a contradiction is not fixed
+  by lower noise or more copies. A usable majority with unusable rows still estimates, with the
+  skips announced beside the estimate. REGIONS: `estimated with announced skips`,
+  `insufficient variation`, `collinear regressors`, `nothing to estimate`, `no usable evidence`,
+  `contradicted`. Pinned by
+  `ResponseCoefficientReductionTest#refusalsPartitionByCauseAndAnnounceUnusableRows`,
+  `ResponseCoefficientReductionTest#contaminatedValuesContradictTheLawAndWriteNothing`.
+  FOR: HYPER-14's real-and-unreducible rule (C25) — a measurement taken before the constant that
+  would free it is refused with the cause named, never silently folded into a wrong estimate.
+- **CMP-33 [SYS][T] A supplied derived coupling is subtracted and HELD, never re-derived, and its
+  own uncertainty propagates through the fit's sensitivity** A `DERIVED_COEFFICIENT` record for one
+  of the two coupling quantities in the evidence is a supplied held constant: the best-precision
+  record per coupling is the one held, its value times each row's regressor is subtracted from the
+  data (`ResponseCoefficientReduction.java:428`), the coupling is reported `HELD` with the supplied
+  value and sigma and hands no record, and the freed coupling's sigma is
+  `√(randomPart² + sensitivity²·sigmaHeld²)`, where the sensitivity is the estimate's response per
+  unit change in the supplied value. A held value wrong by more than the evidence can absorb is a
+  named `CONTRADICTED_MODEL` refusal, never a silent wrong estimate; a small error moves the freed
+  estimate by exactly that sensitivity. Reducing never consumes the evidence: the input records are
+  unchanged. Pinned by
+  `ResponseCoefficientReductionTest#heldCouplingsAreSubtractedAndTheirUncertaintyPropagates`.
+  FOR: HYPER-14 (C25) — each experiment yields the constant the next needs to subtract a term it
+  cannot otherwise isolate; the holder's precision-merge law (held-measurements INV-MSR-01) is what
+  makes supplying the same constant twice harmless.
+
 ## Where the boundary runs
 
 - **Never a site-predicate gate.** `SaddlePredicate.qualifies` and `MagnetotailPredicate.qualifies`
@@ -355,6 +425,7 @@ snapshot; this document is the authority** (methodology §7b).
 | CMP-27 | `[BEH][T]` | `ComparatorGroupTest` methods named in the clause plus `E2ComparatorExpeditionE2ETest` (client-input e2e) |
 | CMP-28..CMP-29 | `[SYS][T]` | `ComparatorModelTest` methods named in each clause (unit, pure law) |
 | CMP-30 | `[SYS][T]` | `ComparatorModelTest#outcomeExposesRegressorsOnRecordedAndOverRangeButNotRefusal` (unit, pure law) |
+| CMP-31..CMP-33 | `[SYS][T]` | `ResponseCoefficientReductionTest` methods named in each clause (unit, pure law) |
 
 ## Open questions
 

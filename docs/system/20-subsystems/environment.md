@@ -1,7 +1,7 @@
 ---
 id: environment
 owns: [environment/]
-entrypoints: [PlanetEnvironment#sample, PlanetEnvironment#accruedDose, MagnetosphereDerivation#derive, MagnetotailDerivation#derive, DifferentialResponse#reading, SaddlePredicate#qualifies, MagnetotailPredicate#qualifies, CoefficientIdentification#identify, ComparatorModel#read]
+entrypoints: [PlanetEnvironment#sample, PlanetEnvironment#accruedDose, MagnetosphereDerivation#derive, MagnetotailDerivation#derive, DifferentialResponse#reading, SaddlePredicate#qualifies, MagnetotailPredicate#qualifies, CoefficientIdentification#identify, ComparatorModel#read, ResponseCoefficientReduction#reduce]
 depends-on: [util-core]
 depended-by: [satellite]
 contracts: [C24, C33, C37]
@@ -64,6 +64,7 @@ holds (a measurement is the vocabulary of `DataType`).
 | `VacuumCalibration` | the universe's explicit constants the law reads — anchors stated, world-constant |
 | `GradiometerNoise` | the benchmark gradiometer's envelope: the ASD and the floor over a window |
 | `ComparatorModel` | the comparator instrument's pure reading model over a caller's `EnvironmentSampler`: floors, target-window solver, range limit and `read` outcome (C37 `CMP-13`…`CMP-23`) |
+| `ResponseCoefficientReduction` | the chain's PROCESS stage: reduce raw comparator rows into the two response couplings, or refuse with the cause named (C37 `CMP-31`…`CMP-33`) |
 | `ControlConfiguration` | the four controls: nominal, field-off, reversed current, dummy load |
 | `ApparatusMass` | one point-like apparatus mass, the matter systematic's input |
 | `EngineeredCoil` | the engineered source: exact loop field, retarded profiles, availability, and its energy ledger |
@@ -388,13 +389,29 @@ None. Every value is derived on demand from its inputs; nothing reaches NBT, the
   `ComparatorModel.read` takes an `EnvironmentSampler` and the baseline midpoint and arm axis in that
   sampler's frame, samples the three discretisation points at ±10 km along the axis, evaluates
   `DifferentialResponse` under `VacuumCalibration.UNIVERSE` and returns an immutable `Outcome` — its
-  value is `yPhi` (`A_g X_g + A_e X_e`), and its six conditions state regressors, the self-tide budget
-  and exact baseline/dwell (`ComparatorModel.java:228-295`). Before sampling it refuses unsupported
+  value is `yPhi` (`A_g X_g + A_e X_e`), and its seven conditions state regressors, the self-tide
+  budget, the systematic floor and exact baseline/dwell (`ComparatorModel.java:237-307`). Before sampling it refuses unsupported
   controls (`UNSUPPORTED_CONTROL`), and afterwards an over-range residual (`OVER_RANGE`); neither
-  refusal nor a missing-gravity refusal produces a `MeasurementRecord` (`ComparatorModel.java:239-242,251-256,276-280`). It holds
+  refusal nor a missing-gravity refusal produces a `MeasurementRecord` (`ComparatorModel.java:249,263,287-290`). It holds
   no state, reads no config and never touches a carrier — the caller (`TileComparatorController` under
   `multiblock-machines`, C37) supplies baseline, isolation, window length, range limit, leak fraction
-   and arm mass. `Outcome` exposes the measured `xG`/`xE` via `xGS4PerM2()`/`xET2PerM2()` and on `OVER_RANGE` keeps them finite (measured before refusal) beside the residual while `record()` is null, with `NaN` on a refusal that took no reading (`ComparatorModel.java:276-279`, `ComparatorModel.java:379-383`, `ComparatorModel.java:417-419`, `ComparatorModel.java:374-377`; C37 `CMP-30`). Clauses `CMP-13`…`CMP-23` in [C37](../30-contracts/C37-the-comparator-instrument.md).
+   and arm mass. `Outcome` exposes the measured `xG`/`xE` via `xGS4PerM2()`/`xET2PerM2()` and on `OVER_RANGE` keeps them finite (measured before refusal) beside the residual while `record()` is null, with `NaN` on a refusal that took no reading (`ComparatorModel.java:287-290`, `ComparatorModel.java:429-434`; C37 `CMP-30`). Clauses `CMP-13`…`CMP-23` in [C37](../30-contracts/C37-the-comparator-instrument.md).
+
+- **MECH-ENV-22 [V][SYS] The environment layer owns the pure reduction of comparator rows into
+  response couplings.** `ResponseCoefficientReduction.reduce`
+  (`ResponseCoefficientReduction.java:294`) is the chain's PROCESS stage: a weighted least-squares
+  fit of `y = A_g X_g + A_e X_e` over the records a holder carries, with weights `1/rVar` on the
+  random variance alone (`rVar = uncertainty² − systematicFloor²`, so CMP-20's floor condition is
+  what makes a row's random variance recoverable from its stated uncertainty,
+  `ResponseCoefficientReduction.java:348`), the nuisance span
+  `{1, sign(tAxial)·systematicFloor}` projected out, and supplied held couplings subtracted with
+  their uncertainty propagated through the fit's sensitivity. It answers both couplings with
+  sigma, correlation, chi-square per degree of freedom, a verdict partition with every skip cause
+  counted, and one `DERIVED_COEFFICIENT` record per estimated coupling (origin `reduction`, no
+  conditions, `observedTick` the newest row it used). It ticks nothing, reads no block, and never
+  mutates the evidence it is handed — the same stored records reduce again when the missing
+  evidence arrives, which is the chain's ordering property (C25 HYPER-14). Clauses `CMP-31`…`CMP-33`
+  in [C37](../30-contracts/C37-the-comparator-instrument.md).
 
 ## Failure modes & edge cases
 

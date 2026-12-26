@@ -187,9 +187,10 @@ body's `PlanetEnvironment` sampler frame (body-centred, z along spin axis, fixed
   zero axis returns null.
 
 `ComparatorModel.read` then samples at `positionM - s·n̂`, `positionM`, `positionM + s·n̂` with `s =
-10 km` (`ComparatorModel.java:244-256`) and computes `value = yPhi` from `DifferentialResponse` under
-`VacuumCalibration.UNIVERSE`, adding six conditions (`X_g`, `X_e`, `matterSystematic`,
-`classicalAxialTidal` unquantified; `baseline` and `dwell` exact, `ComparatorModel.java:281-294`).
+10 km` (`ComparatorModel.java:253-256`) and computes `value = yPhi` from `DifferentialResponse` under
+`VacuumCalibration.UNIVERSE`, adding seven conditions (`X_g`, `X_e`, `matterSystematic`,
+`classicalAxialTidal`, `systematicFloor` unquantified; `baseline` and `dwell` exact,
+`ComparatorModel.java:291-302`).
 
 The readout's four `lastRecorded*` fields and `lastRecordedSignal` (`MEASURED_VALUE`,
 `BEYOND_INSTRUMENT_RESOLUTION`, `NO_APPLICABLE_SIGNAL`, `NO_READING`, `ComparatorModel.java:435-443`)

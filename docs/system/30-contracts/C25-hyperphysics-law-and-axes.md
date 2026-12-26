@@ -71,10 +71,16 @@ about the physics, which is what makes this law **derived** rather than invented
 
 ## Research — the chain is information
 
-- **HYPER-14** `[PLANNED][BEH]` **A site teaches a COEFFICIENT, and ordering is a property of information.** Each
+- **HYPER-14** `[T][BEH]` **A site teaches a COEFFICIENT, and ordering is a property of information.** Each
   experiment yields the constant the next needs to subtract a term it cannot otherwise isolate; a
   measurement taken out of order is **real and unreducible**, never refused. No unlock is stored anywhere
-  (`C24` BODY-8's sibling).
+  (`C24` BODY-8's sibling). Built as the comparator chain's PROCESS stage: the same stored raw records
+  answer `UNRESOLVED_INSUFFICIENT_VARIATION` until the earlier experiment's derived constant arrives on
+  the holder, then reduce to the freed coupling without one raw record changing — and the write-back
+  follows the holder's own precision law, so a better estimate improves what is held and an equal one
+  announces no improvement (`C37` CMP-31–CMP-33).
+  Pinned by `ResponseCoefficientReductionTest#theSameStoredRecordsReduceAgainWhenEvidenceArrives`
+  (the production reduction and holder law in a plain JVM).
 
 ## How the drive MOVES anything — ruled 2026-09-03
 
@@ -231,7 +237,7 @@ per block, and a thrusting craft would accelerate rather than hold a rate.
 | HYPER-7, 8 | **BUILT for two generations**; the third is ruled design and its numbers are open |
 | HYPER-9 | **BUILT** — the amendment that made `DriveTier` a coefficient says so in as many words |
 | HYPER-10..13 | **absent** — the control axis has no implementation at all |
-| HYPER-14 | **absent** |
+| HYPER-14 | **BUILT and pinned** `[T]` — the comparator chain's PROCESS stage (`C37` CMP-31..CMP-33); the machine that hosts it is the chain's later link |
 | HYPER-15, 16 | **absent as prose, held in fact**: the two built laws already have exactly this shape, which is why they are safe. No code states the mechanism |
 | HYPER-17 | **BUILT** — `BURST_COST_PER_POWER` vs `IN_FLIGHT_DRAW_PER_POWER`, and the capacitor exists |
 | HYPER-18 | **not written**: the burst is keyed to `P` today, so hull volume is free at departure. Re-keying it to volume is the first step |

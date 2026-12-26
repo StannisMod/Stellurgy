@@ -24,8 +24,9 @@ import java.util.OptionalLong;
  * <i>after the classical tidal projection is subtracted</i> — what a gradiometer reads over an
  * integration window), and the record's conditions carry the reduction's regressors
  * {@code X_g} and {@code X_e} plus the stated apparatus self-tide ({@code matterSystematic},
- * C33's DIFF-6 bias budget, reported alongside and never part of {@code y}) and the built
- * baseline and window length. The value is the window's expectation (zero-mean random noise
+ * C33's DIFF-6 bias budget, reported alongside and never part of {@code y}), the built
+ * baseline and window length, and the systematic floor the stated uncertainty carries beside
+ * its random part. The value is the window's expectation (zero-mean random noise
  * averages out in expectation); what the build and the window can resolve lives in
  * {@code uncertainty}, never in a hidden random draw.</p>
  *
@@ -84,6 +85,14 @@ public final class ComparatorModel {
     public static final String CONDITION_DWELL = "dwell";
     /** Condition key: the classical axial tidal background the systematic floor was computed from, s⁻². */
     public static final String CONDITION_CLASSICAL_AXIAL = "classicalAxialTidal";
+    /**
+     * Condition key: the systematic floor the stated uncertainty carries beside its random part,
+     * s^-2. The reduction needs it to split the record's stated uncertainty into the random part
+     * its weights are keyed on and the systematic part the nuisance span absorbs - a value it
+     * cannot recover from the other conditions, because the leak fraction and installed isolation
+     * that produced the floor are build facts this record never states.
+     */
+    public static final String CONDITION_SYSTEMATIC_FLOOR = "systematicFloor";
 
     /** Unit of the reading and its gradient-like conditions, s⁻². */
     public static final String UNIT_GRADIENT_S2 = "s^-2";
@@ -257,6 +266,7 @@ public final class ComparatorModel {
 
         double tAxial = axialProjection(eAt.gravity().get().tidalTensor(), nHat);
         double windowS = windowSeconds(windowTicks, secondsPerTick);
+        double systematicFloor = systematicFloorS2(isolationUnits, tAxial, leakFraction);
         double uncertainty = uncertaintyS2(baselineM, windowS, isolationUnits, tAxial, leakFraction);
 
         EnvironmentSampler spanSampler = new SpanSampler(sampler, tick, pMinus, eMinus, positionM, eAt,
@@ -288,6 +298,8 @@ public final class ComparatorModel {
         conditions.add(MeasurementCondition.exact(CONDITION_BASELINE, UNIT_LENGTH_M, baselineM));
         conditions.add(MeasurementCondition.exact(CONDITION_DWELL, UNIT_TIME_S, windowS));
         conditions.add(MeasurementCondition.unquantified(CONDITION_CLASSICAL_AXIAL, UNIT_GRADIENT_S2, tAxial));
+        conditions.add(MeasurementCondition.unquantified(CONDITION_SYSTEMATIC_FLOOR, UNIT_GRADIENT_S2,
+                systematicFloor));
         String statedOrigin = origin == null || origin.isEmpty() ? ORIGIN_COMPARATOR : origin;
         MeasurementRecord record = new MeasurementRecord(HyperphysicsQuantities.GRAVITY_GRADIENT,
                 MeasurementRecord.Kind.RAW_READING, yPhi, uncertainty, tick, statedOrigin, conditions);

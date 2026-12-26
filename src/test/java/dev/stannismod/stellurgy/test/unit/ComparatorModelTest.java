@@ -500,6 +500,10 @@ public class ComparatorModelTest {
             replacedBy = "MeasurementCondition.unquantified(CONDITION_BASELINE, UNIT_LENGTH_M, baselineM)",
             fails = "CMP20 exact baseline states zero uncertainty",
             on = "2026-12-22")
+    @RedWitness(member = "ComparatorModel#read",
+            note = "the systematicFloor condition was not recorded beside classicalAxialTidal",
+            fails = "CMP20 seven conditions recorded expected:<7> but was:<6>",
+            on = "2026-12-26")
     public void recordConditionsCarryExactAndUnquantifiedSemantics() {
         OracleFixture fx = standardFixture();
         double px = 1.4e7d, py = 2.2e6d, pz = -3.1e6d;
@@ -512,7 +516,7 @@ public class ComparatorModelTest {
                 ControlConfiguration.NOMINAL, 1d, 0.01d, 2d, null);
         assertEquals("CMP20 recorded", ComparatorModel.Status.RECORDED, out.status());
         MeasurementRecord rec = out.record();
-        assertEquals("CMP20 six conditions recorded", 6, rec.conditions().size());
+        assertEquals("CMP20 seven conditions recorded", 7, rec.conditions().size());
 
         MeasurementCondition baselineC = conditionOf(rec, "baseline");
         assertNotNull("CMP20 baseline condition present", baselineC);
@@ -539,6 +543,9 @@ public class ComparatorModelTest {
                 Math.abs(oracle[1]) * 1e-6d + roundFloorXe);
         assertUnquantifiedCondition(rec, "classicalAxialTidal", "s^-2", oracle[2],
                 Math.max(1e-20d, Math.abs(oracle[2]) * 1e-9d));
+        double expectedFloor = ComparatorModel.systematicFloorS2(3d, oracle[2], 0.01d);
+        assertUnquantifiedCondition(rec, "systematicFloor", "s^-2", expectedFloor,
+                Math.max(1e-20d, Math.abs(expectedFloor) * 1e-9d));
         MeasurementCondition matterC = conditionOf(rec, "matterSystematic");
         assertNotNull("CMP20 matter condition present", matterC);
         assertEquals("CMP20 matter unit", "s^-2", matterC.unit());

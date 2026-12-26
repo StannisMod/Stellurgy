@@ -23,9 +23,10 @@ interface `IMeasurementCarrier` and the shared tooltip readout `MeasurementToolt
 
 **Does not own**: the carrier items themselves (`items.md` owns the files; the measurement methods
 are entrypoints named below), the navigation addresses that ride the same crystal (`navigation.md`),
-the count storage a data stick also carries (`DataStorage`), the instruments that will produce
-records (none exists yet — this subsystem defines what a producer hands over, not what reads one),
-and the reductions and gates that will consume them.
+the count storage a data stick also carries (`DataStorage`), the instruments that produce records
+(the comparator is the first — `multiblock-machines/comparator.md`, C37 CMP-19; this subsystem
+defines what a producer hands over, not what reads one), and the reductions and gates that consume
+them (the response-coupling reduction is `environment.md` MECH-ENV-22, C37 CMP-31–CMP-33).
 
 The boundary against the body-environment vocabularies is BODY-17's, extended one step: a count
 (`DataStorage.DataType`) is one vocabulary, a derived descriptor another, and a **held measurement is
@@ -72,7 +73,8 @@ reinterpreted as another: a record is not a count of data, not a descriptor, and
   are declared here since the differential-response law was ratified (C33 DIFF-1/4 fixes their
   units), both GEOMETRIC: a world constant of the vacuum, held once at its best precision. No
   instrument reads a coupling directly — it is recovered by reducing a record series, so the records
-  that carry one are DERIVED_COEFFICIENT ones, and the reduction is the producer owed by that chain.
+  that carry one are DERIVED_COEFFICIENT ones, and the reduction that produces them is
+  `ResponseCoefficientReduction.reduce` (`environment.md` MECH-ENV-22, C37 CMP-31–CMP-33).
   The gate that consumes them — the first construction's making gate (C36) — reads them through this
   subsystem's carriers and asks nothing else to store them.
 
@@ -174,13 +176,17 @@ None. No knob of this subsystem is configurable — the merge laws are the desig
 
 `MeasurementLogTest` (unit tier) pins INV-MSR-01..05 on the pure holder;
 `ItemDataCarrierNBTRoundTripTest#dataStickCountWritesNeverWipeHeldMeasurements` (unit tier) pins
-INV-MSR-06 on the real item stack. No booted-tier test reaches this subsystem yet: no producer
-exists, so no player action can write a record — the first producer's task owes the e2e.
+INV-MSR-06 on the real item stack. The comparator e2e writes raw records onto a carrier through
+the player's own hands (`E2ComparatorExpeditionE2ETest#playerFliesHisComparatorIntoTheMagnetotailAndRecordsThere`,
+C37 CMP-25), and the reduction that turns raw rows into `DERIVED_COEFFICIENT` records is pinned on
+the pure law (C37 CMP-31–CMP-33, `ResponseCoefficientReductionTest`); the machine that hosts the
+reduction owes its own booted mechanics and the player-path e2e through it.
 
 ## Open questions
 
-- The reduction that produces DERIVED_COEFFICIENT records does not exist yet: no player action can
-  write one, so the records the making gate reads are synthesised by the test probe through the
-  carrier API and the first producer's task still owes the player-path e2e (MECH-MSR-04).
+- The reduction that produces `DERIVED_COEFFICIENT` records exists as a pure law
+  (`environment.md` MECH-ENV-22, C37 CMP-31–CMP-33) but no machine hosts it yet: no player action
+  can run one, so the records the making gate reads are synthesised through the carrier API, and the
+  hosting machine owes its booted mechanics and the player-path e2e.
 - Whether a reduction writes its records back onto the same carrier it read, or onto the site's
   database through the knowledge network, is unwritten and belongs to the chain's later links.

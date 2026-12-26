@@ -81,6 +81,7 @@ Making only, never using: a drive already built flies whatever its maker's evide
 become — losing the evidence stops growth, it does not brick the fleet. The workbench is not
 gated: the gate stands in Stellurgy's machines, and no rung of the progression terminates at a
 hand craft. The producer of DERIVED_COEFFICIENT records is the reduction, not the gate: the gate
-prices what the reduction will produce, and until that producer exists a satisfying record can
-only be synthesised through the carrier API — which is what the tests do, and why the player-path
-e2e is deferred to the chain's own tasks.
+prices what the reduction produces (`C37` CMP-31–CMP-33). The reduction is a pure law over whatever
+records a carrier holds, so the gate's tests synthesise a satisfying record through the carrier API
+to isolate the gate's own contract; the machine that hosts the reduction, and with it the
+player-path e2e, is the chain's later link.
