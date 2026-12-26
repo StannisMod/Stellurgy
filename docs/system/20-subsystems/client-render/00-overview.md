@@ -20,7 +20,7 @@ model. It owns no gameplay state; it reads server-replicated state and paints it
 ## Responsibility boundary
 
 **Owns**: `client/` — `ClientProxy`, `KeyBindings`, `StellurgyKeyConflictContext`, `TooltipInjector`,
-`SoundRocketEngine`, `ModelLoader`, `model/ModelRocket` (no render-distance helper and no `ClientHelper`; see proxy-lifecycle),
+`SoundRocketEngine` (no render-distance helper and no `ClientHelper`; see proxy-lifecycle),
 `gui/ModuleSelectableAtmosphereButton`; all of `client/render/**` (sky, multiblock TESRs, socket composition
 domain and render context under `client/render/socket/`, entity, armour, particle-render event handlers,
 shared GL helpers, `ClientDynamicTexture`).
@@ -45,7 +45,7 @@ the ordinary renderer lifecycle, documented in [proxy-lifecycle](./proxy-lifecyc
 
 | cluster | doc | mechanics |
 |---------|-----|-----------|
-| Proxy lifecycle & spawners | [proxy-lifecycle.md](./proxy-lifecycle.md) | MECH-CLR-01..07 — renderer/model/colorizer registration, particle & sound spawning, render-distance override, UI-layout config load, dead loaders |
+| Proxy lifecycle & spawners | [proxy-lifecycle.md](./proxy-lifecycle.md) | MECH-CLR-01..07 — renderer/model/colorizer registration, particle & sound spawning, engine sound, misc proxy verbs |
 | Input → control & HUD | [input-hud.md](./input-hud.md) | MECH-CLR-08..16 — key registration, cockpit key-conflict scoping, classic key input, Free-Flight per-tick input sampling, camera-nose lock + PosLook re-pin, engine-start hold, HUD text, tooltip injection |
 | Sky rendering | [sky-rendering.md](./sky-rendering.md) | MECH-CLR-17..22 — star display-list precompile, planetary sky, warp detection, space-station sky, interplanetary travel sky, asteroid sky |
 | Tile (machine) renderers | [tile-renderers.md](./tile-renderers.md) | MECH-CLR-23..25, MECH-CLR-35 — shared OBJ TESR pattern, progress/real-time animation drivers, VFX config gate, fixed-machine socket composition |
@@ -98,11 +98,13 @@ by `SatelliteClientGroupTest#terminalSeriesKeepTheContactEquipmentAfterARepair`.
   config: it is a function of the screen, computed in the drawing code from the
   frame's `ScaledResolution` (`client/HudLayout.java`) — maintainer ruling, *"Расположение элементов
   любого графического интерфейса является функцией не мода, а ЭКРАНА"*.
-- **C5 events**: `@SubscribeEvent` on `ModelBakeEvent`, `ItemTooltipEvent`, `ClientTickEvent`,
-  `KeyInputEvent`, `RenderWorldLastEvent`, `RenderPlayerEvent.Post`, `WorldEvent.Unload`, plus
-  variable-composition client `ChunkEvent.Unload` and `TextureStitchEvent.Post` and `ClientTickEvent` END
-  (`VariableCompositionClientEvents`, [variable-composition](./variable-composition.md) `Integration seams`);
-  `@Mod.EventBusSubscriber(Side.CLIENT)` on `ClientProxy`, `TooltipInjector` and `VariableCompositionClientEvents` `[V]`.
+- **C5 events**: `@SubscribeEvent` on `ItemTooltipEvent`, `ClientTickEvent`, `KeyInputEvent`,
+  `RenderWorldLastEvent`, `RenderPlayerEvent.Post`, `WorldEvent.Unload`, `WorldEvent.Load`,
+  `AttachCapabilitiesEvent` and `FMLNetworkEvent.ClientConnectedToServerEvent` across package subscribers
+  (`ClientProxy.java:341-420`), plus variable-composition client `ChunkEvent.Unload` and `TextureStitchEvent.Post`
+  and `ClientTickEvent` END (`VariableCompositionClientEvents`, [variable-composition](./variable-composition.md)
+  `Integration seams`); `@Mod.EventBusSubscriber` (`Side.CLIENT`) on `ClientProxy`, `TooltipInjector` and
+  `VariableCompositionClientEvents` `[V]`.
 - **C7 lang/assets**: tooltip base keys `tooltip.stellurgy.*` + `.shift.N/.alt.N`
   and `hold_shift`/`hold_alt`/`none`; HUD keys `msg.ff.hud.*` / `msg.ff.engines.*`; keybind
   lang `key.*`; OBJ/PNG `ResourceLocation`s and item/block `ModelResourceLocation`s.
@@ -111,9 +113,6 @@ by `SatelliteClientGroupTest#terminalSeriesKeepTheContactEquipmentAfterARepair`.
 
 - **INV-CLR-01** — retired.
 - **INV-CLR-02 [V][BEH]** Renderers treat replicated state as possibly-null and bail rather than
-  crash (station rotation, world time, sky `DimensionProperties`). `ClientProxy.java:452-473`.
+  crash (station rotation, world time, sky `DimensionProperties`). `ClientProxy.java:562-583`.
 
 ## Open questions
-
-- Whether `client.ModelLoader` (a custom `ICustomModelLoader`) is dead — no
-  `ModelLoaderRegistry.registerLoader` call was found.

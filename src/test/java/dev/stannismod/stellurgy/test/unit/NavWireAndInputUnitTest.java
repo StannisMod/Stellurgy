@@ -33,6 +33,26 @@ public class NavWireAndInputUnitTest {
             replacedBy = "case 25: return OptionalInt.of(6);",
             fails = "widget tag 25 (Set target) must map to wire id 3 (NET_PICK)",
             on = "2026-12-23", verdict = "set-target-tag-maps-to-wire-3")
+    @RedWitness(member = "dev.stannismod.stellurgy.navigation.NavWireMap#wireIdForButtonTag",
+            note = "changed wireIdForButtonTag case 6 return value from 7 to 6 so the sky-labels tag arms the drive instead of toggling labels",
+            fails = "java.lang.AssertionError: expected:<7> but was:<6>",
+            on = "2026-12-25", verdict = "sky-labels-tag-6-maps-to-wire-7")
+    @RedWitness(member = "dev.stannismod.stellurgy.navigation.NavWireMap#wireIdForButtonTag",
+            note = "changed wireIdForButtonTag case 0 return value from wire 0 to wire 4",
+            fails = "java.lang.AssertionError: expected:<0> but was:<4>",
+            on = "2026-12-25", verdict = "copy-tag-0-maps-to-wire-0")
+    @RedWitness(member = "dev.stannismod.stellurgy.navigation.NavWireMap#wireIdForButtonTag",
+            note = "changed wireIdForButtonTag case 20 from OptionalInt.empty() to OptionalInt.of(3) so a local-only view button sends a packet",
+            fails = "java.lang.AssertionError: local-only button tag 20 changes screen state and sends nothing",
+            on = "2026-12-25", verdict = "local-only-tag-sends-packet")
+    @RedWitness(member = "dev.stannismod.stellurgy.navigation.NavWireMap#wireIdForButtonTag",
+            note = "changed wireIdForButtonTag default branch from OptionalInt.empty() to OptionalInt.of(3) so unknown tags send a packet",
+            fails = "java.lang.AssertionError: unknown button tag 7 sends nothing",
+            on = "2026-12-25", verdict = "unknown-tag-sends-packet")
+    @RedWitness(member = "dev.stannismod.stellurgy.navigation.NavWireMap#inspectWireId",
+            note = "changed inspectWireId return value from 8 to 5 (colliding with a button wire id and breaking the NET_INSPECT constant)",
+            fails = "java.lang.AssertionError: the inspect wire id is the machine's NET_INSPECT constant expected:<8> but was:<5>",
+            on = "2026-12-25", verdict = "inspect-wire-id-is-eight")
     public void wireIdMappingSeparatesGuiTagsFromWireIds() {
         assertEquals("widget tag 25 (Set target) must map to wire id 3 (NET_PICK)", 3,
                 NavWireMap.wireIdForButtonTag(25).getAsInt());
@@ -77,6 +97,22 @@ public class NavWireAndInputUnitTest {
             replacedBy = "out = OptionalLong.of(0L);",
             fails = "strict sector parser must parse exact long literal 100",
             on = "2026-12-23", verdict = "sector-parser-returns-zero")
+    @RedWitness(member = "dev.stannismod.stellurgy.navigation.NavInputValidation#parseLongStrict",
+            note = "made parseLongStrict catch NumberFormatException into OptionalLong.of(-1L) instead of leaving absence",
+            fails = "java.lang.AssertionError: refused input <12a> must yield absence, never a coerced value",
+            on = "2026-12-25", verdict = "malformed-sector-coerced-to-minus-one")
+    @RedWitness(member = "dev.stannismod.stellurgy.navigation.NavInputValidation#sectorErrorMask",
+            note = "changed sectorErrorMask x failure bit from 1 to 2",
+            fails = "java.lang.AssertionError: expected:<1> but was:<2>",
+            on = "2026-12-25", verdict = "sector-mask-x-sets-bit-two")
+    @RedWitness(member = "dev.stannismod.stellurgy.navigation.NavInputValidation#sectorErrorMask",
+            note = "changed sectorErrorMask y failure bit from 2 to 4",
+            fails = "java.lang.AssertionError: only the y box is wrong, so only its bit is set expected:<2> but was:<4>",
+            on = "2026-12-25", verdict = "sector-mask-y-sets-bit-four")
+    @RedWitness(member = "dev.stannismod.stellurgy.navigation.NavInputValidation#sectorErrorMask",
+            note = "changed sectorErrorMask z failure bit from 4 to 1",
+            fails = "java.lang.AssertionError: expected:<4> but was:<1>",
+            on = "2026-12-25", verdict = "sector-mask-z-sets-bit-one")
     public void strictSectorParserNeverFallsBackToZero() {
         OptionalLong first = NavInputValidation.parseLongStrict("100");
         assertTrue("strict sector parser must parse exact long literal 100",
@@ -148,6 +184,10 @@ public class NavWireAndInputUnitTest {
             replacedBy = "out = OptionalInt.of(0);",
             fails = "strict channel parser must parse exact int literal 42",
             on = "2026-12-23", verdict = "channel-parser-returns-zero")
+    @RedWitness(member = "dev.stannismod.stellurgy.navigation.NavInputValidation#parseChannelStrict",
+            note = "made parseChannelStrict catch NumberFormatException into OptionalInt.of(-1) instead of leaving absence",
+            fails = "java.lang.AssertionError: refused channel input <-> must yield absence, never a coerced value",
+            on = "2026-12-25", verdict = "malformed-channel-coerced-to-minus-one")
     public void strictChannelParserNeverFallsBackToZero() {
         OptionalInt first = NavInputValidation.parseChannelStrict("42");
         assertTrue("strict channel parser must parse exact int literal 42",

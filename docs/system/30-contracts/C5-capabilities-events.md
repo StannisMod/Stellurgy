@@ -241,7 +241,6 @@ completeness. Each registers when it is added to a world and unregisters on whic
 | `TickEvent.ClientTickEvent` | `KeyBindings#onClientTick` | C | keybind polling |
 | `InputEvent.KeyInputEvent` | `KeyBindings#onKeyInput` | C | key input handling |
 | `GuiScreenEvent.MouseInputEvent.Pre` | `ModuleContainerPanYOnlyWithScrollCache.WheelRouter#onMouseInputPre` | C | container scroll (one instance registered `ClientProxy.java`) |
-| `ModelBakeEvent` | `ClientProxy#modelBakeEvent` | C | model bake hook |
 | `ModelRegistryEvent` | `TooltipInjector#onModels` | C (**ESub**) | model registration (`@Mod.EventBusSubscriber(CLIENT)`) |
 | `ItemTooltipEvent` | `TooltipInjector#onTooltip` | C (**ESub**) | tooltip injection |
 

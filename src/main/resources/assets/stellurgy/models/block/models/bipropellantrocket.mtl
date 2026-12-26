@@ -1,5 +1,25 @@
-# Blender MTL File: 'combustion.blend'
-# Material Count: 1
+# Stellurgy rocket motor materials - white Kd over per-motor palette swatch
 
-newmtl Material
+newmtl common_hull_main
+Kd 1.000000 1.000000 1.000000
+map_Kd stellurgy:models/bipropellantrocket
+
+newmtl common_hull_shadow
+Kd 1.000000 1.000000 1.000000
+map_Kd stellurgy:models/bipropellantrocket
+
+newmtl common_panel_light
+Kd 1.000000 1.000000 1.000000
+map_Kd stellurgy:models/bipropellantrocket
+
+newmtl common_recess
+Kd 1.000000 1.000000 1.000000
+map_Kd stellurgy:models/bipropellantrocket
+
+newmtl v0_accent_red
+Kd 1.000000 1.000000 1.000000
+map_Kd stellurgy:models/bipropellantrocket
+
+newmtl v0_glow_amber
+Kd 1.000000 1.000000 1.000000
 map_Kd stellurgy:models/bipropellantrocket

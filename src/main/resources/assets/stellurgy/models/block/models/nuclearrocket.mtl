@@ -1,5 +1,25 @@
-# Blender MTL File: 'rocket.blend'
-# Material Count: 2
+# Stellurgy rocket motor materials - white Kd over per-motor palette swatch
 
-newmtl Material
+newmtl common_hull_main
+Kd 1.000000 1.000000 1.000000
+map_Kd stellurgy:models/nuclearrocket
+
+newmtl common_hull_shadow
+Kd 1.000000 1.000000 1.000000
+map_Kd stellurgy:models/nuclearrocket
+
+newmtl common_panel_light
+Kd 1.000000 1.000000 1.000000
+map_Kd stellurgy:models/nuclearrocket
+
+newmtl common_recess
+Kd 1.000000 1.000000 1.000000
+map_Kd stellurgy:models/nuclearrocket
+
+newmtl v2_accent_violet
+Kd 1.000000 1.000000 1.000000
+map_Kd stellurgy:models/nuclearrocket
+
+newmtl v2_core_blue
+Kd 1.000000 1.000000 1.000000
 map_Kd stellurgy:models/nuclearrocket

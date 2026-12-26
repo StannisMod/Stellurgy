@@ -12,6 +12,7 @@ import dev.stannismod.stellurgy.item.ItemMemoryCrystal;
 import dev.stannismod.stellurgy.libvulpes.network.PacketHandler;
 import dev.stannismod.stellurgy.libvulpes.network.PacketMachine;
 import dev.stannismod.stellurgy.navigation.CrystalEntry;
+import dev.stannismod.stellurgy.navigation.NavButtonLayout;
 import dev.stannismod.stellurgy.navigation.NavCardFormat;
 import dev.stannismod.stellurgy.navigation.NavDossierLines;
 import dev.stannismod.stellurgy.navigation.NavForecastLines;
@@ -47,6 +48,7 @@ import java.io.IOException;
 import java.nio.ByteBuffer;
 import java.util.ArrayList;
 import java.util.Collections;
+import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.OptionalInt;
@@ -209,31 +211,28 @@ public class GuiNavigationComputer extends ExtendedGuiContainer {
     private void buildWidgets() {
         int ox = this.guiLeft;
         int oy = this.guiTop;
+        Map<String, NavButtonLayout.Placement> buttons = new HashMap<String, NavButtonLayout.Placement>();
+        for (NavButtonLayout.Placement p : NavButtonLayout.placements()) {
+            buttons.put(p.name, p);
+        }
         title = addTextLine("title", ox + 12, oy + 6, 220, 10);
         linkStatus = addTextLine("link_status", ox + 260, oy + 6, 236, 10);
-        skyLabelsBtn = addButton("sky_labels", ox + 504, oy + 2, 100, 18, 6,
-                NavButton.Style.NORMAL, "msg.navcomputer.labelson");
+        skyLabelsBtn = addLayoutButton(buttons, "sky_labels", NavButton.Style.NORMAL, "msg.navcomputer.labelson");
         mapWidget = new NavMapWidget(ox + 8, oy + 24, this);
         addWidget("map_canvas", mapWidget);
-        btnChart = addButton("btn_chart", ox + 8, oy + 236, 48, 18, 20,
-                NavButton.Style.NORMAL, "msg.navcomputer.map_chart");
-        btnSystem = addButton("btn_system", ox + 60, oy + 236, 58, 18, 21,
-                NavButton.Style.NORMAL, "msg.navcomputer.map_system");
-        btnShip = addButton("btn_ship", ox + 122, oy + 236, 56, 18, 22,
-                NavButton.Style.NORMAL, "msg.navcomputer.map_ship");
-        btnPlane = addButton("btn_plane", ox + 182, oy + 236, 70, 18, 23,
-                NavButton.Style.NORMAL, "msg.navcomputer.proj_xz");
+        btnChart = addLayoutButton(buttons, "btn_chart", NavButton.Style.NORMAL, "msg.navcomputer.map_chart");
+        btnSystem = addLayoutButton(buttons, "btn_system", NavButton.Style.NORMAL, "msg.navcomputer.map_system");
+        btnShip = addLayoutButton(buttons, "btn_ship", NavButton.Style.NORMAL, "msg.navcomputer.map_ship");
+        btnPlane = addLayoutButton(buttons, "btn_plane", NavButton.Style.NORMAL, "msg.navcomputer.proj_xz");
         crystalPins = addTextLine("crystal_pins", ox + 258, oy + 240, 136, 10);
         boxSearch = addTextBox("box_search", 100, ox + 8, oy + 258, 148, 18, 4, 64,
                 I18n.format("msg.navcomputer.search_hint"));
-        btnFind = addButton("btn_find", ox + 160, oy + 258, 50, 18, 24,
-                NavButton.Style.NORMAL, "msg.navcomputer.find");
+        btnFind = addLayoutButton(buttons, "btn_find", NavButton.Style.NORMAL, "msg.navcomputer.find");
         searchStatus = addTextLine("search_status", ox + 216, oy + 262, 178, 10);
         boxX = addTextBox("box_x", 101, ox + 8, oy + 280, 72, 18, 3, 20, "X");
         boxY = addTextBox("box_y", 102, ox + 84, oy + 280, 72, 18, 3, 20, "Y");
         boxZ = addTextBox("box_z", 103, ox + 160, oy + 280, 72, 18, 3, 20, "Z");
-        btnAim = addButton("btn_aim", ox + 236, oy + 280, 48, 18, 3,
-                NavButton.Style.NORMAL, "msg.navcomputer.aim");
+        btnAim = addLayoutButton(buttons, "btn_aim", NavButton.Style.NORMAL, "msg.navcomputer.aim");
         sectorHint = addTextLine("sector_hint", ox + 290, oy + 284, 104, 10);
         selName = addTextLine("sel_name", ox + 408, oy + 28, 192, 10);
         selKind = addTextLine("sel_kind", ox + 408, oy + 39, 192, 10);
@@ -244,27 +243,21 @@ public class GuiNavigationComputer extends ExtendedGuiContainer {
         dossier2 = addTextLine("dossier_2", ox + 408, oy + 99, 192, 10);
         dossier3 = addTextLine("dossier_3", ox + 408, oy + 110, 192, 10);
         dossier4 = addTextLine("dossier_4", ox + 408, oy + 121, 192, 10);
-        btnSetTarget = addButton("btn_set_target", ox + 404, oy + 142, 120, 18, 25,
-                NavButton.Style.NORMAL, "msg.navcomputer.set_target");
+        btnSetTarget = addLayoutButton(buttons, "btn_set_target", NavButton.Style.NORMAL, "msg.navcomputer.set_target");
         btnSetTarget.setEnabled(false);
-        btnClearTarget = addButton("btn_clear_target", ox + 530, oy + 142, 76, 18, 2,
-                NavButton.Style.NORMAL, "msg.navcomputer.cleartarget");
+        btnClearTarget = addLayoutButton(buttons, "btn_clear_target", NavButton.Style.NORMAL, "msg.navcomputer.cleartarget");
         forecastHdr = addTextLine("forecast_hdr", ox + 408, oy + 168, 192, 10);
         forecastBox = new NavForecastBox(ox + 408, oy + 180, 192, 74);
         addWidget("forecast_box", forecastBox);
-        armBtn = addButton("arm", ox + 404, oy + 262, 202, 20, 5,
-                NavButton.Style.NORMAL, "msg.navcomputer.arm");
+        armBtn = addLayoutButton(buttons, "arm", NavButton.Style.NORMAL, "msg.navcomputer.arm");
         helmHint = addTextLine("helm_hint", ox + 404, oy + 286, 202, 10);
         slotFromLabel = addTextLine("slot_from_label", ox + 13, oy + 307, 42, 10);
         slotShipLabel = addTextLine("slot_ship_label", ox + 105, oy + 307, 40, 10);
         channelLabel = addTextLine("channel_label", ox + 199, oy + 307, 170, 10);
-        btnCopy = addButton("copy", ox + 38, oy + 320, 58, 18, 0,
-                NavButton.Style.NORMAL, "msg.navcomputer.copy");
-        btnErase = addButton("erase_source", ox + 131, oy + 320, 58, 18, 1,
-                NavButton.Style.DANGER, "msg.navcomputer.erase");
+        btnCopy = addLayoutButton(buttons, "copy", NavButton.Style.NORMAL, "msg.navcomputer.copy");
+        btnErase = addLayoutButton(buttons, "erase_source", NavButton.Style.DANGER, "msg.navcomputer.erase");
         boxCh = addTextBox("box_ch", 104, ox + 199, oy + 320, 74, 18, 3, 11, "");
-        btnSync = addButton("sync", ox + 283, oy + 320, 90, 18, 4,
-                NavButton.Style.NORMAL, "msg.navcomputer.sync");
+        btnSync = addLayoutButton(buttons, "sync", NavButton.Style.NORMAL, "msg.navcomputer.sync");
     }
 
     private void addWidget(String name, IGraphicsComponent component) {
@@ -292,6 +285,12 @@ public class GuiNavigationComputer extends ExtendedGuiContainer {
         NavTextBox box = new NavTextBox(fieldId, x, y, w, h, xoff, maxLen, hint, "", this);
         addWidget(name, box);
         return box;
+    }
+
+    private NavButton addLayoutButton(Map<String, NavButtonLayout.Placement> buttons, String name,
+                                      NavButton.Style style, String captionKey) {
+        NavButtonLayout.Placement p = buttons.get(name);
+        return addButton(p.name, guiLeft + p.x, guiTop + p.y, p.width, p.height, p.tag, style, captionKey);
     }
 
     // ─── State → widgets ─────────────────────────────────────────────────────────

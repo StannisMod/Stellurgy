@@ -2,13 +2,10 @@
     "forge_marker": 1,
     "defaults": {
         "transform": "forge:default-block",
-        "model": "minecraft:cube_all",
-        "textures": {
-            "all": "stellurgy:blocks/machinestorage"
-        }
+        "model": "stellurgy:jumpcapacitorcell"
     },
     "variants": {
-        "normal": [{}],
-        "inventory": [{}]
+        "normal": [ { "y": 0 } ],
+        "inventory": [ { "model": "stellurgy:jumpcapacitorcell", "transform": "forge:default-block" } ]
     }
 }

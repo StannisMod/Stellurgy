@@ -45,6 +45,20 @@ public class RendererBrokenPart extends TileEntitySpecialRenderer<TileBrokenPart
         return model;
     }
 
+    private static float wearBrightness(int stage) {
+        int bucket = stage / 3;
+        if (bucket <= 0) {
+            return 1.0F;
+        }
+        if (bucket == 1) {
+            return 0.8F;
+        }
+        if (bucket == 2) {
+            return 0.6F;
+        }
+        return 0.45F;
+    }
+
     @Override
     public void render(TileBrokenPart tile, double x, double y, double z, float t, int destroyStage, float a) {
         ResourceLocation res = tile.getBlockType().getRegistryName();
@@ -55,7 +69,6 @@ public class RendererBrokenPart extends TileEntitySpecialRenderer<TileBrokenPart
             GlStateManager.translate((float) x, (float) y, (float) z);
 
             String name = blk.getUnlocalizedName().split("\\.")[1].toLowerCase();
-            String pathToTexture = "textures/models/" + name + "_" + tile.getStage() / 3 + ".png";
 
             if (tile.getBlockType() instanceof BlockFullyRotatable) {
                 IBlockState state = tile.getWorld().getBlockState(tile.getPos());
@@ -82,7 +95,9 @@ public class RendererBrokenPart extends TileEntitySpecialRenderer<TileBrokenPart
                 GlStateManager.translate(0.0625F, 0.0625F, 0.0625F);
                 GlStateManager.matrixMode(5888);
             } else {
-                this.bindTexture(new ResourceLocation(res.getResourceDomain(), pathToTexture));
+                this.bindTexture(new ResourceLocation(res.getResourceDomain(), "textures/models/" + name + ".png"));
+                float brightness = wearBrightness(tile.getStage());
+                GlStateManager.color(brightness, brightness, brightness, 1.0F);
             }
 
             model(modelOf(blk)).renderAll();
@@ -91,6 +106,8 @@ public class RendererBrokenPart extends TileEntitySpecialRenderer<TileBrokenPart
                 GlStateManager.matrixMode(5890);
                 GlStateManager.popMatrix();
                 GlStateManager.matrixMode(5888);
+            } else {
+                GlStateManager.color(1.0F, 1.0F, 1.0F, 1.0F);
             }
 
             GlStateManager.popMatrix();

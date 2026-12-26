@@ -66,28 +66,7 @@ loaded into an `orbitRing` instance field of
 
 ### Fixed-machine socket composition (MECH-CLR-35)
 
-- **MECH-CLR-35** `[V]` Sockets-first visual composition on the three fixed-template pilot multiblocks
-  (cutting machine, lathe, precision assembler) draws cached chassis `Hull` and authored detail models at
-  declared socket frames, changing no gameplay membership, stats, template arrays, recipes, registry ids or
-  sync streams. One client-lifetime `SocketRenderContext` is built once in `ClientProxy.registerRenderers`
-  and passed into `private final` TESR fields, holding all caches on instance fields and none static
-  (`ClientProxy.java:83-92`, `SocketRenderContext.java:50-64`, `RendererCuttingMachine.java:24`,
-  `RendererLathe.java:18`, `RendererPrecisionAssembler.java:22`). Socket placements load from
-  `assets/stellurgy/machine_visuals/<machine>.json` and detail `PartDescriptor` parts from socket fragments
-  (`socket-fragments.md` `MECH-CLR-41`) via `VisualSpecCodec` (`SocketRenderContext.java:60-64,520-556,581-598`). On every pass after `canRender()` early-return and chassis
-  transform/texture setup (`RendererCuttingMachine.java:36-37,74-75,87-89`, `RendererLathe.java:32-33,49-50,84-85`,
-  `RendererPrecisionAssembler.java:37-38,70-71,124-126`) it draws `Hull` from a cached display list compiled by
-  immediate-mode vertices/normals/UVs and replayed with `callList` (no per-frame OBJ tessellation) and reads
-  each socket cell's `TilePlaceholder.getReplacedState()` and master position via `structureCellPosition`
-  (F8, no new sync stream) once `fragmentInterfaceFailure` fits the bound fragment (`MECH-CLR-41`), resolving
-  through `SocketOccupantResolver` (`SocketRenderContext.java:107-129,411-434,483-518,558-579`).
-  Per-host snapshots, once-per-revision failure warnings and handle create/reuse/delete/world-disposal follow
-  `INV-CLR-50`/`INV-CLR-52` (`SocketRenderContext.java:89-101,131-133,191-196`). Each resolved detail draws at its
-  socket basis (`right, up, forward` columns and `translation` mapping `[0,1]^3` by `mapLocal` into the cell box)
-  in its own `.mtl` `Kd` colours (`glColor3f` in the list at `SocketRenderContext.java:449`, texturing disabled at
-  draw time and texture/colour restored after) so each part keeps its own band; unresolved, empty or foreign-master
-  sockets and missing handles draw nothing — never a stand-in or whole-machine re-skin
-  (`SocketRenderContext.java:140-149,162-189,370-409,436-467`). Moving groups and workpieces stay in the TESRs (`MECH-CLR-24`, `INV-CLR-28`); volume remesh, turret/hyperdrive composition and shot-origin changes stay outside, and live client drawing of detail identity and unready non-draw is pinned by `INV-CLR-55`.
+- **MECH-CLR-35** `[V]` Sockets-first visual composition on the three fixed-template pilot multiblocks (cutting machine, lathe, precision assembler) draws cached chassis `Hull` and authored detail models at declared socket frames, changing no gameplay membership, stats, template arrays, recipes, registry ids or sync streams. One client-lifetime `SocketRenderContext` is built once in `ClientProxy.registerRenderers` and passed into `private final` TESR fields, holding all caches on instance fields and none static (`ClientProxy.java:79-89`, `SocketRenderContext.java:50-64`, `RendererCuttingMachine.java:24`, `RendererLathe.java:18`, `RendererPrecisionAssembler.java:22`). Socket placements load from `assets/stellurgy/machine_visuals/<machine>.json` and detail `PartDescriptor` parts from socket fragments (`socket-fragments.md` `MECH-CLR-41`) via `VisualSpecCodec` (`SocketRenderContext.java:60-64,520-556,581-598`). On every pass after `canRender()` early-return and chassis transform/texture setup (`RendererCuttingMachine.java:36-37,74-75,87-89`, `RendererLathe.java:32-33,49-50,84-85`, `RendererPrecisionAssembler.java:37-38,70-71,124-126`) it draws `Hull` from a cached display list compiled by immediate-mode vertices/normals/UVs and replayed with `callList` (no per-frame OBJ tessellation) and reads each socket cell's `TilePlaceholder.getReplacedState()` and master position via `structureCellPosition` (F8, no new sync stream) once `fragmentInterfaceFailure` fits the bound fragment (`MECH-CLR-41`), resolving through `SocketOccupantResolver` (`SocketRenderContext.java:107-129,411-434,483-518,558-579`). Per-host snapshots, once-per-revision failure warnings and handle create/reuse/delete/world-disposal follow `INV-CLR-50`/`INV-CLR-52` (`SocketRenderContext.java:89-101,131-133,191-196`). Each resolved detail draws at its socket basis (`right, up, forward` columns and `translation` mapping `[0,1]^3` by `mapLocal` into the cell box) in its own `.mtl` `Kd` colours (`glColor3f` in the list at `SocketRenderContext.java:449`, texturing disabled at draw time and texture/colour restored after) so each part keeps its own band; unresolved, empty or foreign-master sockets and missing handles draw nothing — never a stand-in or whole-machine re-skin (`SocketRenderContext.java:140-149,162-189,370-409,436-467`). Moving groups and workpieces stay in the TESRs (`MECH-CLR-24`, `INV-CLR-28`); volume remesh and shot-origin changes stay outside (variable composition lives in [variable-composition](./variable-composition.md) `MECH-CLR-36`), and live client drawing of detail identity and unready non-draw is pinned by `INV-CLR-55`.
 
 ### Renderer table (tile ← TESR, from `ClientProxy.registerRenderers` bindings)
 
@@ -117,8 +96,38 @@ loaded into an `orbitRing` instance field of
 | `TileCentrifuge` | `RenderCentrifuge` | `Hull` + powered-rotating `Cylinder` (INV-CLR-34) |
 | `TilePrecisionLaserEtcher` | `RendererPrecisionLaserEtcher` | progress-driven; three-group running draw (INV-CLR-43) |
 | `TileSolarArray` | `RendererSolarArray` | two-group whole-model draw (INV-CLR-31) |
-| `TileBrokenPart` | `RendererBrokenPart` | renders the broken multiblock part model |
-| `TilePlasmaTorchPart` | `RendererBrokenPart` | the torch motor's tile — a `TileBrokenPart` subclass, so the exact-class TESR dispatch needs its own binding beside the base's (`ClientProxy#init`) |
+| `TileBrokenPart` | `RendererBrokenPart` | whole-model `renderAll()` draw of the per-motor `.obj` on its swatch `.png` with `stage/3` wear darkening and vanilla break-stage overlay (rules below) |
+| `TilePlasmaTorchPart` | `RendererBrokenPart` | the torch motor's tile — a `TileBrokenPart` subclass, so the exact-class TESR dispatch needs its own binding beside the base's (`ClientProxy.java:150,153-154`); shares the draw path above |
+
+`RendererBrokenPart` [V] draws `IBrokenPartBlock` motor tiles (`TileBrokenPart` and its subclass
+`TilePlasmaTorchPart`, each constructed with `maxStage = 10` in `BlockRocketMotor.java:156`,
+`BlockBipropellantRocketMotor.java:143`, `BlockAdvancedRocketMotor.java:36`,
+`BlockAdvancedBipropellantRocketMotor.java:35`, `BlockNuclearRocketMotor.java:76`,
+`BlockPlasmaTorchMotor.java:218`); those motor blocks render `INVISIBLE` in the chunk and rely on this
+TESR for their world model. The constructor loads one `WavefrontObject` per registered
+`IBrokenPartBlock` into the instance map `models` from `<domain>:models/block/models/<name>.obj`,
+where `<name>` is the lowercased second dot-segment of `getUnlocalizedName()`
+(`RendererBrokenPart.java:25-37`); a lookup miss throws `IllegalStateException` (`:39-46`). `render`
+guards on `block instanceof IBrokenPartBlock` and rotates around the block centre by
+`BlockFullyRotatable.FACING` when applicable (`:67-88`), then branches on `destroyStage`:
+`destroyStage >= 0` binds `DESTROY_STAGES[destroyStage]` and applies the texture-matrix 5890 scale(4)
+/ translate(0.0625) transform around `renderAll()`, restoring matrix mode afterwards and leaving GL
+colour untouched (`:90-96,103,105-108`); `destroyStage < 0` binds the swatch
+`textures/models/<name>.png` on the block's registry domain, applies `GlStateManager.color(b, b, b, 1.0F)`
+with `b = wearBrightness(stage)` — `1.0` when `stage / 3 <= 0`, `0.8` for bucket `1`, `0.6` for bucket
+`2`, `0.45` for bucket `>= 3` (stages `0..2`, `3..5`, `6..8`, `9+`) — across `renderAll()` and resets
+`GlStateManager.color(1, 1, 1, 1)` immediately after (`:48-60,97-101,109-111`). Every face UV sits
+inside its material's uniform swatch slot and the groups draw as `POSITION_TEX_NORMAL`
+(`WavefrontObject.java:285,439-446`), so GL colour modulates the swatch colour.
+
+Inventory and item-model rendering of the same motors comes from their `forge_marker: 1` blockstates:
+every `facing=...` variant and `inventory` names `stellurgy:models/<name>.obj` (resolved to
+`models/block/models/<name>.obj` after Forge's `block/` prefix) with `custom: {"flip-v": true}` as a
+JSON boolean, `defaults` carrying `transform: forge:default-block`, and no `textures` or `texture`
+keys. Forge's `OBJLoader` resolves each material's `map_Kd stellurgy:models/<name>` in `.mtl` to
+`textures/models/<name>.png`; materials carry white `Kd` so the swatch pixel is untinted, and
+`flip-v` (`V_used = 1 - tc.v`) maps UVs to the same top-first swatch pixel as `WavefrontObject`'s
+`1 - vt_v` (`WavefrontObject.java:446`).
 
 `RenderLaser` is a shared helper (also an entity renderer for `EntityLaserNode`, see
 entity-armour-renderers) used by beam-drawing TESRs like `RenderBeacon`. `ClientDynamicTexture`
@@ -138,8 +147,8 @@ the tile (progress/enabled) or wall-clock; no client-side persistence.
 - **← libVulpes**: `RotatableBlock.getFront`, `TileMultiblockMachine`, `TileMultiPowerConsumer`,
   `MaterialRegistry.getColorFromItemMaterial`.
 - **← api-public**: `StellurgyConfiguration.advancedVFX`.
-- Bindings registered in `ClientProxy.registerRenderers` (`ClientProxy.java:82-133`). The hyperdrive
-  generator and jump capacitor TESRs bound at `ClientProxy.java:112-115`
+- Bindings registered in `ClientProxy.registerRenderers` (`ClientProxy.java:79-130`). The hyperdrive
+  generator and jump capacitor TESRs bound at `ClientProxy.java:109-112`
   (`RendererHyperdriveComposition`, `RendererJumpCapacitorComposition`) draw variable-composition
   sockets and struts rather than fixed-template `SocketRenderContext` models; they and the composed
   branch of `RendererTurret` are documented in [variable-composition](./variable-composition.md)
@@ -194,151 +203,14 @@ the tile (progress/enabled) or wall-clock; no client-side persistence.
 - **INV-CLR-42 [T][BEH]** `astrobodydataprocessor.obj` (drawn on `textures/models/astrobodydataprocessor.png`, `RenderAstrobodyDataProcessor.java:17,20,40`) has non-empty UV-textured groups sampling palette swatches — the authored semantic group set with per-group face counts and total matching the exported mesh — drawn whole via `renderAll()` as one submission on a formed planet analyser (`TileAstrobodyDataProcessor`) with `canRender()` true (`RenderAstrobodyDataProcessor.java:28,42`) and not drawn when `canRender()` is false (`:28-29`). Pinned by `AstrobodyDataProcessorModelCaptureGroupTest#astrobodyDataProcessorModelMatchesContract`, which observes the whole-group-set census, one-part ready and restored windows, a zero-part unready window and the port crosshair reaching the controller block before formation.
 - **INV-CLR-43 [T][BEH]** `precisionlaseretcher.obj` (drawn on `textures/models/precisionlaseretcher.png`, `RendererPrecisionLaserEtcher.java:16,19,44,75`) carries exactly the three non-empty UV-textured groups `Hull`, `Mount`, `Laser`: on a formed precision laser etcher with `canRender()` true (`RendererPrecisionLaserEtcher.java:28`) the idle branch draws the whole model via `renderAll()` (`:76`) as one submission and the running branch draws all three groups via `renderPart` (`:45,59,69`) as three submissions, and nothing is drawn when `canRender()` is false (`:28-29`); the `Mount`/`Laser` progress translations (`:48-57,62-68`) are code-read [V]. Pinned by `V2EtcherGravityModelCaptureGroupTest#precisionLaserEtcherModelMatchesContract`, which observes the three-group textured census, one-part idle and restored windows, three-part running windows and a zero-part unready window.
 - **INV-CLR-44 [T][BEH]** `areagravitycontroller.obj` (drawn on `textures/models/areagravitycontroller.png` for `Hull`/`Arm`, `RenderAreaGravityController.java:18,21,41`) carries exactly the three non-empty groups `Hull`, `Blur`, `Arm` (`Hull` and `Arm` UV-textured sampling palette swatches; `Blur` carries texture coordinates but is drawn with 2D texturing disabled, `RenderAreaGravityController.java:48`): on a formed area gravity controller with `canRender()` true (`:29`) each ready pass draws `Hull` once, four `Blur` shells (`:56-62`) and five `Arm` instances (`:74-78`) — ten submissions, powered or idle alike — and draws nothing when `canRender()` is false (`:29-30`); the per-shell scaling and the 72° `Arm` spacing are code-read [V]. Pinned by `V2EtcherGravityModelCaptureGroupTest#areaGravityControllerModelMatchesContract`, which observes the three-group census with `Hull`/`Arm` textured, ten-part ready windows both idle and powered, and a zero-part unready window.
-- **INV-CLR-48 [T][SYS]** Socket frame and basis law (P1.5 §1.1): a socket spec has non-blank `id`, `frame` in
-  {`CHASSIS`, `YAW`, `PITCH`, `CAPTURE_NORMALIZED`}, integer triple `cell`, finite 3-double `translation`, finite `forward`
-  and `up` each of length within `1e-6` of `1` with `|forward·up| <= 1e-6` (double-precision vector tolerance `1e-6`;
-  violation fails construction explicitly naming the field — never re-orthogonalizing an invalid axis into a new
-  direction), `sizeClass` in {`CELL`, `RUN`, `ASSEMBLY`}, finite `envelope` `min`/`max` with `min[i] < max[i]` on all axes,
-  and non-empty non-blank `acceptsVisualRoles`. `right = up × forward` has length and orthogonality residuals within
-  `1e-6` and `det([right | up | forward]) = 1` within `1e-6`. Local map `q(p) = translation + right*px + up*py + forward*pz`
-  for `p = (px,py,pz)`. With explicit caller inputs (`yawDeg`, `pitchDeg`, `normalizedOrigin` — no hidden defaults) parent
-  mapping is `q(p)` (`CHASSIS`), `Ry(yawDeg)·q(p)` (`YAW`, GL `+Y` rotation `x' = cos(a)x + sin(a)z`, `z' = -sin(a)x + cos(a)z`),
-  `Rx(pitchDeg)·q(p)` (`PITCH`, GL `+X` rotation `y' = cos(a)y - sin(a)z`, `z' = sin(a)y + cos(a)z`), and `normalizedOrigin +
-  Ry(yawDeg)·q(p)` (`CAPTURE_NORMALIZED`); outer parent transforms compose outside on the caller's matrix stack. `id`,
-  `cell`, `translation`, `envelope` arrays and role lists are defensively copied and exposed read-only/unmodifiable.
-  Pinned by `SocketBasisSpecLawsTest#socketBasisAndFrameMappingMatchContract`,
-  `SocketBasisSpecLawsTest#socketConstructorRejectionsAndTolerances`.
-  FOR: maintainer ruling 2026-12-25, «разрешаю, по рекомендации» (gloss: allowed per the recommendation). Serves INV-CLR-55.
-- **INV-CLR-49 [T][SYS]** Part identity and non-substituting resolution (P1.5 §1.3, §1.4, F7): a `PartVisualKey` holds
-  only real block registry id (`domain:path`) and explicit variant string (`facing=north|south|west|east` for horizontal
-  rotatable parts, from block state facing name) — never `timeMultiplier`, power, progress or part count, never an invented
-  tier ordinal. Over immutable part descriptors (`id`, `variants`, `role`, `band` in {`V0`,`V1`,`V2`,`V3`}, `sizeClass`,
-  non-blank `model` asset location, positive expected triangle count), resolution for a socket succeeds iff exactly one
-  descriptor matches `descriptor.id == key.registryId`, `key.variant` in `descriptor.variants`, `descriptor.role` in socket
-  `acceptsVisualRoles` and `descriptor.sizeClass == socket.sizeClass`, returning that descriptor's `model`, `band` and expected
-  triangles. The four libVulpes motors resolve to `V0`/`V1`/`V2`/`V3` and `libvulpes:models/block/models/<lower>.obj` for
-  `<lower>` in `motor`, `advancedmotor`, `enhancedmotor`, `elitemotor` with `variant` `facing=<horizontal>`. Unknown `id`,
-  undeclared/null/empty variant, role mismatch, `sizeClass` mismatch, duplicate matching descriptors or missing rule return
-  a failure outcome carrying machine id, socket `id`, key and non-blank reason code with no model — never another tier,
-  default motor or stand-in. Runtime generation/resolution failure is logged once per composition revision and stays
-  explicit in the snapshot (never reported as empty-slot success).
-  Pinned by `PartVisualResolutionLawsTest#fourMotorsAndExactMatchIffResolution`,
-  `PartVisualResolutionLawsTest#resolutionFailureInSnapshotAndLoggedOncePerRevision`,
-  `SocketCompositionJointsTest#placeholderOccupantHandoffResolvesExactTierModel`.
-  FOR: maintainer ruling 2026-12-25, «разрешаю, по рекомендации» (gloss: allowed per the recommendation). Serves INV-CLR-55.
-- **INV-CLR-50 [T][SYS]** Immutable revisioned snapshots (P1.5 §1.2, §1.4, §4.6): a snapshot exposes `long revision`
-  starting at `1` on first publication and a read-only per-socket outcome view in declared socket order (mutating input maps,
-  key arrays or role lists after construction leaves snapshot contents unchanged; mutating returned collections is refused).
-  Canonical content identity is the sorted list of `(socket id, outcome identity)` plus caller-supplied visual-spec generation
-  token — independent of input map iteration order and controller world position. Advancing a tracker with equal canonical
-  content and equal spec generation keeps `revision` unchanged; advancing with changed content or changed spec generation
-  publishes a new snapshot with `revision == previous + 1` (never `0` delta on change, never `>1` per advance call, never
-  decreasing). Several external edits coalesced into one `advance` call yield exactly one `+1` transition.
-  Pinned by `SocketRevisionSnapshotLawsTest#revisionTrackerFollowsCanonicalRulesEveryAdvance`,
-  `SocketRevisionSnapshotLawsTest#snapshotImmutableAgainstMutations`.
-  FOR: maintainer ruling 2026-12-25, «разрешаю, по рекомендации» (gloss: allowed per the recommendation). Serves INV-CLR-55.
-- **INV-CLR-51 [T][SYS]** Declared sockets bound to template cells and envelope law (P1.5 §1.1, §1.2, F1, F6): each
-  pilot visual spec is versioned JSON (`"version": 1`) under `assets/<domain>/machine_visuals/` with `machine` (controller
-  registry id), `chassisGroup` (`"Hull"`) and `sockets` (each carrying `cell`); Java holds no duplicate editable socket list.
-  A pure validator against supplied template facts (dims `W,H,D`, `controllerCell` offset, per-cell allowable role/block
-  identifiers from the template's allowance source, host local transform `(t0, yawDeg, t1)`) rejects the spec naming socket
-  `id` and reason when `sockets` is empty, socket ids or `cell`s repeat, `cell` is outside `[0,W)×[0,H)×[0,D)` or equals
-  `offset`, `controllerCell` is outside dims, a `CELL` socket with `motor` in `acceptsVisualRoles` sits on a cell whose supplied
-  allowance list contains no motor part, or any corner of mapped socket `envelope` lies outside the model-local AABB of `cell`
-  by more than `1e-6` blocks. World minimum corner of template cell `(x,y,z)` relative to controller `pos` for horizontal
-  `front` `(fx,fz)` is `(x-offset.x)*fz - (z-offset.z)*fx`, `-y + offset.y`, `-(x-offset.x)*fx - (z-offset.z)*fz` (exact
-  `TileMultiBlock` `structureCell` algebra); its model-local box is the exact inverse of `W(p) = t0 + Ry(yawDeg)·(p + t1)` with
-  `Ry` from INV-CLR-48. `TileMultiBlock` exposes ONE `public static structureCellPosition(controllerPos, x, y, z, offset, front)`
-  used by its instance `structureCell` and a public controller-offset accessor, so client lookup and gameplay share one formula.
-  Pinned by `SocketSpecValidatorLawsTest#pilotJsonSpecsAndCellAlgebraMatchContract`,
-  `SocketSpecValidatorLawsTest#socketValidatorRejectionsAndEnvelopeTolerance`,
-  `SocketCompositionJointsTest#constructionRequirementsAndValidatorShareCellFormula`.
-  FOR: maintainer ruling 2026-12-25, «разрешаю, по рекомендации» (gloss: allowed per the recommendation). Serves INV-CLR-55.
-- **INV-CLR-52 [T][SYS]** Socket render cache lifecycle and GPU handle disposal (P1.5 §4.6, G05): all mutable cache
-  and handle tables live on instance fields of one client-lifetime context object constructed once in
-  `ClientProxy.registerRenderers` and passed to the three pilot TESRs as final instance fields — no new non-exempt `static`
-  field holds cache state on renderers, context or `ClientProxy`. Through an injected handle port (`create`/`delete`), repeated
-  passes with unchanged `revision` and unchanged world create `0` detail handles, build chassis `Hull` `0` times (chassis
-  handle built at most once per live world and drawn from its handle) and delete `0` handles. On a new `revision`, detail
-  model paths still referenced keep their handles (`0` create, `0` delete), each cached detail model path no longer referenced
-  is deleted exactly once and dropped, and a new model path shared by several sockets is created at most once. Changing
-  world disposes every live handle (chassis and details) exactly once, clears tables and lets the new world build fresh
-  handles. `close()` disposes every live handle exactly once, clears tables and is terminal and idempotent: further `close()`
-  or world changes or render passes create nothing and delete nothing further.
-  Pinned by `SocketRenderCacheCoordinatorLawsTest#cacheCoordinatorPositiveBuildsAndFreshWorld`,
-  `SocketRenderCacheCoordinatorLawsTest#cacheCoordinatorLifecycleSafetyMatchesContract`.
-  FOR: maintainer ruling 2026-12-25, «разрешаю, по рекомендации» (gloss: allowed per the recommendation). Serves INV-CLR-55.
-- **INV-CLR-53 [T][SYS]** Four libVulpes motor tier assets share mount interface, band palette and ladder deltas (ratified
-  P1 style-dictionary motor bands V0–V3 and P1.5 budgets): packaged `assets/libvulpes/models/block/models/<lower>.obj` and `.mtl`
-  exist for `motor` (V0), `advancedmotor` (V1), `enhancedmotor` (V2), `elitemotor` (V3); each `blockstates/<lower>.json` keeps
-  exact 7 variant keys (`facing=north`, `facing=south`, `facing=west`, `facing=east`, `facing=up`, `facing=down`, `inventory`)
-  whose models load via Forge blockstate loading to `libvulpes:models/block/models/<lower>.obj` (domain and registry ids
-  unchanged). Format: zero `vt` lines, all faces `f v//vn` triangles, one `mtllib <lower>.mtl`, three `o` groups `Mount` plus
-  shell/focal pair `Barrel`/`Bearing` (V0), `Shroud`/`Bearing` (V1), `Housing`/`Bearing` (V2), `Shell`/`Core` (V3); every
-  `usemtl` names an authored non-anonymous `newmtl`; `.mtl` uses only `newmtl`, `Kd` (`0..1` decimals matching hex sRGB/255
-  within `2/255`, the canonical palette exporter tolerance) and `d 1.000000` (no `map_Kd`/`Ka`/`Ks`/`illum`), so Forge OBJ
-  baking yields `getTextures()` empty, all materials `isWhite()`, every baked quad sprite `ModelLoader.White`, and baked
-  vertex `COLOR` matching face `Kd`. Allowed palette per band: common four `common_frame` `0x1A1A1A`, `common_hull_main`
-  `0xA2A5A9`, `common_hull_shadow` `0x6D6F72`, `common_panel_light` `0xCCCCCC` plus V0 `v0_accent_red` `0xAA0000`, V1
-  `v1_accent_copper` `0xD16843`, V2 `v2_core_blue` `0x9CB3D1`; V3 palette `common_frame` `0x1A1A1A`, `common_hull_shadow`
-  `0x6D6F72`, `common_panel_light` `0xCCCCCC`, `v3_crystal_purple` `0x8C507D`, `v3_seam_cyan` `0x8FEFEF`. Triangles in
-  `[128, 200]` (within fragment `320` and standalone `512` caps); all vertices inside `[0,1]×[0,0.875]×[0,1]` within `1e-6`
-  with max `z` equal to `1` within `1e-6`; `Mount` vertex position multiset identical across all four (24 positions equal
-  within `1e-6`), `Mount` `x` span `[0,1]`, `y` span `[0,0.875]` within `1e-6` and `z` extent `[0, zEnd]` with `0.5 <= zEnd <= 0.8`;
-  four pairwise-distinct canonical geometry SHA-256 digests over the sorted list of `(group, triangle's 3 position triples
-  rounded to 1e-5)` (material and normal indices ignored). Focal/shell triangle-count shares (group tris / total tris): V0
-  focal `>=0.20`, shell `<=0.75`; V1 `>=0.25`, `<=0.75`; V2 `>=0.30`, `<=0.70`; V3 `>=0.35`, `<=0.60`. Glow area share (sum of
-  `0.5·|(b-a)×(c-a)|` for glow-material triangles / total surface area) and glow zones (glow triangles unioned when sharing a
-  vertex position rounded to `1e-4`) meet: V0 glow materials `{}` (`0` glow triangles, area share `<=0.01`, zones `<=1`), V1
-  `{v1_process_cyan, v0_glow_amber}` (`<=0.02`, `<=2`), V2 `{v2_glow_green, v2_core_blue}` (`<=0.04`, `<=3`), V3 `{v3_seam_cyan}`
-  (`<=0.06`, `<=3`). V2 recess: `bezelFrontZ - rotorFrontZ >= 0.10` (max `z` over `Housing` triangles minus max `z` over
-  `Bearing` `v2_core_blue` triangles) and 8 parallel `-z` rays from `(rx,ry,2.0)` at `{(0.61,0.5),(0.39,0.5),(0.5,0.61),
-  (0.5,0.39),(0.57,0.57),(0.43,0.57),(0.57,0.43),(0.43,0.43)}` each have their highest-`z` triangle intersection below
-  `z = 2.0` on material `v2_core_blue`. Adjacent deltas (positions and group/role membership only, materials ignored) on
-  10 planes `z_k = 0.1 + 0.8k/9` (`k = 0..9`), where slice points are edge intersections with half-open rule `za < z <= zb` or
-  `zb < z <= za` and slice area is 2D convex hull area (`0` if fewer than 3 distinct points): channel `A` (all groups except
-  `Mount`) iff at least `3` slices have `|area2-area1|/max(area1,1e-6) >= 0.15`; channel `B` (shell groups) iff shell mean slice
-  area relative change `>=0.20` or shell surface area relative change `>=0.25`; channel `C` (focal groups) iff focal mean slice
-  area relative change `>=0.20` or focal surface area relative change `>=0.20` or area-weighted focal surface centroid `z`
-  shift `>=0.06`. Every adjacent pair has at least 2 channels true with `A` or `C` among them, AND contains `{A,B}` (V0→V1),
-  `{A,C}` (V1→V2), `{A,B,C}` (V2→V3). The named unit pins verify the OBJ/MTL/blockstate text rules above; the Forge baked-model
-  consequences stated here follow from Forge's white-material baking of those `Kd`/`usemtl` files and are also drawn on the
-  booted client by INV-CLR-55.
-  Pinned by `MotorAssetFormatLawsTest#cleanMotorAssetsPassLaw`,
-  `MotorAssetFormatLawsTest#motorLawObjFormatAndMtlPaletteRules`, `MotorAssetFormatLawsTest#motorLawBlockstateRulesMatchOracle`,
-  `MotorAssetTriMountGlowLawsTest#motorLawTriBoundsRulesMatchOracle`,
-  `MotorAssetTriMountGlowLawsTest#motorLawMountAndDigestRulesMatchOracle`,
-  `MotorAssetTriMountGlowLawsTest#motorLawSharesRulesMatchOracle`,
-  `MotorAssetTriMountGlowLawsTest#motorLawGlowRulesMatchFormulaOracle`,
-  `MotorAssetRecessAndDeltaLawsTest#motorLawV2RecessAndRaysMatchFormulaOracles`,
-  `MotorAssetRecessAndDeltaLawsTest#motorLawAdjacentDeltaChannelsAndSubsetsMatchOracle`.
-  FOR: maintainer ruling 2026-12-25, «разрешаю, по рекомендации» (gloss: allowed per the recommendation). Serves INV-CLR-55.
-- **INV-CLR-54 [T][SYS]** Full assembled pilot triangle budget and footprint (ratified P1.5 budget rule, no additive
-  socket allowance): worst-case visible total of a pilot is the sum of all group triangles in its packaged chassis OBJ
-  (`assets/stellurgy/models/cuttingmachine.obj`, `lathe.obj`, `precisionassembler.obj`) plus per declared socket the maximum
-  expected triangle count among compatible `motor` descriptors, and that total is `<= 1600` triangles for each pilot (the
-  ratified standard full-assembly cap, `1600` from P1.5 budget table, not an additive socket allowance); each pilot template's
-  largest dimension `max(W,H,D)` is `<= 8` blocks. OBJ group triangles are counted by fan triangulation `n - 2` per face
-  from OBJ text, not quad or display-list counts.
-  Pinned by `SocketVisualBudgetLawsTest#cleanBudgetFanFormulaAndExactBoundary`,
-  `SocketVisualBudgetLawsTest#overBudgetAndOversizedFootprintRejected`.
-  FOR: maintainer ruling 2026-12-25, «разрешаю, по рекомендации» (gloss: allowed per the recommendation). Serves INV-CLR-55.
-- **INV-CLR-55 [T][BEH]** Installed motor detail follows real occupant identity on a formed pilot host and substitutes
-  nothing when unresolved (P1.5 §1.3, §2.2, §6, F8): on a formed cutting machine with `canRender()` true (and by shared socket
-  law on lathe and precision assembler) the host draws cached chassis `Hull` and existing moving groups/workpiece under its
-  chassis transform (`RendererCuttingMachine.java:36-45,74-89`, `SocketRenderContext.java:135-156`) and draws at each bound
-  socket the detail model resolved for the `PartVisualKey` of that cell's `TilePlaceholder.getReplacedState()` through
-  `SocketOccupantResolver` (`SocketRenderContext.java:107-124,162-189`, `SocketOccupantResolver.java:25-33`) — real registry id
-  plus `facing` from already-synced placeholder state, no new sync stream. When only the installed motor at one socket changes
-  between two distinct motor tiers (`motor` and `advancedmotor`), subsequent frames draw the new tier's resolved detail model
-  for that socket and not the old one, while chassis `Hull` stays the host's own. When a socket cell has no `TilePlaceholder` of
-  this controller, has `AIR` or non-motor replaced state, or yields a `PartVisualKey` failing INV-CLR-49 resolution, nothing is
-  drawn for that socket detail and instrumentation records a failed/unresolved socket state (or empty occupant state for `AIR`
-  or missing placeholder), never a stand-in model (`PartVisualResolver.java:28-49,85-86`). When `canRender()` is false neither
-  chassis nor socket detail draws (`RendererCuttingMachine.java:36-37`). Drawn detail identity is observed through client render
-  instrumentation records, never screenshot pixel matching or static checks.
-  Pinned by `V0MetalworkingModelCaptureGroupTest#capture03InstalledMotorDetailFollowsOccupantAndDrawsNothingWhenUnresolved`.
-  FOR: maintainer ruling 2026-12-25, «разрешаю, по рекомендации» (gloss: allowed per the recommendation).
+- **INV-CLR-48 [T][SYS]** Socket frame and basis law (P1.5 §1.1): a socket spec has non-blank `id`, `frame` in {`CHASSIS`, `YAW`, `PITCH`, `CAPTURE_NORMALIZED`}, integer triple `cell`, finite 3-double `translation`, finite `forward` and `up` each of length within `1e-6` of `1` with `|forward·up| <= 1e-6` (double-precision vector tolerance `1e-6`; violation fails construction explicitly naming the field — never re-orthogonalizing an invalid axis into a new direction), `sizeClass` in {`CELL`, `RUN`, `ASSEMBLY`}, finite `envelope` `min`/`max` with `min[i] < max[i]` on all axes, and non-empty non-blank `acceptsVisualRoles`. `right = up × forward` has length and orthogonality residuals within `1e-6` and `det([right | up | forward]) = 1` within `1e-6`. Local map `q(p) = translation + right*px + up*py + forward*pz` for `p = (px,py,pz)`. With explicit caller inputs (`yawDeg`, `pitchDeg`, `normalizedOrigin` — no hidden defaults) parent mapping is `q(p)` (`CHASSIS`), `Ry(yawDeg)·q(p)` (`YAW`, GL `+Y` rotation `x' = cos(a)x + sin(a)z`, `z' = -sin(a)x + cos(a)z`), `Rx(pitchDeg)·q(p)` (`PITCH`, GL `+X` rotation `y' = cos(a)y - sin(a)z`, `z' = sin(a)y + cos(a)z`), and `normalizedOrigin + Ry(yawDeg)·q(p)` (`CAPTURE_NORMALIZED`); outer parent transforms compose outside on the caller's matrix stack. `id`, `cell`, `translation`, `envelope` arrays and role lists are defensively copied and exposed read-only/unmodifiable. Pinned by `SocketBasisSpecLawsTest#socketBasisAndFrameMappingMatchContract`, `SocketBasisSpecLawsTest#socketConstructorRejectionsAndTolerances`. FOR: maintainer ruling 2026-12-25, «разрешаю, по рекомендации» (gloss: allowed per the recommendation). Serves INV-CLR-55.
+- **INV-CLR-49 [T][SYS]** Part identity and non-substituting resolution (P1.5 §1.3, §1.4, F7): a `PartVisualKey` holds only real block registry id (`domain:path`) and explicit variant string (`facing=north|south|west|east` for horizontal rotatable parts, from block state facing name) — never `timeMultiplier`, power, progress or part count, never an invented tier ordinal. Over immutable part descriptors (`id`, `variants`, `role`, `band` in {`V0`,`V1`,`V2`,`V3`}, `sizeClass`, non-blank `model` asset location, positive expected triangle count), resolution for a socket succeeds iff exactly one descriptor matches `descriptor.id == key.registryId`, `key.variant` in `descriptor.variants`, `descriptor.role` in socket `acceptsVisualRoles` and `descriptor.sizeClass == socket.sizeClass`, returning that descriptor's `model`, `band` and expected triangles. The four libVulpes motors resolve to `V0`/`V1`/`V2`/`V3` and `libvulpes:models/block/models/<lower>.obj` for `<lower>` in `motor`, `advancedmotor`, `enhancedmotor`, `elitemotor` with `variant` `facing=<horizontal>`. Unknown `id`, undeclared/null/empty variant, role mismatch, `sizeClass` mismatch, duplicate matching descriptors or missing rule return a failure outcome carrying machine id, socket `id`, key and non-blank reason code with no model — never another tier, default motor or stand-in. Runtime generation/resolution failure is logged once per composition revision and stays explicit in the snapshot (never reported as empty-slot success). Pinned by `PartVisualResolutionLawsTest#fourMotorsAndExactMatchIffResolution`, `PartVisualResolutionLawsTest#resolutionFailureInSnapshotAndLoggedOncePerRevision`, `SocketCompositionJointsTest#placeholderOccupantHandoffResolvesExactTierModel`. FOR: maintainer ruling 2026-12-25, «разрешаю, по рекомендации» (gloss: allowed per the recommendation). Serves INV-CLR-55.
+- **INV-CLR-50 [T][SYS]** Immutable revisioned snapshots (P1.5 §1.2, §1.4, §4.6): a snapshot exposes `long revision` starting at `1` on first publication and a read-only per-socket outcome view in declared socket order (mutating input maps, key arrays or role lists after construction leaves snapshot contents unchanged; mutating returned collections is refused). Canonical content identity is the sorted list of `(socket id, outcome identity)` plus caller-supplied visual-spec generation token — independent of input map iteration order and controller world position. Advancing a tracker with equal canonical content and equal spec generation keeps `revision` unchanged; advancing with changed content or changed spec generation publishes a new snapshot with `revision == previous + 1` (never `0` delta on change, never `>1` per advance call, never decreasing). Several external edits coalesced into one `advance` call yield exactly one `+1` transition. Pinned by `SocketRevisionSnapshotLawsTest#revisionTrackerFollowsCanonicalRulesEveryAdvance`, `SocketRevisionSnapshotLawsTest#snapshotImmutableAgainstMutations`. FOR: maintainer ruling 2026-12-25, «разрешаю, по рекомендации» (gloss: allowed per the recommendation). Serves INV-CLR-55.
+- **INV-CLR-51 [T][SYS]** Declared sockets bound to template cells and envelope law (P1.5 §1.1, §1.2, F1, F6): each pilot visual spec is versioned JSON (`"version": 1`) under `assets/<domain>/machine_visuals/` with `machine` (controller registry id), `chassisGroup` (`"Hull"`) and `sockets` (each carrying `cell`); Java holds no duplicate editable socket list. A pure validator against supplied template facts (dims `W,H,D`, `controllerCell` offset, per-cell allowable role/block identifiers from the template's allowance source, host local transform `(t0, yawDeg, t1)`) rejects the spec naming socket `id` and reason when `sockets` is empty, socket ids or `cell`s repeat, `cell` is outside `[0,W)×[0,H)×[0,D)` or equals `offset`, `controllerCell` is outside dims, a `CELL` socket with `motor` in `acceptsVisualRoles` sits on a cell whose supplied allowance list contains no motor part, or any corner of mapped socket `envelope` lies outside the model-local AABB of `cell` by more than `1e-6` blocks. World minimum corner of template cell `(x,y,z)` relative to controller `pos` for horizontal `front` `(fx,fz)` is `(x-offset.x)*fz - (z-offset.z)*fx`, `-y + offset.y`, `-(x-offset.x)*fx - (z-offset.z)*fz` (exact `TileMultiBlock` `structureCell` algebra); its model-local box is the exact inverse of `W(p) = t0 + Ry(yawDeg)·(p + t1)` with `Ry` from INV-CLR-48. `TileMultiBlock` exposes ONE `public static structureCellPosition(controllerPos, x, y, z, offset, front)` used by its instance `structureCell` and a public controller-offset accessor, so client lookup and gameplay share one formula. Pinned by `SocketSpecValidatorLawsTest#pilotJsonSpecsAndCellAlgebraMatchContract`, `SocketSpecValidatorLawsTest#socketValidatorRejectionsAndEnvelopeTolerance`, `SocketCompositionJointsTest#constructionRequirementsAndValidatorShareCellFormula`. FOR: maintainer ruling 2026-12-25, «разрешаю, по рекомендации» (gloss: allowed per the recommendation). Serves INV-CLR-55.
+- **INV-CLR-52 [T][SYS]** Socket render cache lifecycle and GPU handle disposal (P1.5 §4.6, G05): all mutable cache and handle tables live on instance fields of one client-lifetime context object constructed once in `ClientProxy.registerRenderers` and passed to the three pilot TESRs as final instance fields — no new non-exempt `static` field holds cache state on renderers, context or `ClientProxy`. Through an injected handle port (`create`/`delete`), repeated passes with unchanged `revision` and unchanged world create `0` detail handles, build chassis `Hull` `0` times (chassis handle built at most once per live world and drawn from its handle) and delete `0` handles. On a new `revision`, detail model paths still referenced keep their handles (`0` create, `0` delete), each cached detail model path no longer referenced is deleted exactly once and dropped, and a new model path shared by several sockets is created at most once. Changing world disposes every live handle (chassis and details) exactly once, clears tables and lets the new world build fresh handles. `close()` disposes every live handle exactly once, clears tables and is terminal and idempotent: further `close()` or world changes or render passes create nothing and delete nothing further. Pinned by `SocketRenderCacheCoordinatorLawsTest#cacheCoordinatorPositiveBuildsAndFreshWorld`, `SocketRenderCacheCoordinatorLawsTest#cacheCoordinatorLifecycleSafetyMatchesContract`. FOR: maintainer ruling 2026-12-25, «разрешаю, по рекомендации» (gloss: allowed per the recommendation). Serves INV-CLR-55.
+- **INV-CLR-53 [T][SYS]** Four libVulpes motor tier assets share mount interface, band palette and ladder deltas (ratified P1 style-dictionary motor bands V0–V3 and P1.5 budgets): packaged `assets/libvulpes/models/block/models/<lower>.obj` and `.mtl` exist for `motor` (V0), `advancedmotor` (V1), `enhancedmotor` (V2), `elitemotor` (V3); each `blockstates/<lower>.json` keeps exact 7 variant keys (`facing=north`, `facing=south`, `facing=west`, `facing=east`, `facing=up`, `facing=down`, `inventory`) whose models load via Forge blockstate loading to `libvulpes:models/block/models/<lower>.obj` (domain and registry ids unchanged). Format: zero `vt` lines, all faces `f v//vn` triangles, one `mtllib <lower>.mtl`, three `o` groups `Mount` plus shell/focal pair `Barrel`/`Bearing` (V0), `Shroud`/`Bearing` (V1), `Housing`/`Bearing` (V2), `Shell`/`Core` (V3); every `usemtl` names an authored non-anonymous `newmtl`; `.mtl` uses only `newmtl`, `Kd` (`0..1` decimals matching hex sRGB/255 within `2/255`, the canonical palette exporter tolerance) and `d 1.000000` (no `map_Kd`/`Ka`/`Ks`/`illum`), so Forge OBJ baking yields `getTextures()` empty, all materials `isWhite()`, every baked quad sprite `ModelLoader.White`, and baked vertex `COLOR` matching face `Kd`. Allowed palette per band: common four `common_frame` `0x1A1A1A`, `common_hull_main` `0xA2A5A9`, `common_hull_shadow` `0x6D6F72`, `common_panel_light` `0xCCCCCC` plus V0 `v0_accent_red` `0xAA0000`, V1 `v1_accent_copper` `0xD16843`, V2 `v2_core_blue` `0x9CB3D1`; V3 palette `common_frame` `0x1A1A1A`, `common_hull_shadow` `0x6D6F72`, `common_panel_light` `0xCCCCCC`, `v3_crystal_purple` `0x8C507D`, `v3_seam_cyan` `0x8FEFEF`. Triangles in `[128, 200]` (within fragment `320` and standalone `512` caps); all vertices inside `[0,1]×[0,0.875]×[0,1]` within `1e-6` with max `z` equal to `1` within `1e-6`; `Mount` vertex position multiset identical across all four (24 positions equal within `1e-6`), `Mount` `x` span `[0,1]`, `y` span `[0,0.875]` within `1e-6` and `z` extent `[0, zEnd]` with `0.5 <= zEnd <= 0.8`; four pairwise-distinct canonical geometry SHA-256 digests over the sorted list of `(group, triangle's 3 position triples rounded to 1e-5)` (material and normal indices ignored). Focal/shell triangle-count shares (group tris / total tris): V0 focal `>=0.20`, shell `<=0.75`; V1 `>=0.25`, `<=0.75`; V2 `>=0.30`, `<=0.70`; V3 `>=0.35`, `<=0.60`. Glow area share (sum of `0.5·|(b-a)×(c-a)|` for glow-material triangles / total surface area) and glow zones (glow triangles unioned when sharing a vertex position rounded to `1e-4`) meet: V0 glow materials `{}` (`0` glow triangles, area share `<=0.01`, zones `<=1`), V1 `{v1_process_cyan, v0_glow_amber}` (`<=0.02`, `<=2`), V2 `{v2_glow_green, v2_core_blue}` (`<=0.04`, `<=3`), V3 `{v3_seam_cyan}` (`<=0.06`, `<=3`). V2 recess: `bezelFrontZ - rotorFrontZ >= 0.10` (max `z` over `Housing` triangles minus max `z` over `Bearing` `v2_core_blue` triangles) and 8 parallel `-z` rays from `(rx,ry,2.0)` at `{(0.61,0.5),(0.39,0.5),(0.5,0.61), (0.5,0.39),(0.57,0.57),(0.43,0.57),(0.57,0.43),(0.43,0.43)}` each have their highest-`z` triangle intersection below `z = 2.0` on material `v2_core_blue`. Adjacent deltas (positions and group/role membership only, materials ignored) on 10 planes `z_k = 0.1 + 0.8k/9` (`k = 0..9`), where slice points are edge intersections with half-open rule `za < z <= zb` or `zb < z <= za` and slice area is 2D convex hull area (`0` if fewer than 3 distinct points): channel `A` (all groups except `Mount`) iff at least `3` slices have `|area2-area1|/max(area1,1e-6) >= 0.15`; channel `B` (shell groups) iff shell mean slice area relative change `>=0.20` or shell surface area relative change `>=0.25`; channel `C` (focal groups) iff focal mean slice area relative change `>=0.20` or focal surface area relative change `>=0.20` or area-weighted focal surface centroid `z` shift `>=0.06`. Every adjacent pair has at least 2 channels true with `A` or `C` among them, AND contains `{A,B}` (V0→V1), `{A,C}` (V1→V2), `{A,B,C}` (V2→V3). The named unit pins verify the OBJ/MTL/blockstate text rules above; the Forge baked-model consequences stated here follow from Forge's white-material baking of those `Kd`/`usemtl` files and are also drawn on the booted client by INV-CLR-55. Pinned by `MotorAssetFormatLawsTest#cleanMotorAssetsPassLaw`, `MotorAssetFormatLawsTest#motorLawObjFormatAndMtlPaletteRules`, `MotorAssetFormatLawsTest#motorLawBlockstateRulesMatchOracle`, `MotorAssetTriMountGlowLawsTest#motorLawTriBoundsRulesMatchOracle`, `MotorAssetTriMountGlowLawsTest#motorLawMountAndDigestRulesMatchOracle`, `MotorAssetTriMountGlowLawsTest#motorLawSharesRulesMatchOracle`, `MotorAssetTriMountGlowLawsTest#motorLawGlowRulesMatchFormulaOracle`, `MotorAssetRecessAndDeltaLawsTest#motorLawV2RecessAndRaysMatchFormulaOracles`, `MotorAssetRecessAndDeltaLawsTest#motorLawAdjacentDeltaChannelsAndSubsetsMatchOracle`. FOR: maintainer ruling 2026-12-25, «разрешаю, по рекомендации» (gloss: allowed per the recommendation). Serves INV-CLR-55.
+- **INV-CLR-54 [T][SYS]** Full assembled pilot triangle budget and footprint (ratified P1.5 budget rule, no additive socket allowance): worst-case visible total of a pilot is the sum of all group triangles in its packaged chassis OBJ (`assets/stellurgy/models/cuttingmachine.obj`, `lathe.obj`, `precisionassembler.obj`) plus per declared socket the maximum expected triangle count among compatible `motor` descriptors, and that total is `<= 1600` triangles for each pilot (the ratified standard full-assembly cap, `1600` from P1.5 budget table, not an additive socket allowance); each pilot template's largest dimension `max(W,H,D)` is `<= 8` blocks. OBJ group triangles are counted by fan triangulation `n - 2` per face from OBJ text, not quad or display-list counts. Pinned by `SocketVisualBudgetLawsTest#cleanBudgetFanFormulaAndExactBoundary`, `SocketVisualBudgetLawsTest#overBudgetAndOversizedFootprintRejected`. FOR: maintainer ruling 2026-12-25, «разрешаю, по рекомендации» (gloss: allowed per the recommendation). Serves INV-CLR-55.
+- **INV-CLR-55 [T][BEH]** Installed motor detail follows real occupant identity on a formed pilot host and substitutes nothing when unresolved (P1.5 §1.3, §2.2, §6, F8): on a formed cutting machine with `canRender()` true (and by shared socket law on lathe and precision assembler) the host draws cached chassis `Hull` and existing moving groups/workpiece under its chassis transform (`RendererCuttingMachine.java:36-45,74-89`, `SocketRenderContext.java:135-156`) and draws at each bound socket the detail model resolved for the `PartVisualKey` of that cell's `TilePlaceholder.getReplacedState()` through `SocketOccupantResolver` (`SocketRenderContext.java:107-129,162-189`, `SocketOccupantResolver.java:25-33`) — real registry id plus `facing` from already-synced placeholder state, no new sync stream. When only the installed motor at one socket changes between two distinct motor tiers (`motor` and `advancedmotor`), subsequent frames draw the new tier's resolved detail model for that socket and not the old one, while chassis `Hull` stays the host's own. When a socket cell has no `TilePlaceholder` of this controller, has `AIR` or non-motor replaced state, or yields a `PartVisualKey` failing INV-CLR-49 resolution, nothing is drawn for that socket detail and instrumentation records a failed/unresolved socket state (or empty occupant state for `AIR` or missing placeholder), never a stand-in model (`PartVisualResolver.java:28-49,85-86`). When `canRender()` is false neither chassis nor socket detail draws (`RendererCuttingMachine.java:36-37`). Drawn detail identity is observed through client render instrumentation records, never screenshot pixel matching or static checks. Pinned by `V0MetalworkingModelCaptureGroupTest#capture03InstalledMotorDetailFollowsOccupantAndDrawsNothingWhenUnresolved`. FOR: maintainer ruling 2026-12-25, «разрешаю, по рекомендации» (gloss: allowed per the recommendation).
 
 ## Failure modes & edge cases
 - [V] `RenderTank` no-ops cleanly when the tank fluid is null. `RenderTank.java:29`.
@@ -368,7 +240,7 @@ read the renderer's loaded `model` field (`CuttingModelAccessor`/`RollingModelAc
 translates to (`RendererCuttingMachine.java:79-82`, `RendererRollingMachine.java:53-67`). Armed `MetalworkingPoseArming`
 windows apply a non-symmetric work-progress snapshot around each matching render and restore it at return. The methods
 capture idle, working and 16-block (`1280x720`, FOV `70`) framebuffer views; palette/pixel appearance is reviewed from
-those pictures rather than asserted as pixel values (`V0MetalworkingModelCaptureGroupTest.java:81,232,647,678`). [V]
+those pictures rather than asserted as pixel values (`V0MetalworkingModelCaptureGroupTest.java:83,234,948-950,967-970`). [V]
 
 `ModelResourceLoaderTest` (`testUnit`) pins `INV-CLR-26` and `INV-CLR-27` on the loader decision:
 `#aWellFormedObjResourceYieldsItsOwnGroupsFacesAndVertices` compares loaded groups/faces and
@@ -391,10 +263,15 @@ and binding pins only. They do not pin `INV-CLR-29` through `INV-CLR-44`, whose 
 above remain with their existing `testClient` capture methods; those capture methods are not disabled
 and run when a client capture pass is requested rather than on every model or texture edit.
 
-Pins for `INV-CLR-48` through `INV-CLR-54` are the pure `testUnit` law classes and `testIntegration` handoff methods named in
-those clauses' own `Pinned by` lines; they never open a GL context or draw a frame. `INV-CLR-55` is pinned on the real client
-by `capture03InstalledMotorDetailFollowsOccupantAndDrawsNothingWhenUnresolved` on `V0MetalworkingModelCaptureGroupTest`, observing real
-`GlStateManager.callList` arrivals inside `SocketRenderContext` (cached `Hull` and per-socket detail display lists), each
-`SocketPartOutcome` model, key and reason, placeholder `onDataPacket` applications and TESR `canRender` guard/context calls
-through client trace records, with a `MachineRenderArming` one-render window supplying `canRender()` false and positive
-per-socket outcome records for unresolved or empty states rather than absence-by-timeout checks or pixel matching. [V]
+Pins for `INV-CLR-48` through `INV-CLR-54` are the pure `testUnit` law classes and `testIntegration` handoff methods named in those clauses' own `Pinned by` lines; they never open a GL context or draw a frame. `INV-CLR-55` is pinned on the real client by `capture03InstalledMotorDetailFollowsOccupantAndDrawsNothingWhenUnresolved` on `V0MetalworkingModelCaptureGroupTest`, observing real `GlStateManager.callList` arrivals inside `SocketRenderContext` (cached `Hull` and per-socket detail display lists), each `SocketPartOutcome` model, key and reason, placeholder `onDataPacket` applications and TESR `canRender` guard/context calls through client trace records, with a `MachineRenderArming` one-render window supplying `canRender()` false and positive per-socket outcome records for unresolved or empty states rather than absence-by-timeout checks or pixel matching. [V]
+
+For the motor models and blockstates drawn by `RendererBrokenPart`, `AssetBindingsContractTest`
+(`testUnit`) pins `INV-CLR-46` and `INV-CLR-47` — variant `model` resolution to
+`models/block/models/<name>.obj`, strict variant JSON including `custom` object form, and `.obj`
+`mtllib` plus `map_Kd` resolution to the packaged `textures/models/<name>.png` swatches
+(`proxy-lifecycle.md`); `WavefrontParserContractTest#everyPackagedObjLoadsWithItsGroupsAndConsistentFormats`
+(`testUnit`, `INV-BCMP-10`, `backward-compat.md`) pins that each packaged `.obj` loads in
+`WavefrontObject` with group names, face counts and `drawMode`/`glDrawingMode` consistent with its
+UV-carrying faces (`POSITION_TEX_NORMAL` here). These unit checks execute neither
+`RendererBrokenPart.render` nor `wearBrightness` GL colour changes nor a baked `OBJModel` draw; wear
+darkening, swatch appearance and inventory orientation are judged in game.

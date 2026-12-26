@@ -195,10 +195,15 @@ public class AssetBindingsContractTest {
     @Regions(of = "INV-CLR-46", value = {"clean corpus"})
     @RedWitness(
             member = "AssetBindingsCheck#modelProblems",
-            note = "inverted the direct-texture membership check in modelProblems from !idx.availableAssets().contains(assetPath) to idx.availableAssets().contains(assetPath) so existing PNGs were reported missing (initial red observed 2026-12-25; fails string statically recomputed 2026-12-25 for the same break after modelJsonDebt() and its 6 item JSONs were deleted and applyDebt given emptyMap() — no replay run)",
-            fails = "java.lang.AssertionError: model JSON format/binding violations outside debt: [model violation: " +
-                "affs:models/block/admin_energy_source.json -- texture 'all' names missing PNG resource: " +
-                "minecraft:blocks/redstone_block (expected exact-case assets/minecraft/textures/blocks/redstone_block.png)",
+            note = "inverted the direct-texture membership check in modelProblems from !idx.availableAssets().contains(assetPath) to idx.availableAssets().contains(assetPath) so existing PNGs were reported missing (initial red observed 2026-12-25; fails string statically recomputed 2026-12-26 for the same break on merge after admin_energy_source.json was rebuilt with per-material textures and model debt remained emptyMap() -- no replay run)",
+            fails = "java.lang.AssertionError: model JSON format/binding violations outside debt: [model violation: affs:models/block/admin_energy_source.json -- texture 'common_frame' names missing PNG resource: affs:blocks/admin_energy_source/common_frame (expected exact-case assets/affs/textures/blocks/admin_energy_source/common_frame.png); " +
+                "texture 'common_hull_main' names missing PNG resource: affs:blocks/admin_energy_source/common_hull_main (expected exact-case assets/affs/textures/blocks/admin_energy_source/common_hull_main.png); " +
+                "texture 'common_hull_shadow' names missing PNG resource: affs:blocks/admin_energy_source/common_hull_shadow (expected exact-case assets/affs/textures/blocks/admin_energy_source/common_hull_shadow.png); " +
+                "texture 'common_panel_light' names missing PNG resource: affs:blocks/admin_energy_source/common_panel_light (expected exact-case assets/affs/textures/blocks/admin_energy_source/common_panel_light.png); " +
+                "texture 'common_status_red' names missing PNG resource: affs:blocks/admin_energy_source/common_status_red (expected exact-case assets/affs/textures/blocks/admin_energy_source/common_status_red.png); " +
+                "texture 'particle' names missing PNG resource: affs:blocks/admin_energy_source/common_frame (expected exact-case assets/affs/textures/blocks/admin_energy_source/common_frame.png); " +
+                "texture 'v2_accent_violet' names missing PNG resource: affs:blocks/admin_energy_source/v2_accent_violet (expected exact-case assets/affs/textures/blocks/admin_energy_source/v2_accent_violet.png); " +
+                "texture 'v2_core_blue' names missing PNG resource: affs:blocks/admin_energy_source/v2_core_blue (expected exact-case assets/affs/textures/blocks/admin_energy_source/v2_core_blue.png)",
             on = "2026-12-25")
     public void packagedModelsBlockstatesAndTexturesBind() throws Exception {
         File root = repoRoot();
