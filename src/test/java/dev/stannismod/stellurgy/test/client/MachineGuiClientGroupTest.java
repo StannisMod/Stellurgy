@@ -628,6 +628,216 @@ public class MachineGuiClientGroupTest extends AbstractSharedClientTest {
         }
     }
 
+    /** The console screen's line placements, in that screen's own module coordinates. */
+    private static final int CONSOLE_LINE_X = 8;
+    private static final int CONSOLE_STATUS_Y = 15, CONSOLE_MODE_Y = 32, CONSOLE_FE_Y = 49,
+            CONSOLE_WINDOW_Y = 66, CONSOLE_RECORDS_Y = 83, CONSOLE_LAST_Y = 100,
+            CONSOLE_BASELINE_Y = 117;
+    /** The measurement carrier a click docks, the same stick the server group's tests use. */
+    private static final String COMPARATOR_DATA_STICK = "stellurgy:dataunit";
+
+    /**
+     * CMP-26: the controller's console screen. A pure-read click (empty hand, empty dock, not
+     * sneaking) opens it, and its lines carry the instrument's own live figures — the operating
+     * status, the window progress and the recorded-series summary — read on the client and held
+     * against the server's own answers for the same machine. The instrument stands in a slot world
+     * bound to a planetary cell, because the client's home dimension is bound to no cell and a
+     * comparator there resolves no site: the environment the window integrates lives in the
+     * lattice's cells, which is exactly where the expedition flies the instrument. Two reads: one
+     * with an empty dock, where every figure is static and each line is held exactly, and one
+     * while the machine integrates - clicked with a non-carrier item in hand, the grammar's read
+     * path on an occupied dock, because an empty hand there retrieves the carrier rather than
+     * reading - where the elapsed figure advances between the two probes so it
+     * is held inside that two-read window instead of as an exact number.
+     */
+    @Test
+    @Pins("CMP-26")
+    @RedWitness(member = "TileComparatorController#handlePlayerUse",
+            note = "dropped the pure-read branch's screen request: the click still reached the server"
+                    + " and was answered handled, but no container opened",
+            fails = "right-clicking the machine must open its GUI, and the chain says WHERE it"
+                    + " stopped rather than that the screen was empty.",
+            on = "2026-12-26")
+    @Wait(shape = Wait.Shape.WINDOW, at = "advanceServerAndClient(10);",
+            why = "the enabling is a synchronous verb, and the machine's own update loop needs its"
+                    + " first tick to recompute the operating status; no record is published for that"
+                    + " computation, and the read after the advance is the arrangement's own check that"
+                    + " the machine settled into NO_CARRIER. Ten ticks is that one tick with room for"
+                    + " the pair's scheduling, not a budget the verdict leans on")
+    @Wait(shape = Wait.Shape.EXPERIMENT, at = "advanceServerAndClient(30);",
+            why = "the number is the dose: the docked carrier integrates across thirty game ticks"
+                    + " - the environment clock the window's elapsed figure counts runs ahead of the"
+                    + " game clock, so this is well over one environment tick - and the verdicts below"
+                    + " read the window those ticks advanced (the status line's INTEGRATING, the"
+                    + " window line's elapsed figure). No record answers 'a window began' -- the"
+                    + " machine publishes none -- so the ticks themselves are the input the reads"
+                    + " judge")
+    public void theComparatorConsoleScreenShowsTheInstrumentsLiveFigures() throws Exception {
+        scenario().arranging("open a slot world bound to a planetary cell - the client's home"
+                + " dimension is bound to no cell, and a comparator standing there resolves no site");
+        Reply ci = read("stellurgytest space cell-info 0 0 0 0").requireOk();
+        String key = ci.textOr("dimCell", null);
+        scenario().requireArranged("dimension 0's planet cell is in the galactic lattice: " + ci.raw(),
+                key != null && !key.contains("."));
+        String[] cell = key.split("_");
+        int slotDim = arrange("stellurgytest space pool-register 1").requireOk().intArray("dims")[0];
+        Reply load = arrange("stellurgytest space load " + slotDim + " " + cell[0] + " " + cell[1]
+                + " " + cell[2]).requireOk();
+        scenario().requireArranged("the slot world loads bound to dimension 0's planet cell: "
+                + load.raw(), load.bool("present") && key.equals(load.textOr("cellKey", null)));
+
+        scenario().arranging("move the player to the slot world's spawn and read where he stands"
+                + " from his own client");
+        long crossMark = clientEvents().mark();
+        arrange("stellurgytest tp " + slotDim).requireOk();
+        clientEvents().awaitMatching(crossMark, "client_dimension_changed",
+                records -> {
+                    String dim = Events.lastField(records, "dim");
+                    return dim != null && Integer.parseInt(dim.trim()) == slotDim;
+                },
+                "carrying the slot dimension",
+                "the client must follow its player into the slot world the server moved him to -"
+                        + " a console opened from another world is not one the player is looking at",
+                6 * 60);
+        JsonObject stand = bot().reportState();
+        scenario().requireArranged("the client stands in the slot world: " + stand,
+                stand.has("dimension") && stand.get("dimension").getAsInt() == slotDim);
+        int px = (int) Math.floor(stand.get("playerX").getAsDouble());
+        int pz = (int) Math.floor(stand.get("playerZ").getAsDouble());
+        // The space world's spawn hangs in the void - the player is already falling as this is
+        // read - so the scenario builds its own footing sixty blocks below and stands him on it.
+        int py = (int) Math.floor(stand.get("playerY").getAsDouble()) - 60;
+        int cx = px;
+        int cy = py + 1;
+        int cz = pz + 1;
+        String where = slotDim + " " + cx + " " + cy + " " + cz;
+
+        scenario().arranging("build the differential comparator's d=2 form beside the spawn, and a"
+                + " footing to stand on");
+        arrange("stellurgytest chunk forceload " + slotDim + " " + (cx >> 4) + " " + (cz >> 4)).requireOk();
+        arrange("stellurgytest block setmeta " + slotDim + " " + (cx + 2) + " " + (cy - 1) + " " + (cz - 1)
+                + " minecraft:stone 0").requireOk();
+        arrange("stellurgytest block setmeta " + slotDim + " " + cx + " " + cy + " " + cz
+                + " stellurgy:comparatorcontroller 0").requireOk();
+        arrange("stellurgytest block setmeta " + slotDim + " " + cx + " " + cy + " " + (cz + 1)
+                + " stellurgy:comparatorarm 0").requireOk();
+        arrange("stellurgytest block setmeta " + slotDim + " " + cx + " " + cy + " " + (cz - 1)
+                + " libvulpes:structuremachine 0").requireOk();
+        arrange("stellurgytest block setmeta " + slotDim + " " + cx + " " + cy + " " + (cz - 2)
+                + " stellurgy:comparatorarm 0").requireOk();
+        Reply formed = act("stellurgytest machine try-complete " + where).requireOk();
+        scenario().requireArranged("the comparator must form over its four blocks: " + formed,
+                formed.bool("isComplete"));
+
+        scenario().arranging("power the instrument and leave its dock empty for the first read");
+        arrange("stellurgytest machine stored-energy " + where + " 1000000").requireOk();
+        arrange("stellurgytest machine comparator-config " + where + " enabled true").requireOk();
+        advanceServerAndClient(10);
+        scenario().requireArranged("a formed, powered machine with an empty dock reads NO_CARRIER",
+                "NO_CARRIER".equals(read("stellurgytest machine comparator-info " + where)
+                        .requireOk().text("status")));
+
+        scenario().arranging("stand the player on the footing, within reach of the controller");
+        long standMark = clientEvents().mark();
+        arrange("tp @a " + (cx + 2.5) + " " + cy + " " + (cz - 0.5) + " 0 0");
+        awaitClientPlacedNear(standMark, cx + 2.5, cz - 0.5,
+                "\"within reach of the controller\" is a claim about where the client stands, and the"
+                        + " console below is opened from there");
+
+        scenario().asserting("the pure-read click opens a console screen whose lines carry the"
+                + " instrument's own figures, empty dock first");
+        String screen = openMachineGui(new int[]{cx, cy, cz});
+        scenario().requireArranged("the pure-read click must open the console screen: " + screen,
+                screen.startsWith(GUI_MODULAR));
+        JsonObject firstTexts = screenTextsOnClient();
+        Reply emptyDock = read("stellurgytest machine comparator-info " + where).requireOk();
+
+        assertEquals("the status line must carry the machine's own operating status (the screen's"
+                        + " texts: " + firstTexts + " | the server's figures: " + emptyDock + ")",
+                "Status: " + emptyDock.text("status"),
+                moduleTextAt(firstTexts, CONSOLE_LINE_X, CONSOLE_STATUS_Y));
+        assertEquals("the mode line must carry the plan mode and the power state",
+                "Mode: " + emptyDock.text("planMode") + "  Power: on",
+                moduleTextAt(firstTexts, CONSOLE_LINE_X, CONSOLE_MODE_Y));
+        assertEquals("the FE line must carry the carried stored figure beside the capacity - an idle"
+                        + " machine draws nothing, so both figures stand still between the two reads"
+                        + " (the screen's texts: " + firstTexts + " | the server's figures: " + emptyDock + ")",
+                "FE: " + emptyDock.longInteger("storedFe") + "/" + emptyDock.longInteger("maxFe"),
+                moduleTextAt(firstTexts, CONSOLE_LINE_X, CONSOLE_FE_Y));
+        assertEquals("an idle machine's window line must show no window in progress",
+                "Window: 0/0",
+                moduleTextAt(firstTexts, CONSOLE_LINE_X, CONSOLE_WINDOW_Y));
+        assertEquals("the records line must carry the series count",
+                "Records: " + emptyDock.longInteger("recordsWritten"),
+                moduleTextAt(firstTexts, CONSOLE_LINE_X, CONSOLE_RECORDS_Y));
+        assertEquals("a machine that has never finished a window must say so in its last-record line",
+                "Last record: none",
+                moduleTextAt(firstTexts, CONSOLE_LINE_X, CONSOLE_LAST_Y));
+        assertEquals("the baseline line must carry the instrument's own baseline in metres",
+                "Baseline: " + String.format(java.util.Locale.ROOT, "%.2f m",
+                        emptyDock.number("baselineM")),
+                moduleTextAt(firstTexts, CONSOLE_LINE_X, CONSOLE_BASELINE_Y));
+        bot().closeScreen();
+
+        scenario().arranging("dock a measurement carrier and give the window room to run, so the"
+                + " second read meets an integrating machine");
+        arrange("stellurgytest machine comparator-config " + where + " dwellticks 1000").requireOk();
+        act("stellurgytest block activate " + where + " false " + COMPARATOR_DATA_STICK).requireOk();
+        scenario().requireArranged("the click must dock the measurement carrier",
+                read("stellurgytest machine comparator-info " + where).requireOk().bool("hasCarrier"));
+        advanceServerAndClient(30);
+        Reply docked = read("stellurgytest machine comparator-info " + where).requireOk();
+        scenario().requireArranged("a powered machine with a docked carrier integrates: " + docked.raw(),
+                "INTEGRATING".equals(docked.text("status")));
+
+        scenario().arranging("hold a non-carrier item in hand for the second read - the click"
+                + " grammar's read path on an occupied dock wants a non-carrier hand, because an"
+                + " empty hand there retrieves the docked carrier rather than reading");
+        arrange("stellurgytest player give-held minecraft:stone").requireOk();
+
+        scenario().asserting("the same screen, read again while the machine integrates, carries the"
+                + " live figures of that state");
+        String liveScreen = openMachineGui(new int[]{cx, cy, cz});
+        scenario().requireArranged("the second pure-read click must open the console screen: "
+                + liveScreen, liveScreen.startsWith(GUI_MODULAR));
+        JsonObject liveTexts = screenTextsOnClient();
+        Reply integrating = read("stellurgytest machine comparator-info " + where).requireOk();
+
+        assertEquals("the status line must have followed the machine into its integrating state (the"
+                        + " screen's texts: " + liveTexts + " | the server's figures: " + integrating + ")",
+                "Status: " + integrating.text("status"),
+                moduleTextAt(liveTexts, CONSOLE_LINE_X, CONSOLE_STATUS_Y));
+        String windowLine = moduleTextAt(liveTexts, CONSOLE_LINE_X, CONSOLE_WINDOW_Y);
+        scenario().requireArranged("the window line must carry elapsed/planned figures: " + windowLine,
+                windowLine != null && windowLine.startsWith("Window: ") && windowLine.contains("/"));
+        long shownElapsed = Long.parseLong(windowLine.substring("Window: ".length(),
+                windowLine.indexOf('/')));
+        long shownPlanned = Long.parseLong(windowLine.substring(windowLine.indexOf('/') + 1));
+        assertEquals("the window line's planned figure must be the dwell this scenario set",
+                integrating.longInteger("plannedWindowTicks"), shownPlanned);
+        assertTrue("the window line's elapsed figure must show the running window (the screen's"
+                        + " elapsed " + shownElapsed + " against the server's later "
+                        + integrating.longInteger("windowElapsedTicks") + ")",
+                shownElapsed >= 1L
+                        && shownElapsed <= integrating.longInteger("windowElapsedTicks")
+                        && shownElapsed >= integrating.longInteger("windowElapsedTicks") - 200L);
+        assertEquals("the records line must still carry the series count of an unfinished window",
+                "Records: " + integrating.longInteger("recordsWritten"),
+                moduleTextAt(liveTexts, CONSOLE_LINE_X, CONSOLE_RECORDS_Y));
+
+        bot().closeScreen();
+    }
+
+    /** The open screen's own texts as the client carries them, or fails the arrangement naming why. */
+    private JsonObject screenTextsOnClient() throws Exception {
+        JsonObject invoke = bot().invokeStaticInt(
+                "dev.stannismod.stellurgy.test.client.MachineGuiReading", "screenTextsOnClient");
+        scenario().requireArranged("the open screen's own texts must be readable: " + invoke,
+                invoke.has("returned"));
+        return new com.google.gson.JsonParser()
+                .parse(invoke.get("returned").getAsString()).getAsJsonObject();
+    }
+
     /** The open screen's module text standing at the given placement, or {@code null} when none does. */
     private String moduleTextAt(JsonObject screenTexts, int x, int y) {
         for (JsonElement element : screenTexts.getAsJsonArray("texts")) {

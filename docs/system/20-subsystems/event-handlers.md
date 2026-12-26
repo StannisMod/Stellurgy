@@ -93,7 +93,6 @@ stamped with that world's clock and dropped with it.
 - **INV-EVT-06** — retired.
 
 ## Failure modes & edge cases
-- `WorldEvents.ticketsLoaded` is empty: forced-chunk tickets are not re-activated on load (see Open questions).
 - MECH-EVT-04 selects the **farthest** station spawn (`distanceTo > distance`, seeded 0), not the nearest — a player evicted from space is sent to the most distant station.
 - MECH-EVT-05 hardcodes planet name `"Luna"` and coord `(2347,80,67)` for the moon advancement.
 - MECH-EVT-14 runs for every chunk load in every world; the guard against wasted work lives inside `add_chunk_to_terraforming_list` (helper-exists check), not at the event.
@@ -102,7 +101,7 @@ stamped with that world's clock and dropped with it.
 - **Events (C5):** primary owner of the C5 Forge-event surface — subscribes `LivingSpawnEvent.CheckSpawn`, `WorldEvent.PotentialSpawns`, `OreGenEvent.GenerateMinable` (ORE_GEN_BUS), `LivingUpdateEvent`, `PlayerSleepInBedEvent`, `PlaceEvent`, `RightClickBlock`, `ClientDisconnectionFromServerEvent`, `ServerTickEvent`, `ClientTickEvent`, `ServerConnectionFromClientEvent`, `WorldEvent.Load/Unload/Save`, `EntityViewRenderEvent.FogColors/RenderFogEvent/CameraSetup`, `BlockEvent.CreateFluidSourceEvent`, `ChunkEvent.Load`, `LivingFallEvent`, `RenderGameOverlayEvent.Post`, `RenderSpecificHandEvent`, `PlayerEvent.ItemCraftedEvent`, `PlayerChangedDimensionEvent`, `EntityJoinWorldEvent`. Defines the `BlockBreakEvent.LaserBreakEvent` bus event (consumer/fire: `MiningDrill.java:43`).
 - **Packets (C2):** dispatches (does not register) `PacketConfigSync`, `PacketStellarInfo`, `PacketDimInfo`, `PacketSpaceStationInfo` at login; resends vanilla `SPacketChangeGameState`.
 - **Capability (C5):** reads `CapabilitySpaceArmor.PROTECTIVEARMOR` (acid rain) and libVulpes `IModularArmor`/`IFillableArmor` (HUD/fog).
-- **Callbacks:** `WorldEvents` registered via `ForgeChunkManager.setForcedChunkLoadingCallback` (`Stellurgy.java:1171`).
+- **Callbacks:** `WorldEvents` registered via `ForgeChunkManager.setForcedChunkLoadingCallback` (`Stellurgy.java:1171`); `ticketsLoaded` (`WorldEvents.java:18-52`) re-forces a persisted comparator hold box and parks the ticket with `ServerState` for the controller to adopt (`multiblock-machines/comparator.md`, MECH-MBM-36).
 
 ## Config surface
 
@@ -117,5 +116,4 @@ the dimension prerequisites and the separate post-station dim-0 refresh. INV-EVT
 test-mixin records; the hurt landing is not seen).
 
 ## Open questions
-- `WorldEvents.ticketsLoaded` empty (`:12`): are Stellurgy forced chunks meant to survive reload, or is ticket-less loading intentional?
 - MECH-EVT-04 farthest-station selection: intended, or should it evict to the nearest station?

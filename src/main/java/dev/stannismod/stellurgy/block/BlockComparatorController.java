@@ -1,6 +1,8 @@
 package dev.stannismod.stellurgy.block;
 
+import dev.stannismod.stellurgy.api.Constants;
 import dev.stannismod.stellurgy.libvulpes.block.BlockTile;
+import dev.stannismod.stellurgy.libvulpes.inventory.GuiHandler;
 import dev.stannismod.stellurgy.tile.multiblock.machine.TileComparatorController;
 import net.minecraft.block.state.IBlockState;
 import net.minecraft.entity.player.EntityPlayer;
@@ -15,8 +17,9 @@ import net.minecraft.world.World;
  * The differential comparator's controller block: the front of the instrument faces its
  * reference arm along {@code FACING}. Right-clicks dock and retrieve the measurement carrier,
  * cycle the recording mode on an empty dock with an empty sneaking hand, switch power on an
- * empty dock with a non-carrier item in hand, and send a local status readout to the player's
- * chat (see {@code TileComparatorController#handlePlayerUse}). There is no GUI on this block.
+ * empty dock with a non-carrier item in hand, send a local status readout to the player's
+ * chat, and open the read-only console screen on the pure-read clicks (see
+ * {@code TileComparatorController#handlePlayerUse}).
  */
 public class BlockComparatorController extends BlockTile {
 
@@ -49,6 +52,12 @@ public class BlockComparatorController extends BlockTile {
             return false;
         }
         ItemStack held = player.getHeldItem(hand);
-        return ((TileComparatorController) tile).handlePlayerUse(player, hand, held);
+        TileComparatorController controller = (TileComparatorController) tile;
+        boolean handled = controller.handlePlayerUse(player, hand, held);
+        if (controller.consumeScreenRequest()) {
+            player.openGui(Constants.modId, GuiHandler.guiId.MODULARNOINV.ordinal(), world,
+                    pos.getX(), pos.getY(), pos.getZ());
+        }
+        return handled;
     }
 }

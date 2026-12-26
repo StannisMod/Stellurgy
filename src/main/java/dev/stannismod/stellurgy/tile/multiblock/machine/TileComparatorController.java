@@ -19,6 +19,7 @@ import dev.stannismod.stellurgy.integration.vs.VSIntegration;
 import dev.stannismod.stellurgy.item.IMeasurementCarrier;
 import dev.stannismod.stellurgy.libvulpes.api.IUniversalEnergy;
 import dev.stannismod.stellurgy.libvulpes.api.LibVulpesBlocks;
+import dev.stannismod.stellurgy.libvulpes.LibVulpes;
 import dev.stannismod.stellurgy.libvulpes.cap.ForgePowerCapability;
 import dev.stannismod.stellurgy.libvulpes.block.BlockTile;
 import dev.stannismod.stellurgy.libvulpes.block.RotatableBlock;
@@ -26,7 +27,11 @@ import dev.stannismod.stellurgy.libvulpes.tile.TilePointer;
 import dev.stannismod.stellurgy.libvulpes.tile.multiblock.TileMultiBlock;
 import dev.stannismod.stellurgy.libvulpes.tile.multiblock.hatch.TileInputHatch;
 import dev.stannismod.stellurgy.libvulpes.tile.multiblock.hatch.TileOutputHatch;
+import dev.stannismod.stellurgy.libvulpes.inventory.modules.IModularInventory;
+import dev.stannismod.stellurgy.libvulpes.inventory.modules.ModuleBase;
+import dev.stannismod.stellurgy.libvulpes.inventory.modules.ModuleText;
 import dev.stannismod.stellurgy.libvulpes.util.IAdjBlockUpdate;
+import dev.stannismod.stellurgy.libvulpes.util.MachineReach;
 import dev.stannismod.stellurgy.libvulpes.util.MultiBattery;
 import dev.stannismod.stellurgy.libvulpes.util.UniversalBattery;
 import dev.stannismod.stellurgy.measurement.MeasurementLog;
@@ -116,7 +121,7 @@ import java.util.Set;
  * STOCHASTIC quantity, so the carrier retains the whole series.</p>
  */
 public class TileComparatorController extends TileMultiBlock
-        implements ITickable, IUniversalEnergy, IAdjBlockUpdate, IInventory {
+        implements ITickable, IUniversalEnergy, IAdjBlockUpdate, IInventory, IModularInventory {
 
     /**
      * How the controller chooses and bounds integration windows: a fixed manual control, a declared
@@ -148,6 +153,13 @@ public class TileComparatorController extends TileMultiBlock
     public static final String NBT_OVERRANGE_REFUSALS = "comparatorOverrangeRefusals";
     public static final String NBT_LAST_SYSTEMATIC_FLOOR = "comparatorLastSystematicFloor";
     public static final String NBT_LAST_WINDOW_RESIDUAL = "comparatorLastWindowResidual";
+    /** Console-screen sync keys; {@code readFromNBT} resets the window figures after loading them,
+     *  so what they carry never survives as credited progress. */
+    public static final String NBT_OPERATING_STATUS = "comparatorOperatingStatus";
+    public static final String NBT_WINDOW_ELAPSED = "comparatorWindowElapsed";
+    public static final String NBT_PLANNED_WINDOW = "comparatorPlannedWindow";
+    public static final String NBT_BASELINE_M = "comparatorBaselineM";
+    public static final String NBT_MAX_FE = "comparatorMaxFe";
 
     /** Interval between background structure re-checks, in game ticks (one second at 20 TPS). */
     public static final int STRUCTURE_RECHECK_INTERVAL = 20;
@@ -524,6 +536,11 @@ public class TileComparatorController extends TileMultiBlock
         long hash = 31L * operatingStatus.hashCode() + lastWindowStatus.hashCode();
         hash = 31L * hash + (lastWindowOverrange ? 1L : 0L);
         hash = 31L * hash + windowElapsedTicks;
+        // Click-changed figures the console screen shows; they change outside update(), so the
+        // hash must carry them or an open screen would keep the previous click's values.
+        hash = 31L * hash + planMode.ordinal();
+        hash = 31L * hash + (machineEnabled ? 1L : 0L);
+        hash = 31L * hash + Double.doubleToLongBits(baselineM);
         if (hash != lastSyncedOperatingHash) {
             lastSyncedOperatingHash = hash;
             IBlockState state = world.getBlockState(pos);
@@ -1491,12 +1508,13 @@ public class TileComparatorController extends TileMultiBlock
      *   <li>carrier in hand on an occupied dock: refuse, {@code false};</li>
      *   <li>occupied dock with sneak or empty hand (and carrier not held): take the slotted carrier
      *       into the player's inventory (spawning it beside the controller if full), {@code true};</li>
-     *   <li>empty hand on an EMPTY dock, not sneaking: chat readout, {@code false};</li>
+     *   <li>empty hand on an EMPTY dock, not sneaking: chat readout and a request for the console
+     *       screen, {@code true};</li>
      *   <li>empty hand on an EMPTY dock, sneaking: cycle {@code MANUAL → PLAN → TRIGGERED → MANUAL}
      *       and send chat readout, {@code true} (dock unchanged);</li>
      *   <li>non-carrier item in hand on an EMPTY dock: toggle {@code machineEnabled} and send chat
-     *       readout, {@code true}; on an occupied dock: send chat readout, {@code false} (leaves the
-     *       docked stick untouched).</li>
+     *       readout, {@code true}; on an occupied dock: send chat readout and request the console
+     *       screen, {@code true} (leaves the docked stick untouched).</li>
      * </ul>
      * Every branch is reachable through vanilla {@code processRightClickBlock}: sneaking with an
      * EMPTY main-hand stack bypasses {@code doesSneakBypassUse} and reaches {@code onBlockActivated},
@@ -1533,15 +1551,18 @@ public class TileComparatorController extends TileMultiBlock
                 return true;
             }
             sendReadout(player);
-            return false;
+            screenRequested = true;
+            return true;
         }
         // Empty dock from here down.
         if (emptyHand) {
             if (player.isSneaking()) {
                 setPlanMode(nextPlanMode(planMode));
+            } else {
+                screenRequested = true;
             }
             sendReadout(player);
-            return player.isSneaking();
+            return true;
         }
         setMachineEnabled(!machineEnabled);
         sendReadout(player);
@@ -1557,6 +1578,130 @@ public class TileComparatorController extends TileMultiBlock
             default:
                 return PlanMode.MANUAL;
         }
+    }
+
+    // ── The console screen (read-only, opened by the pure-read click branches) ────────────────
+
+    /** One-click request from a pure-read branch of {@link #handlePlayerUse}: the block answers it
+     * by opening the console screen, which consumes it. Never persisted, never set by a branch
+     * that writes. */
+    private boolean screenRequested;
+
+    private ModuleText screenStatusText;
+    private ModuleText screenModeText;
+    private ModuleText screenFeText;
+    private ModuleText screenWindowText;
+    private ModuleText screenRecordsText;
+    private ModuleText screenLastRecordText;
+    private ModuleText screenBaselineText;
+
+    /** The figures the client's screen shows, carried by the network data; the server reads the
+     * live battery instead. */
+    private long displayStoredFe;
+    private long displayMaxFe;
+
+    /** The read-only console: text lines only, so the screen cannot write a record, dock a carrier
+     * or change a setting. The placements are offsets the drawing code applies to the GUI's anchor
+     * each frame; nothing about this screen is stored. */
+    @Override
+    public List<ModuleBase> getModules(int ID, EntityPlayer player) {
+        List<ModuleBase> modules = new ArrayList<>();
+        modules.add(screenStatusText = new ModuleText(8, 15, "", 0x404040));
+        modules.add(screenModeText = new ModuleText(8, 32, "", 0x404040));
+        modules.add(screenFeText = new ModuleText(8, 49, "", 0x404040));
+        modules.add(screenWindowText = new ModuleText(8, 66, "", 0x404040));
+        modules.add(screenRecordsText = new ModuleText(8, 83, "", 0x404040));
+        modules.add(screenLastRecordText = new ModuleText(8, 100, "", 0x404040));
+        modules.add(screenBaselineText = new ModuleText(8, 117, "", 0x404040));
+        updateScreenText();
+        return modules;
+    }
+
+    @Override
+    public String getModularInventoryName() {
+        return "tile.comparatorController.name";
+    }
+
+    @Override
+    public boolean canInteractWithContainer(EntityPlayer entity) {
+        return MachineReach.reaches(entity, this);
+    }
+
+    /** Answers and clears the one-click screen request; only the pure-read branches set it. */
+    public boolean consumeScreenRequest() {
+        boolean wanted = screenRequested;
+        screenRequested = false;
+        return wanted;
+    }
+
+    /** Rewrites the console lines from this side's own copy of the operating figures: the server's
+     * modules hold the live figures, the client's the ones the network data carried. */
+    private void updateScreenText() {
+        if (screenStatusText == null) {
+            return;
+        }
+        long storedFe = world.isRemote ? displayStoredFe : batteries.getUniversalEnergyStored();
+        long maxFe = world.isRemote ? displayMaxFe : getMaxEnergyStored();
+        screenStatusText.setText(LibVulpes.proxy.getLocalizedString("msg.comparator.screen.status")
+                + ": " + operatingStatus);
+        screenModeText.setText(LibVulpes.proxy.getLocalizedString("msg.comparator.screen.mode")
+                + ": " + planMode.name() + "  "
+                + LibVulpes.proxy.getLocalizedString("msg.comparator.screen.power") + ": "
+                + LibVulpes.proxy.getLocalizedString(
+                        machineEnabled ? "msg.comparator.screen.on" : "msg.comparator.screen.off"));
+        screenFeText.setText(String.format(Locale.ROOT, "FE: %d/%d", storedFe, maxFe));
+        screenWindowText.setText(LibVulpes.proxy.getLocalizedString("msg.comparator.screen.window")
+                + String.format(Locale.ROOT, ": %d/%d", windowElapsedTicks, plannedWindowTicks));
+        screenRecordsText.setText(LibVulpes.proxy.getLocalizedString("msg.comparator.screen.records")
+                + String.format(Locale.ROOT, ": %d", recordsWritten));
+        if (lastRecordedTick >= 0L) {
+            screenLastRecordText.setText(LibVulpes.proxy.getLocalizedString("msg.comparator.screen.last")
+                    + String.format(Locale.ROOT, ": %.3e\u00b1%.3e s^-2",
+                    lastRecordedValue, lastRecordedUncertainty));
+        } else {
+            screenLastRecordText.setText(LibVulpes.proxy.getLocalizedString("msg.comparator.screen.last")
+                    + ": " + LibVulpes.proxy.getLocalizedString("msg.comparator.screen.last.none"));
+        }
+        screenBaselineText.setText(LibVulpes.proxy.getLocalizedString("msg.comparator.screen.baseline")
+                + String.format(Locale.ROOT, ": %.2f m", baselineM));
+    }
+
+    @Override
+    protected void writeNetworkData(NBTTagCompound nbt) {
+        super.writeNetworkData(nbt);
+        nbt.setBoolean(NBT_ENABLED, machineEnabled);
+        nbt.setString(NBT_PLAN_MODE, planMode.name());
+        nbt.setString(NBT_OPERATING_STATUS, operatingStatus);
+        nbt.setLong(NBT_WINDOW_ELAPSED, windowElapsedTicks);
+        nbt.setLong(NBT_PLANNED_WINDOW, plannedWindowTicks);
+        nbt.setDouble(NBT_BASELINE_M, baselineM);
+        nbt.setLong(NBT_RECORDS_WRITTEN, recordsWritten);
+        nbt.setLong(NBT_LAST_RECORDED_TICK, lastRecordedTick);
+        nbt.setDouble(NBT_LAST_RECORDED_VALUE, lastRecordedValue);
+        nbt.setDouble(NBT_LAST_RECORDED_UNCERTAINTY, lastRecordedUncertainty);
+        // The save path writes this key as an int tag (writeToNBT); the network-data write must
+        // match it, or the update tag (which rides the full writeToNBT) and the update packet
+        // disagree on the tag type and a reader of the other type sees 0.
+        nbt.setInteger(NBT_STORED_FE, batteries.getUniversalEnergyStored());
+        nbt.setLong(NBT_MAX_FE, getMaxEnergyStored());
+    }
+
+    @Override
+    protected void readNetworkData(NBTTagCompound nbt) {
+        super.readNetworkData(nbt);
+        machineEnabled = nbt.getBoolean(NBT_ENABLED);
+        planMode = parsePlanModeOr(nbt.getString(NBT_PLAN_MODE), PlanMode.MANUAL);
+        operatingStatus = nbt.getString(NBT_OPERATING_STATUS);
+        windowElapsedTicks = nbt.getLong(NBT_WINDOW_ELAPSED);
+        plannedWindowTicks = nbt.getLong(NBT_PLANNED_WINDOW);
+        baselineM = nbt.getDouble(NBT_BASELINE_M);
+        recordsWritten = nbt.getLong(NBT_RECORDS_WRITTEN);
+        lastRecordedTick = nbt.getLong(NBT_LAST_RECORDED_TICK);
+        lastRecordedValue = nbt.getDouble(NBT_LAST_RECORDED_VALUE);
+        lastRecordedUncertainty = nbt.getDouble(NBT_LAST_RECORDED_UNCERTAINTY);
+        displayStoredFe = nbt.getInteger(NBT_STORED_FE);
+        displayMaxFe = nbt.getLong(NBT_MAX_FE);
+        updateScreenText();
     }
 
     /** Sends the instrument's own local readout to the player's chat on the server and keeps a readback copy. */

@@ -223,10 +223,11 @@ sealing math (atmosphere-oxygen), station/dimension bookkeeping (space-stations,
   `MOMENTUM_CAPACITY` `tunable`; craftable from a registered shaped recipe (INV-SFM-22).
   `BlockReactionWheel.java` `[V]`.
 - **MECH-BLK-32 Comparator controller dispatch.** On the server `BlockComparatorController` delegates
-  right-click to `TileComparatorController#handlePlayerUse(player, hand, held)` and returns its
-  boolean, opening no GUI (`guiId` passed to `super` is `0` and unused); on the client
+  right-click to `TileComparatorController#handlePlayerUse(player, hand, held)`, returns its boolean
+  and opens the read-only console screen when the click's branch asked for it (`guiId` passed to
+  `super` is `0` and unused — the screen asks for libVulpes' `MODULARNOINV` id itself); on the client
   `onBlockActivated` returns `true` so the swing plays while the server decides
-  (`BlockComparatorController.java:40-52` `[V]`). `getStateFromMeta` decodes `FACING` as
+  (`BlockComparatorController.java:44-62` `[V]`). `getStateFromMeta` decodes `FACING` as
   `EnumFacing.getHorizontal(meta & 3)` (horizontal index S-W-N-E `0..3`, NOT `getIndex()`) and `STATE`
   from bit 8 (`BlockComparatorController.java:29-37` `[V]`). Default state is `NORTH` with `STATE=false` (`BlockComparatorController.java:24-25`). The
   three companion blocks (`comparatorarm`, `comparatorisolation`, `comparatorrange`) are plain

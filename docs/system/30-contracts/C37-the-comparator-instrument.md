@@ -1,7 +1,7 @@
 ---
 id: C37
-covers: the built differential comparator instrument — parametric build and measured geometry, carrier docking and item hatch ports, one integration window for manual and plan control, dwell and target-uncertainty windows, systematic and random floors, dynamic range and refusal without writing, reload and clock-continuity rules, carrier handoff and series retention, the readout signal states, the TRIGGERED recording mode and its trigger law, radio copy of a recorded series over a transceiver's carrier slot, and the survival holds a deployed controller keeps
-confidence: BUILT — the pure measurement model and trigger law are pinned by fast tests (`ComparatorModelTest`); the built machine's mechanics joints are pinned by the booted server mechanics group `ComparatorGroupTest`; radio copy over the transceiver record slot is pinned by `WirelessTransceiverContractTest`, and the Tier-1 ship deployment/retrieval path by the client-input e2e `E2ComparatorExpeditionE2ETest`; the station console screen (CMP-26) is not built
+covers: the built differential comparator instrument — parametric build and measured geometry, carrier docking and item hatch ports, one integration window for manual and plan control, dwell and target-uncertainty windows, systematic and random floors, dynamic range and refusal without writing, reload and clock-continuity rules, carrier handoff and series retention, the readout signal states, the TRIGGERED recording mode and its trigger law, radio copy of a recorded series over a transceiver's carrier slot, the survival holds a deployed controller keeps, and the read-only console screen the controller's pure-read clicks open
+confidence: BUILT — the pure measurement model and trigger law are pinned by fast tests (`ComparatorModelTest`); the built machine's mechanics joints are pinned by the booted server mechanics group `ComparatorGroupTest`; radio copy over the transceiver record slot is pinned by `WirelessTransceiverContractTest`, and the Tier-1 ship deployment/retrieval path by the client-input e2e `E2ComparatorExpeditionE2ETest`; the console screen (CMP-26) is pinned by the client mechanics group `MachineGuiClientGroupTest`
 owner-subsystem: multiblock-machines — controller tile `TileComparatorController` in `tile/multiblock/machine/` and block `BlockComparatorController` in `block/`; pure measurement model `ComparatorModel` and trigger law `EventTriggerLaw` in `src/pure/java/dev/stannismod/stellurgy/environment/`
 see-also: [C33 (DIFF-1, DIFF-4, DIFF-6, DIFF-7: the response law, its calibration, the apparatus systematic and the controls), C16 (CLOCK-1, CLOCK-5: the one space clock a window integrates against), C24 (BODY-20..22: the tail's event schedule the trigger watches the local field OF), held-measurements (record format, condition semantics and series retention on a carrier)]
 ---
@@ -54,18 +54,20 @@ snapshot; this document is the authority** (methodology §7b).
   the arm-to-arm distance, `isolationUnits` and `rangeModules` are counted on the arms' faces, and
   formation checks never place, replace or move a structure block. Breaking any beam block or either
   arm unforms the machine on its next check. `ComparatorGroupTest#formationIsParametricMeasuredAndNeverSwapsBlocks`
-- **CMP-2 [BEH][T] Player right-click docks or retrieves a carrier, cycles the plan mode and
-  toggles power — never copying a record** A server right-click on `BlockComparatorController`
-  reaches `handlePlayerUse`: with an `IMeasurementCarrier` in hand and an empty dock it places one
-  item into the dock and shrinks the hand by one outside creative mode; with a carrier in hand on
-  an occupied dock it refuses (`false`) and changes nothing; with an occupied dock and sneak or an
-  empty hand it moves the docked stack into the player's inventory (spawning it at the controller
-  only if the inventory is full) and empties the dock; with an empty hand on an empty dock it
-  sends the chat readout, additionally cycling the plan mode `MANUAL → PLAN → TRIGGERED → MANUAL`
-  when sneaking (answering `true`) and not otherwise (`false`); with a non-carrier item in hand
-  on an empty dock it toggles `machineEnabled`, sends the chat readout and answers `true`, and on
-  an occupied dock it sends the readout and answers `false`, leaving the docked carrier
-  untouched. Nothing is opened as a GUI and no record is copied.
+- **CMP-2 [BEH][T] Player right-click docks or retrieves a carrier, cycles the plan mode, toggles
+  power and asks for the console screen — never copying a record** A server right-click on
+  `BlockComparatorController` reaches `handlePlayerUse`: with an `IMeasurementCarrier` in hand and
+  an empty dock it places one item into the dock and shrinks the hand by one outside creative mode;
+  with a carrier in hand on an occupied dock it refuses (`false`) and changes nothing; with an
+  occupied dock and sneak or an empty hand it moves the docked stack into the player's inventory
+  (spawning it at the controller only if the inventory is full) and empties the dock; with an empty
+  hand on an empty dock it sends the chat readout, additionally cycling the plan mode
+  `MANUAL → PLAN → TRIGGERED → MANUAL` when sneaking, and not sneaking it asks for the console
+  screen (CMP-26), answering `true` either way; with a non-carrier item in hand on an empty dock it
+  toggles `machineEnabled`, sends the chat readout and answers `true`, and on an occupied dock it
+  sends the readout, asks for the console screen and answers `true`, leaving the docked carrier
+  untouched. The only GUI any click opens is the read-only console screen (CMP-26), and no record is
+  copied.
   `ComparatorGroupTest#playerClicksInsertAndRetrieveCarrierWithoutCopying`,
   `ComparatorGroupTest#emptyDockClicksReadOutCycleModeAndTogglePower`
 - **CMP-3 [BEH][T] Item hatch ports intake into an empty dock and discharge only on stop** While
@@ -254,11 +256,18 @@ snapshot; this document is the authority** (methodology §7b).
   e2e. `ComparatorGroupTest#enabledComparatorHoldsChunksAndSlotRefAndReleasesOnDisableOrUnform`,
   `ComparatorGroupTest#survivalComparatorRecipesAndCoalGeneratorPowerWork`,
   `E2ComparatorExpeditionE2ETest#playerFliesHisComparatorIntoTheMagnetotailAndRecordsThere`
-- **CMP-26 [BEH][PLANNED] A station console screen shows live status and series progress** The
-  controller's live status, window progress and recorded-series summary are readable from a station
-  console screen; the screen's layout is computed by its drawing code each frame as an anchor plus
+- **CMP-26 [BEH][T] The controller's console screen shows live status and series progress** The
+  controller's pure-read clicks (CMP-2) open a read-only console screen on the controller itself —
+  libVulpes' no-inventory modular screen — whose lines carry the instrument's own live figures: the
+  operating status, the plan mode with power, stored against maximum FE, the window's elapsed
+  against planned ticks, the records written, the last record's value with its uncertainty (or
+  `none` before the first record) and the baseline in metres; the figures reach the client through
+  the tile's network data, and the screen's lines are held against the server's own answers for the
+  same machine. The screen's layout is computed by its drawing code each frame as an anchor plus
   offsets from it — never an absolute screen coordinate stored in config or NBT — and the screen
-  only reads: it never writes a record, docks a carrier or changes a setting.
+  only reads: it never writes a record, docks a carrier or changes a setting, and it closes once
+  its player leaves arm's reach.
+  `MachineGuiClientGroupTest#theComparatorConsoleScreenShowsTheInstrumentsLiveFigures`
 - **CMP-27 [BEH][T] TRIGGERED records a window on the local field's own rise and release** In
   `TRIGGERED` mode a formed, enabled, powered controller with a docked carrier samples its site's
   local magnetic field magnitude every environment tick — nothing else: no schedule, no event id,
@@ -409,9 +418,10 @@ snapshot; this document is the authority** (methodology §7b).
   The window-close law's finer branches — early release versus planned cap, target-uncertainty
   solving and refusal, refractory timing, continuity breaks and non-persistence — are pinned by the
   booted server mechanics group at sites it can reach by arrangement.
-- **The station console screen is not built.** The readout reaches the player as chat and CMP-2's
-  click grammar is the whole player control surface today; CMP-26's screen is the owed surface, and
-  its layout law already binds it to the screen it will be drawn on.
+- **The console screen is the controller's own, and it only reads.** The readout reaches the player
+  as chat on every answered click and as the console screen on the pure-read clicks (CMP-26); CMP-2's
+  click grammar remains the whole player control surface — the screen carries no control that
+  writes, and its layout law binds it to the screen it is drawn on.
 
 ## Status
 
@@ -421,13 +431,8 @@ snapshot; this document is the authority** (methodology §7b).
 | CMP-13..CMP-23 | `[SYS][T]` | `ComparatorModelTest` methods named in each clause (unit, pure law and record oracle) |
 | CMP-24 | `[BEH][T]` | `WirelessTransceiverContractTest` methods named in the clause (booted server mechanics) |
 | CMP-25 | `[BEH][T]` | `ComparatorGroupTest` methods named in the clause plus `E2ComparatorExpeditionE2ETest` (client-input e2e) |
-| CMP-26 | `[PLANNED]` | Station console screen — owed with the station path |
+| CMP-26 | `[BEH][T]` | `MachineGuiClientGroupTest#theComparatorConsoleScreenShowsTheInstrumentsLiveFigures` (client-input mechanics) |
 | CMP-27 | `[BEH][T]` | `ComparatorGroupTest` methods named in the clause plus `E2ComparatorExpeditionE2ETest` (client-input e2e) |
 | CMP-28..CMP-29 | `[SYS][T]` | `ComparatorModelTest` methods named in each clause (unit, pure law) |
 | CMP-30 | `[SYS][T]` | `ComparatorModelTest#outcomeExposesRegressorsOnRecordedAndOverRangeButNotRefusal` (unit, pure law) |
 | CMP-31..CMP-33 | `[SYS][T]` | `ResponseCoefficientReductionTest` methods named in each clause (unit, pure law) |
-
-## Open questions
-
-- Which station console surface hosts the live comparator readout beside the network's other
-  instrument readouts (CMP-26's screen placement is relative to that surface once chosen)?

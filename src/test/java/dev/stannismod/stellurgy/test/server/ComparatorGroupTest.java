@@ -460,6 +460,12 @@ public class ComparatorGroupTest extends AbstractSharedServerTest {
             replacedBy = "if (Boolean.FALSE) {",
             fails = "CMP2 insert shrinks hand stack to zero",
             on = "2026-12-24")
+    @RedWitness(member = "TileComparatorController#handlePlayerUse",
+            note = "answered the occupied dock's non-carrier read click with the pre-screen false"
+                    + " instead of asking for the console screen",
+            fails = "CMP2 non-carrier right-click on an occupied dock answers true and asks for"
+                    + " the console screen",
+            on = "2026-12-26")
     public void playerClicksInsertAndRetrieveCarrierWithoutCopying() throws Exception {
         Plot plot = plot();
         Slot slot = openScratchSlot("clicks" + plot.originX + "_" + plot.originZ);
@@ -483,7 +489,8 @@ public class ComparatorGroupTest extends AbstractSharedServerTest {
                     info(slot, p).text("carrierItem"));
 
             Reply stoneClick = act(base + " false minecraft:stone").requireOk();
-            assertFalse("CMP2 non-carrier right-click returns false", stoneClick.bool("handled"));
+            assertTrue("CMP2 non-carrier right-click on an occupied dock answers true and asks for"
+                    + " the console screen", stoneClick.bool("handled"));
             assertTrue("CMP2 non-carrier click leaves carrier docked", info(slot, p).bool("hasCarrier"));
 
             Reply takeBack = act(base + " true empty").requireOk();
@@ -496,7 +503,8 @@ public class ComparatorGroupTest extends AbstractSharedServerTest {
             assertFalse("CMP2 dock empty after take-back", afterTake.bool("hasCarrier"));
 
             Reply emptyTake = act(base + " false empty").requireOk();
-            assertFalse("CMP2 empty-hand click on empty dock returns false", emptyTake.bool("handled"));
+            assertTrue("CMP2 empty-hand click on empty dock answers true and asks for the console"
+                    + " screen", emptyTake.bool("handled"));
             assertFalse("CMP2 empty dock stays empty", info(slot, p).bool("hasCarrier"));
         } finally {
             closeSlot(slot);
@@ -1286,11 +1294,12 @@ public class ComparatorGroupTest extends AbstractSharedServerTest {
 
     /**
      * The empty dock's click grammar, the legs the insert/retrieve test does not reach: an empty hand
-     * reads the readout out loud and answers {@code false}; a sneaking empty hand cycles the plan mode
-     * {@code MANUAL → PLAN → TRIGGERED → MANUAL} and answers {@code true}; a non-carrier item toggles
-     * {@code machineEnabled} and answers {@code true}; and once a carrier IS docked, a non-carrier item
-     * only reads out ({@code false}, carrier untouched) while a sneaking empty hand retrieves it
-     * ({@code true}, dock emptied). Nothing is copied to or from the stick in any of these legs.
+     * reads the readout out loud and asks for the console screen ({@code true}); a sneaking empty hand
+     * cycles the plan mode {@code MANUAL → PLAN → TRIGGERED → MANUAL} and answers {@code true}; a
+     * non-carrier item toggles {@code machineEnabled} and answers {@code true}; and once a carrier IS
+     * docked, a non-carrier item reads out and asks for the console screen ({@code true}, carrier
+     * untouched) while a sneaking empty hand retrieves it ({@code true}, dock emptied). Nothing is
+     * copied to or from the stick in any of these legs.
      *
      * <p>Contract: fails if {@code handlePlayerUse} stops deciding these branches — the witness pins
      * the mode cycle to the sneaking branch, so hard-pinning the mode reddens the cycle legs. Every
@@ -1305,6 +1314,11 @@ public class ComparatorGroupTest extends AbstractSharedServerTest {
             replacedBy = "setPlanMode(PlanMode.MANUAL);",
             fails = "CMP2 sneak click on empty dock cycles plan mode",
             on = "2026-12-23")
+    @RedWitness(member = "TileComparatorController#handlePlayerUse",
+            note = "answered the empty dock's pure-read click with the pre-screen false instead of"
+                    + " asking for the console screen",
+            fails = "CMP2 empty-hand click on empty dock answers the readout and asks for the console screen",
+            on = "2026-12-26")
     public void emptyDockClicksReadOutCycleModeAndTogglePower() throws Exception {
         Plot plot = plot();
         Slot slot = openScratchSlot("emptydock" + plot.originX + "_" + plot.originZ);
@@ -1313,8 +1327,8 @@ public class ComparatorGroupTest extends AbstractSharedServerTest {
             String base = "stellurgytest block activate " + slot.dim + " " + p.cx + " " + p.cy + " " + p.cz;
 
             Reply spoken = act(base + " false empty").requireOk();
-            assertFalse("CMP2 empty-hand click on empty dock answers the readout, not a dock action",
-                    spoken.bool("handled"));
+            assertTrue("CMP2 empty-hand click on empty dock answers the readout and asks for the"
+                    + " console screen", spoken.bool("handled"));
             assertFalse("CMP2 empty-hand click on empty dock leaves the dock empty",
                     info(slot, p).bool("hasCarrier"));
             assertTrue("CMP2 the readout names the instrument",
@@ -1344,8 +1358,8 @@ public class ComparatorGroupTest extends AbstractSharedServerTest {
                     info(slot, p).bool("hasCarrier"));
 
             Reply occupied = act(base + " false minecraft:stone").requireOk();
-            assertFalse("CMP2 non-carrier click on occupied dock only reads out",
-                    occupied.bool("handled"));
+            assertTrue("CMP2 non-carrier click on occupied dock reads out and asks for the console"
+                    + " screen", occupied.bool("handled"));
             assertTrue("CMP2 non-carrier click on occupied dock leaves the carrier docked",
                     info(slot, p).bool("hasCarrier"));
 
