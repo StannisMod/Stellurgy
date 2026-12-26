@@ -159,26 +159,39 @@ public class E2ComparatorExpeditionE2ETest extends AbstractPlayerE2ETest {
     private static final int USABLE_BUDGET = 1200;
     /** A constant: server-tick budget for the auto-takeoff climb's granted-entry chain from the pad. */
     private static final int L4_CLIMB_CHAIN_BUDGET_TICKS = 1200;
-    /** A constant: server ticks of the first outward climb away from the arrival shell under Flight Assist ON. */
-    private static final int OUTWARD_CLIMB_TICKS = 3200;
+    /** A constant: server ticks of the first outward climb away from the arrival shell under Flight Assist ON.
+     *  Sized to park near {@link #ESCAPE_TARGET_CLEARANCE_BLOCKS}: the assist's climb rate measured on
+     *  the 2026-12-26 leg-7 run covered ~4900 blocks in the old 3200-tick window, so twice the target
+     *  needs roughly twice the window. */
+    private static final int OUTWARD_CLIMB_TICKS = 7000;
     /** A constant: server ticks of the second outward climb when the first left shell clearance short. */
     private static final int OUTWARD_CLIMB_SECOND_TICKS = 1600;
     /** A constant: server ticks of keyless coast measuring local gravity's velocity gain before the transfer. */
     private static final int GRAV_COAST_SERVER_TICKS = 10;
-    /** A constant: server ticks of the calibration push measuring thrust velocity gain per server tick. */
-    private static final int CALIB_BURN_SERVER_TICKS = 12;
+    /** A constant: server ticks of the calibration push spinning thrust up before the measure window. */
+    private static final int CALIB_BURN_SERVER_TICKS = 8;
+    /** A constant: server ticks of the calibration measure window, held across both its velocity reads;
+     *  the step-counter span of this window is the exact time the measured velocity delta took. */
+    private static final int CALIB_MEASURE_SERVER_TICKS = 8;
     /** A constant: server ticks after the calibration push for its key-release packets to clear. */
-    private static final int CALIB_SETTLE_SERVER_TICKS = 12;
-    /** A constant: bound on coarse-approach passes; the loop's goal exit is entering the coarse radius. */
-    private static final int COARSE_PASSES = 350;
+    private static final int CALIB_SETTLE_SERVER_TICKS = 8;
+    /** A constant: bound on coarse-approach passes; the loop's goal exit is entering the coarse radius.
+     *  An offline sweep of the whole coarse law on the run-1 geometry needed at most 385 passes. */
+    private static final int COARSE_PASSES = 500;
     /** A constant: how near the target block the coarse Flight Assist OFF approach must come, in blocks. */
     private static final double COARSE_RADIUS = 600.0d;
-    /** A constant: velocity error along a body axis below which no coarse key on that axis is held, in blocks/s. */
-    private static final double COARSE_DEADBAND_V = 3.0d;
-    /** A constant: least server ticks a coarse burn holds its key so press and release packets both land. */
-    private static final int MIN_COARSE_TICKS = 3;
-    /** A constant: most server ticks one coarse-approach pass may burn. */
-    private static final int MAX_COARSE_TICKS = 80;
+    /** A constant: floor of the body-axis required-acceleration threshold, in blocks/s^2. */
+    private static final double COARSE_AXIS_DEADBAND_A = 5.0d;
+    /** A constant: fraction of the largest body-axis required acceleration below which a smaller axis
+     *  is left unpressed. */
+    private static final double COARSE_REL_AXIS_FRACTION = 0.12d;
+    /** A constant: initial estimate of one coarse pass's whole cycle in engine seconds, replaced by the
+     *  measured previous-pass cycle once the loop runs. */
+    private static final double COARSE_TC_INIT_SEC = 2.5d;
+    /** A constant: least measured pass cycle the coarse law trusts, in engine seconds. */
+    private static final double COARSE_TC_MIN_SEC = 1.2d;
+    /** A constant: most measured pass cycle the coarse law trusts, in engine seconds. */
+    private static final double COARSE_TC_MAX_SEC = 12.0d;
     /** A constant: server ticks W is held to measure Flight Assist's setpoint ramp per server tick. */
     private static final int RAMP_MEASURE_TICKS = 10;
     /** A constant: bound on fine-approach passes; the loop's goal exit is standing near the site at low speed. */
@@ -206,9 +219,51 @@ public class E2ComparatorExpeditionE2ETest extends AbstractPlayerE2ETest {
     /** A constant: game ticks of the second brake window if the first climb brake left drift. */
     private static final int ESCAPE_BRAKE_RETRY_TICKS = 400;
     /** A constant: ceiling on the coarse approach's braking-curve deceleration, in blocks/s^2. */
-    private static final double TRANSFER_DECEL = 20.0d;
+    private static final double TRANSFER_DECEL = 28.0d;
     /** A constant: cruise speed ceiling of the coarse desired velocity, in blocks/s. */
     private static final double CRUISE_SPEED_CAP = 1500.0d;
+    /** A constant: radius above the blocking body's upper shell bound the coarse tangent arc keeps, in blocks. */
+    private static final double COARSE_SHELL_GUARD_BLOCKS = 11000.0d;
+    /** A constant: band inside the guard-sphere radius where the coarse heading turns straight outward, in blocks. */
+    private static final double COARSE_GUARD_TANGENT_BAND = 200.0d;
+    /** A constant: minimum segment clearance above upper shell bounds for straight-line coarse flight, in blocks. */
+    private static final double COARSE_CHORD_SAFE_MARGIN = 11000.0d;
+    /** A constant: lookahead horizon for checking where the hull's CURRENT velocity vector runs, in engine seconds. */
+    private static final double COARSE_VEL_LOOKAHEAD_SEC = 8.0d;
+    /** A constant: velocity-ray clearance below which a coarse pass enters the outward climb, in blocks. */
+    private static final double COARSE_VEL_ENTER_MARGIN = 14000.0d;
+    /** A constant: velocity-ray clearance above which a coarse pass may leave the outward climb, in blocks. */
+    private static final double COARSE_VEL_EXIT_MARGIN = 26000.0d;
+    /** A constant: point shell-margin below which a coarse pass enters the outward climb, in blocks. */
+    private static final double COARSE_CLIMB_ALT_ENTER = 9000.0d;
+    /** A constant: point shell-margin above which a coarse pass may leave the outward climb, in blocks. */
+    private static final double COARSE_CLIMB_ALT_EXIT = 17000.0d;
+    /** A constant: outward climb speed of the coarse climb heading, in blocks/s. */
+    private static final double COARSE_CLIMB_VR = 700.0d;
+    /** A constant: radial velocity below the climb-exit altitude that alone re-enters the climb, in blocks/s. */
+    private static final double COARSE_CLIMB_ENTER_VR = -150.0d;
+    /** A constant: radial velocity that must hold for the climb to leave, in blocks/s. */
+    private static final double COARSE_CLIMB_LEAVE_VR = -50.0d;
+    /** A constant: fraction of measured single-axis acceleration used by the coarse braking curve (dimensionless). */
+    private static final double COARSE_DECEL_FRACTION = 0.65d;
+    /** A constant: how many burn doses the coarse pass scores before picking one (a validated ladder
+     *  of 3, 5, 8, 12, 18, 26 and 40 server-tick advances, inline in the scoring loop). */
+    private static final int COARSE_MPC_CANDIDATES = 7;
+    /** A constant: burn dose the coarse pass holds before any candidate scored, in server ticks. */
+    private static final int COARSE_MPC_MIN_CAND_TICKS = 3;
+    /** A constant: thrust scale one pressed key keeps while others share the burn (dimensionless). */
+    private static final double COARSE_MPC_KEYS_OVERLAP = 0.92d;
+    /** A constant: predicted-path shell clearance below which a candidate's score is penalized, in blocks. */
+    private static final double COARSE_MPC_MIN_PRED_CLEAR = 2000.0d;
+    /** A constant: weight of the squared predicted-clearance shortfall in a candidate's score
+     *  (blocks/s)^2 per block^2. */
+    private static final double COARSE_MPC_CLEAR_PENALTY = 5.0d;
+    /** A constant: score cost per server tick of burn dose, biasing ties toward the shorter burn
+     *  ((blocks/s)^2 per tick). */
+    private static final double COARSE_MPC_BURN_TIEBREAK = 0.5d;
+    /** A constant: cap on the inverse-square rescaling of measured gravity along the coarse route
+     *  (dimensionless). */
+    private static final double COARSE_GRAV_SCALE_MAX = 3.0d;
     /** A constant: how slow the craft must be to count as parked, in engine velocity units. */
     private static final double PARK_SPEED = 1.5d;
     /** A constant: game ticks after N toggles Flight Assist for the toggle packet to land on the server. */
@@ -253,8 +308,14 @@ public class E2ComparatorExpeditionE2ETest extends AbstractPlayerE2ETest {
     private static final int ARM_LEAD_OVER_READ = 60;
     /** A constant: largest absolute world coordinate a candidate block may take, in blocks (cell half-width is 16M). */
     private static final long MAX_SITE_COORD = 10000000L;
-    /** A constant: target clearance above every landable body's upper shell bound after the outward climb, in blocks. */
-    private static final double ESCAPE_TARGET_CLEARANCE_BLOCKS = 5000.0d;
+    /** A constant: target clearance above every landable body's upper shell bound after the outward climb, in blocks.
+     *  Measured, not a round number: the framing body's gravity falls off as the inverse square, so at
+     *  10000 blocks above the shell it pulls ~16 blocks/s^2 against ~22 at 5000 - the free fall that
+     *  follows Flight Assist OFF, and its reversal on the pilot's own keys, keep clear of the shell on
+     *  every hull orientation (an offline sweep of the whole coarse law on the run-1 geometry: 600/600
+     *  landings parked at 10000 against 597/600 at 4921, whose three failures sank on the thin
+     *  single-axis-outward orientations). */
+    private static final double ESCAPE_TARGET_CLEARANCE_BLOCKS = 10000.0d;
     /** A constant: least clearance above every landable body's upper shell bound the climb must leave, in blocks. */
     private static final double ESCAPE_MIN_CLEARANCE_BLOCKS = 3500.0d;
     /** A constant: least clearance above a body's upper shell bound along every flown route, in blocks. */
@@ -711,7 +772,7 @@ public class E2ComparatorExpeditionE2ETest extends AbstractPlayerE2ETest {
         // ---- LEG 7: the flight — his own keys, a closed loop on the hull's own reports.
 
         tLeg = System.currentTimeMillis();
-        flyTheTransfer(slotDim, vsId2, refArmSub2, measArmSub2, target);
+        flyTheTransfer(slotDim, vsId2, refArmSub2, measArmSub2, target, cellKey);
         System.out.println("[E2C] leg 7 (flown and parked) " + elapsed(tLeg));
 
         // ---- LEG 8: the record — the machine's own window on the field series its ring is fed.
@@ -777,7 +838,7 @@ public class E2ComparatorExpeditionE2ETest extends AbstractPlayerE2ETest {
                 System.out.println("[E2C] leg 8 moving to better window site " + elapsed(tLeg)
                         + " bestScore=" + (long) bestScore
                         + " target=" + java.util.Arrays.toString(bestTarget));
-                flyTheTransfer(slotDim, vsId2, refArmSub2, measArmSub2, bestTarget);
+                flyTheTransfer(slotDim, vsId2, refArmSub2, measArmSub2, bestTarget, cellKey);
             } else {
                 // Confirm the hover still holds after the fan's read-only probes, without touching N.
                 verifyHoverHolding(slotDim, vsId2);
@@ -825,7 +886,7 @@ public class E2ComparatorExpeditionE2ETest extends AbstractPlayerE2ETest {
             if (retryTarget != null) {
                 System.out.println("[E2C] leg 8 re-siting to predicted window target="
                         + java.util.Arrays.toString(retryTarget));
-                flyTheTransfer(slotDim, vsId2, refArmSub2, measArmSub2, retryTarget);
+                flyTheTransfer(slotDim, vsId2, refArmSub2, measArmSub2, retryTarget, cellKey);
                 midFinal = liveMidpoint(slotDim, vsId2, refArmSub2, measArmSub2);
                 requireArranged("the re-sited arms' midpoint must map to live world coordinates",
                         midFinal != null);
@@ -1101,7 +1162,8 @@ public class E2ComparatorExpeditionE2ETest extends AbstractPlayerE2ETest {
     /**
      * A magnetotail staging site whose own future field series simulates a TRIGGERED window arming
      * after ring refill and closing in budget, standing outside every landable body's descent shell
-     * and reachable from {@code fromPos} along a straight route clear of every shell. The tailpose
+     * and within the transfer distance budget of {@code fromPos} (the closed-loop pilot steers its
+     * own route clear of shells in flight). The tailpose
      * probe restricts world Y to its buildable band, which cannot reach the off-sheet offsets where
      * local {@code |B|} swings past the trigger threshold; tailpose therefore supplies only the tail
      * axis, length, nose and primary origin, and candidate blocks are laid off the sheet-normal
@@ -1120,12 +1182,14 @@ public class E2ComparatorExpeditionE2ETest extends AbstractPlayerE2ETest {
         long bestScore = Long.MAX_VALUE;
         double[] bestTarget = null;
         StringBuilder screen = new StringBuilder();
+        screen.append(" fromPos=").append(String.format(Locale.ROOT, "%.0f,%.0f,%.0f", fromPos[0], fromPos[1], fromPos[2]))
+                .append(" fromMargin=").append(String.format(Locale.ROOT, "%.0f", minShellMarginBlocks(fromPos, bodies)));
         for (int i = 0; i < candidates.size(); i++) {
             double[] candTarget = candidates.get(i);
             double hopDist = distance(candTarget, fromPos);
-            if (!outsideAllDescentShells(candTarget, bodies)
-                    || !segmentClearOfShells(fromPos, candTarget, bodies)) {
-                screen.append(" p").append(i).append(":shell");
+            // Straight-chord clearance is not required: flyTheTransfer steers closed-loop around shells.
+            if (!outsideAllDescentShells(candTarget, bodies)) {
+                screen.append(" p").append(i).append(":outside");
                 continue;
             }
             if (hopDist > MAX_TRANSFER_DIST_BLOCKS) {
@@ -1151,9 +1215,12 @@ public class E2ComparatorExpeditionE2ETest extends AbstractPlayerE2ETest {
             for (int i = 0; i < fan.size(); i++) {
                 double[] candTarget = fan.get(i);
                 double hopDist = distance(candTarget, fromPos);
-                if (!segmentClearOfShells(fromPos, candTarget, bodies)
-                        || hopDist > MAX_TRANSFER_DIST_BLOCKS) {
-                    screen.append(" l").append(i).append(":route");
+                if (!outsideAllDescentShells(candTarget, bodies)) {
+                    screen.append(" l").append(i).append(":outside");
+                    continue;
+                }
+                if (hopDist > MAX_TRANSFER_DIST_BLOCKS) {
+                    screen.append(" l").append(i).append(":far=").append((long) hopDist);
                     continue;
                 }
                 long[] probe = probeNextWindow(slotDim, ctrlSub, candTarget, ring, thresholdF,
@@ -1327,6 +1394,84 @@ public class E2ComparatorExpeditionE2ETest extends AbstractPlayerE2ETest {
     }
 
     /**
+     * The framing body of {@code bodiesReply} as {@code {lx, ly, lz, surfaceRadiusBlocks}} - the body
+     * whose captured law the cell's gravity realizes, so the radial gravity model points at its centre
+     * and floors its distance at the body's own surface. Falls back to the cell origin and an
+     * Earth-radius surface when no row defines the frame. Pure arithmetic over one reply.
+     */
+    private static double[] frameBodyOf(Reply bodiesReply) {
+        Reply[] bodies = bodiesReply.elements("bodies");
+        double[] out = {0.0d, 0.0d, 0.0d, 25512.548d};
+        if (bodies == null) {
+            return out;
+        }
+        for (int i = 0; i < bodies.length; i++) {
+            if (bodies[i].boolOr("definesFrame", false)) {
+                out[0] = bodies[i].number("lx");
+                out[1] = bodies[i].number("ly");
+                out[2] = bodies[i].number("lz");
+                out[3] = Math.max(1.0d, bodies[i].number("radiusEarths") * 25512.548d);
+                return out;
+            }
+        }
+        return out;
+    }
+
+    private static double[] unitSafe(double[] v, double[] fallback) {
+        double len = Math.sqrt(dot3(v, v));
+        return len > 1.0e-6d ? norm3(v) : new double[]{fallback[0], fallback[1], fallback[2]};
+    }
+
+    /**
+     * Least segment clearance above landable bodies' upper shell bounds and the limiting body:
+     * {@code [margin, bodyLx, bodyLy, bodyLz, bodyShellUpper]}; {@code margin = MAX_VALUE} when no
+     * landable row is listed. Pure arithmetic over one probe reply - never re-reads the world.
+     */
+    private static double[] minSegmentMarginAndBody(double[] from, double[] to, Reply bodiesReply) {
+        Reply[] bodies = bodiesReply.elements("bodies");
+        double[] out = {Double.MAX_VALUE, 0.0d, 0.0d, 0.0d, 0.0d};
+        if (bodies == null) {
+            return out;
+        }
+        double bestMargin = Double.MAX_VALUE;
+        double sx = to[0] - from[0], sy = to[1] - from[1], sz = to[2] - from[2];
+        double segLen2 = sx * sx + sy * sy + sz * sz;
+        for (int i = 0; i < bodies.length; i++) {
+            Reply b = bodies[i];
+            if (!isLandableRow(b)) {
+                continue;
+            }
+            double bx = b.number("lx"), by = b.number("ly"), bz = b.number("lz");
+            double su = shellUpperBoundBlocks(b);
+            double t = segLen2 > 1.0e-9d
+                    ? ((bx - from[0]) * sx + (by - from[1]) * sy + (bz - from[2]) * sz) / segLen2 : 0.0d;
+            double u = Math.max(0.0d, Math.min(1.0d, t));
+            double cx = from[0] + u * sx - bx, cy = from[1] + u * sy - by, cz = from[2] + u * sz - bz;
+            double margin = Math.sqrt(cx * cx + cy * cy + cz * cz) - su;
+            if (margin < bestMargin) {
+                bestMargin = margin;
+                out[0] = margin;
+                out[1] = bx;
+                out[2] = by;
+                out[3] = bz;
+                out[4] = su;
+            }
+        }
+        return out;
+    }
+
+    /** Unit tangent direction perpendicular to {@code uOut} toward {@code toTargetFromCenter}. */
+    private static double[] tangentUnitAround(double[] uOut, double[] toTargetFromCenter) {
+        double along = dot3(toTargetFromCenter, uOut);
+        double[] tRaw = {toTargetFromCenter[0] - along * uOut[0],
+                toTargetFromCenter[1] - along * uOut[1],
+                toTargetFromCenter[2] - along * uOut[2]};
+        double[] altAxis = Math.abs(uOut[1]) < 0.9d
+                ? new double[]{0.0d, 1.0d, 0.0d} : new double[]{1.0d, 0.0d, 0.0d};
+        return unitSafe(tRaw, unitSafe(cross3(uOut, altAxis), new double[]{1.0d, 0.0d, 0.0d}));
+    }
+
+    /**
      * Whether the whole straight segment from {@code from} to {@code to} keeps at least
      * {@link #ROUTE_SHELL_MARGIN_BLOCKS} above every landable body's upper shell bound — not just
      * its endpoints, since a tail site on the far azimuth could otherwise draw a straight line
@@ -1362,8 +1507,7 @@ public class E2ComparatorExpeditionE2ETest extends AbstractPlayerE2ETest {
      * coordinates), laid out in the environment's {@code positionM} frame along the sheet-normal
      * direction and the tail axis and converted by {@code siteContext}'s exact inverse. Ship flight
      * is not bounded by {@code tailpose}'s buildable-Y band: only cell-interior coordinates that stay
-     * outside every landable body's descent shell and keep a clear straight segment from {@code center}
-     * qualify.
+     * outside every landable body's descent shell qualify.
      */
     private List<double[]> tailFanTargets(Reply pose, double[] center, Reply bodies) {
         List<double[]> out = new ArrayList<>();
@@ -1382,8 +1526,7 @@ public class E2ComparatorExpeditionE2ETest extends AbstractPlayerE2ETest {
                 double[] cand = worldBlockOfEnv(pose, posEnv);
                 if (Math.abs(cand[0]) < MAX_SITE_COORD && Math.abs(cand[1]) < MAX_SITE_COORD
                         && Math.abs(cand[2]) < MAX_SITE_COORD
-                        && outsideAllDescentShells(cand, bodies)
-                        && segmentClearOfShells(center, cand, bodies)) {
+                        && outsideAllDescentShells(cand, bodies)) {
                     out.add(cand);
                 }
             }
@@ -1865,15 +2008,24 @@ public class E2ComparatorExpeditionE2ETest extends AbstractPlayerE2ETest {
 
     /**
      * Two-phase transfer flown on the pilot's own translation keys. Phase 1 flies under Flight
-     * Assist OFF in server-tick burn doses toward the target's neighbourhood (coarse radius), with
-     * burn gain measured from a calibration push on one body axis and local gravity measured from
-     * a keyless coast on server ticks. Phase 2 switches Flight Assist ON, brakes on X and then
-     * servos Flight Assist's own body-frame cruise setpoint (read passively via ff-cruise-read-by-id)
-     * toward a gentle braking-curve velocity so the hull arrives near the site on a station-keeping
-     * hover that holds across a final hold window.
+     * Assist OFF with continuously held keys: a calibration push on the outward-best body axis,
+     * held across a fixed measure window between two velocity reads (with the physics step counter
+     * read ahead of the velocity at both ends, so the step span is the velocity-delta window),
+     * yields the sustained single-axis thrust, and a keyless coast before it yields local gravity.
+     * Each coarse pass reads the hull's live state and the cell's bodies, chooses a desired
+     * velocity - an outward climb while low over a shell or falling toward one, a tangent arc
+     * around the guard sphere of a body the straight chord would cut, else the braking-curve
+     * cruise along the chord - then scores a fixed ladder of burn doses under the measured thrust
+     * and gravity, keeping the held-key set and dose whose PREDICTED end-of-cycle velocity best
+     * matches the desire while its predicted path stays clear of every shell. Held keys persist
+     * across passes (each pass re-asserts its own set), so the burn is the whole pass cycle.
+     * Phase 2 switches Flight Assist ON, brakes on X and then servos Flight Assist's
+     * own body-frame cruise setpoint (read passively via ff-cruise-read-by-id) toward a gentle
+     * braking-curve velocity so the hull arrives near the site on a station-keeping hover that
+     * holds across a final hold window.
      */
     @Wait(shape = Wait.Shape.STIMULUS, at = "for (int pass = 0; pass < COARSE_PASSES; pass++) {",
-            why = "every pass chooses its held translation key and server-tick burn dose from the live"
+            why = "every pass chooses its held translation keys and server-tick burn dose from the live"
                     + " position and velocity error — the iterations ARE the pilot's hands on the"
                     + " translation keys, and the goal exit is entering the target's coarse radius")
     @Wait(shape = Wait.Shape.STIMULUS, at = "for (int pass = 0; pass < FINE_PASSES; pass++) {",
@@ -1884,6 +2036,9 @@ public class E2ComparatorExpeditionE2ETest extends AbstractPlayerE2ETest {
             why = "keyless coast over a fixed server-tick window measures gravity's velocity gain with thrust absent")
     @Wait(shape = Wait.Shape.EXPERIMENT, at = "advanceServerAndClient(CALIB_BURN_SERVER_TICKS);",
             why = "the calibration push holds one axis's key over a fixed server-tick window on the game's clock")
+    @Wait(shape = Wait.Shape.EXPERIMENT, at = "advanceServerAndClient(CALIB_MEASURE_SERVER_TICKS);",
+            why = "the calibration key stays held over a fixed server-tick window between the two velocity"
+                    + " reads that measure the sustained thrust gain")
     @Wait(shape = Wait.Shape.EXPERIMENT, at = "advanceServerAndClient(CALIB_SETTLE_SERVER_TICKS);",
             why = "after the calibration push its key-release packets clear over a fixed server-tick window")
     @Wait(shape = Wait.Shape.EXPERIMENT, at = "advanceServerAndClient(RAMP_MEASURE_TICKS);",
@@ -1894,8 +2049,8 @@ public class E2ComparatorExpeditionE2ETest extends AbstractPlayerE2ETest {
             why = "with Flight Assist ON and X held after the fine leg the setpoint stays zero and the hover settles")
     @Wait(shape = Wait.Shape.EXPERIMENT, at = "advanceServerAndClient(HOLD_SAMPLE_TICKS);",
             why = "two reads name both ends of the final hover claim — a craft that only looks parked fails the window")
-    private void flyTheTransfer(int dim, String vsId, int[] refArmSub, int[] measArmSub, double[] target)
-            throws Exception {
+    private void flyTheTransfer(int dim, String vsId, int[] refArmSub, int[] measArmSub, double[] target,
+                                String cellKey) throws Exception {
         input().releaseKey(Keyboard.KEY_X);
         setFlightAssist(false, dim, vsId);
         input().releaseKey(Keyboard.KEY_X);
@@ -1918,40 +2073,59 @@ public class E2ComparatorExpeditionE2ETest extends AbstractPlayerE2ETest {
         double[] gVec = {(gvB[0] - gvA[0]) / gravSeconds, (gvB[1] - gvA[1]) / gravSeconds,
                 (gvB[2] - gvA[2]) / gravSeconds};
 
-        // Calibration push on ONE body axis along the initial direction to the target: gravity over
-        // the whole velocity span (burn plus release settle) is subtracted from the velocity change.
+        // Calibration push on the OUTWARD-BEST body axis, away from the landable body the hull stands
+        // closest above: the same press spins thrust to its sustained rate and, held across the measure
+        // window between two velocity reads, gives the exact-window gain the coarse law steers by. The
+        // step counter is read ahead of the velocity at BOTH ends, so the step span is the
+        // velocity-delta window; gravity over that window is subtracted from the velocity change.
         double[] mid0 = liveMidpoint(dim, vsId, refArmSub, measArmSub);
         requireArranged("the initial arms' midpoint must map to world coordinates before calibration",
                 mid0 != null);
-        long beforeSteps = physicsStepCount(dim, vsId);
-        Reply beforeInfo = shipInfo(dim, vsId);
-        double[] beforeV = velocityOf(beforeInfo);
-        double[][] calAxes = basisFromInfo(beforeInfo);
-        double dx0 = target[0] - mid0[0], dy0 = target[1] - mid0[1], dz0 = target[2] - mid0[2];
-        double dist0 = Math.max(1.0e-6d, Math.sqrt(dx0 * dx0 + dy0 * dy0 + dz0 * dz0));
-        double[] toTarget0 = {dx0 / dist0, dy0 / dist0, dz0 / dist0};
-        double pF0 = dot3(toTarget0, calAxes[0]);
-        double pR0 = dot3(toTarget0, calAxes[1]);
-        double pU0 = dot3(toTarget0, calAxes[2]);
-        int calAxis = Math.abs(pF0) >= Math.abs(pR0) && Math.abs(pF0) >= Math.abs(pU0)
-                ? 0 : (Math.abs(pR0) >= Math.abs(pU0) ? 1 : 2);
-        double calProj = calAxis == 0 ? pF0 : (calAxis == 1 ? pR0 : pU0);
-        boolean cbw = calAxis == 0 && calProj >= 0.0d, cbs = calAxis == 0 && calProj < 0.0d;
-        boolean cbq = calAxis == 1 && calProj >= 0.0d, cbe = calAxis == 1 && calProj < 0.0d;
-        boolean cbr = calAxis == 2 && calProj >= 0.0d, cbf = calAxis == 2 && calProj < 0.0d;
-        double[] calExpect = norm3(calAxes[calAxis]);
-        if (calProj < 0.0d) {
-            calExpect = new double[]{-calExpect[0], -calExpect[1], -calExpect[2]};
+        Reply calBodies = read("stellurgytest machine comparator-bodies " + cellKey).requireOk();
+        double[] calNear = nearestShellBodyLocal(mid0, calBodies);
+        double[] uOut0 = unitSafe(new double[]{mid0[0] - calNear[0], mid0[1] - calNear[1],
+                mid0[2] - calNear[2]}, new double[]{0.0d, 1.0d, 0.0d});
+        Reply calInfo = shipInfo(dim, vsId);
+        double[][] calAxes = basisFromInfo(calInfo);
+        double[] calProjections = {dot3(uOut0, calAxes[0]), -dot3(uOut0, calAxes[0]),
+                dot3(uOut0, calAxes[1]), -dot3(uOut0, calAxes[1]),
+                dot3(uOut0, calAxes[2]), -dot3(uOut0, calAxes[2])};
+        int calKey = 0;
+        for (int i = 1; i < 6; i++) {
+            if (calProjections[i] > calProjections[calKey]) {
+                calKey = i;
+            }
         }
+        boolean cbw = calKey == 0;
+        boolean cbs = calKey == 1;
+        boolean cbq = calKey == 2;
+        boolean cbe = calKey == 3;
+        boolean cbr = calKey == 4;
+        boolean cbf = calKey == 5;
+        double[] calExpect = calKey == 0 ? calAxes[0]
+                : calKey == 1 ? new double[]{-calAxes[0][0], -calAxes[0][1], -calAxes[0][2]}
+                : calKey == 2 ? calAxes[1]
+                : calKey == 3 ? new double[]{-calAxes[1][0], -calAxes[1][1], -calAxes[1][2]}
+                : calKey == 4 ? calAxes[2]
+                : new double[]{-calAxes[2][0], -calAxes[2][1], -calAxes[2][2]};
 
-        input().setKey(KEY_FORWARD, cbw);
-        input().setKey(Keyboard.KEY_S, cbs);
-        input().setKey(Keyboard.KEY_Q, cbq);
-        input().setKey(Keyboard.KEY_E, cbe);
-        input().setKey(Keyboard.KEY_R, cbr);
-        input().setKey(Keyboard.KEY_F, cbf);
+        long stepsA = 0L;
+        double[] velA = null;
+        long stepsB = 0L;
+        double[] velB = null;
         try {
+            input().setKey(KEY_FORWARD, cbw);
+            input().setKey(Keyboard.KEY_S, cbs);
+            input().setKey(Keyboard.KEY_Q, cbq);
+            input().setKey(Keyboard.KEY_E, cbe);
+            input().setKey(Keyboard.KEY_R, cbr);
+            input().setKey(Keyboard.KEY_F, cbf);
             advanceServerAndClient(CALIB_BURN_SERVER_TICKS);
+            stepsA = physicsStepCount(dim, vsId);
+            velA = velocityOf(shipInfo(dim, vsId));
+            advanceServerAndClient(CALIB_MEASURE_SERVER_TICKS);
+            stepsB = physicsStepCount(dim, vsId);
+            velB = velocityOf(shipInfo(dim, vsId));
         } finally {
             input().setKey(KEY_FORWARD, false);
             input().setKey(Keyboard.KEY_S, false);
@@ -1962,81 +2136,238 @@ public class E2ComparatorExpeditionE2ETest extends AbstractPlayerE2ETest {
         }
         advanceServerAndClient(CALIB_SETTLE_SERVER_TICKS);
 
-        Reply afterInfo = shipInfo(dim, vsId);
-        long afterSteps = physicsStepCount(dim, vsId);
-        double[] afterV = velocityOf(afterInfo);
-        double calibSeconds = (double) Math.max(1L, afterSteps - beforeSteps) * stepSeconds;
-        double dvx = (afterV[0] - beforeV[0]) - gVec[0] * calibSeconds;
-        double dvy = (afterV[1] - beforeV[1]) - gVec[1] * calibSeconds;
-        double dvz = (afterV[2] - beforeV[2]) - gVec[2] * calibSeconds;
-        double dvMag = Math.sqrt(dvx * dvx + dvy * dvy + dvz * dvz);
-        double match = dvMag > 1.0e-9d
-                ? (dvx * calExpect[0] + dvy * calExpect[1] + dvz * calExpect[2]) / dvMag : 0.0d;
-        double kSrv = dvMag / CALIB_BURN_SERVER_TICKS;
+        double calibSeconds = (double) Math.max(1L, stepsB - stepsA) * stepSeconds;
+        double cdvx = (velB[0] - velA[0]) - gVec[0] * calibSeconds;
+        double cdvy = (velB[1] - velA[1]) - gVec[1] * calibSeconds;
+        double cdvz = (velB[2] - velA[2]) - gVec[2] * calibSeconds;
+        double dvAlong = cdvx * calExpect[0] + cdvy * calExpect[1] + cdvz * calExpect[2];
+        double dvMag = Math.sqrt(cdvx * cdvx + cdvy * cdvy + cdvz * cdvz);
+        double match = dvMag > 1.0e-9d ? dvAlong / dvMag : 0.0d;
+        double aAxis = Math.max(5.0d, dvAlong / calibSeconds);
+        double secPerAdvTick = calibSeconds / (double) CALIB_MEASURE_SERVER_TICKS;
+        double decelCap = Math.min(TRANSFER_DECEL, COARSE_DECEL_FRACTION * aAxis);
+        double gMag0 = Math.sqrt(gVec[0] * gVec[0] + gVec[1] * gVec[1] + gVec[2] * gVec[2]);
+        double[] frameBody = frameBodyOf(calBodies);
+        double[] frameCenter = {frameBody[0], frameBody[1], frameBody[2]};
+        double frameRadiusBlocks = frameBody[3];
+        double r0Grav = Math.max(1.0d, Math.sqrt(
+                (mid0[0] - frameCenter[0]) * (mid0[0] - frameCenter[0])
+                        + (mid0[1] - frameCenter[1]) * (mid0[1] - frameCenter[1])
+                        + (mid0[2] - frameCenter[2]) * (mid0[2] - frameCenter[2])));
         requireArranged("the calibration push with Flight Assist OFF must accelerate this hull along"
-                        + " the commanded single axis: dvMag=" + String.format(Locale.ROOT, "%.2f", dvMag)
-                        + " kSrv=" + String.format(Locale.ROOT, "%.3f", kSrv)
+                        + " the commanded outward axis: dvMag=" + String.format(Locale.ROOT, "%.2f", dvMag)
+                        + " dvAlong=" + String.format(Locale.ROOT, "%.2f", dvAlong)
                         + " match=" + String.format(Locale.ROOT, "%.3f", match)
-                        + " gravSeconds=" + String.format(Locale.ROOT, "%.3f", gravSeconds)
-                        + " calibSeconds=" + String.format(Locale.ROOT, "%.3f", calibSeconds),
-                dvMag > 1.0d && kSrv > 0.01d && match > 0.5d && gravSeconds > 0.0d);
-        double aPush = kSrv * 20.0d;
-        double decelCap = Math.min(TRANSFER_DECEL, 0.15d * aPush);
+                        + " calibSeconds=" + String.format(Locale.ROOT, "%.3f", calibSeconds)
+                        + " aAxis=" + String.format(Locale.ROOT, "%.2f", aAxis)
+                        + " secPerAdvTick=" + String.format(Locale.ROOT, "%.4f", secPerAdvTick),
+                dvMag > 5.0d && match > 0.5d && calibSeconds > 0.0d);
 
-        // Phase 1: coarse approach under Flight Assist OFF, server-tick burn doses.
-        for (int pass = 0; pass < COARSE_PASSES; pass++) {
-            double[] mid = liveMidpoint(dim, vsId, refArmSub, measArmSub);
-            requireArranged("the coarse arms' midpoint must map off the hull's live pose", mid != null);
-            Reply info = shipInfo(dim, vsId);
-            double[] v = velocityOf(info);
-            double speedV = Math.sqrt(v[0] * v[0] + v[1] * v[1] + v[2] * v[2]);
-            double dx = target[0] - mid[0], dy = target[1] - mid[1], dz = target[2] - mid[2];
-            double dist = Math.sqrt(dx * dx + dy * dy + dz * dz);
-            if (dist <= COARSE_RADIUS) {
-                break;
+        // Phase 1: coarse approach under Flight Assist OFF, one predicted best burn dose per pass.
+        boolean climbing = false;
+        double tCycleEst = COARSE_TC_INIT_SEC;
+        long prevSteps = physicsStepCount(dim, vsId);
+        try {
+            for (int pass = 0; pass < COARSE_PASSES; pass++) {
+                long stepsNow = physicsStepCount(dim, vsId);
+                double[] mid = liveMidpoint(dim, vsId, refArmSub, measArmSub);
+                requireArranged("the coarse arms' midpoint must map off the hull's live pose", mid != null);
+                Reply info = shipInfo(dim, vsId);
+                double[] v = velocityOf(info);
+                double speedV = Math.sqrt(v[0] * v[0] + v[1] * v[1] + v[2] * v[2]);
+                double dx = target[0] - mid[0], dy = target[1] - mid[1], dz = target[2] - mid[2];
+                double dist = Math.sqrt(dx * dx + dy * dy + dz * dz);
+                if (dist <= COARSE_RADIUS) {
+                    break;
+                }
+                double measuredCycle = (double) Math.max(0L, stepsNow - prevSteps) * stepSeconds;
+                prevSteps = stepsNow;
+                if (measuredCycle >= COARSE_TC_MIN_SEC && measuredCycle <= COARSE_TC_MAX_SEC) {
+                    tCycleEst = measuredCycle;
+                }
+
+                Reply bodies = read("stellurgytest machine comparator-bodies " + cellKey).requireOk();
+                double shellMargin = minShellMarginBlocks(mid, bodies);
+                double[] nb = nearestShellBodyLocal(mid, bodies);
+                double[] uOutN = unitSafe(new double[]{mid[0] - nb[0], mid[1] - nb[1], mid[2] - nb[2]},
+                        new double[]{0.0d, 1.0d, 0.0d});
+                double[] velEnd = {mid[0] + v[0] * COARSE_VEL_LOOKAHEAD_SEC,
+                        mid[1] + v[1] * COARSE_VEL_LOOKAHEAD_SEC,
+                        mid[2] + v[2] * COARSE_VEL_LOOKAHEAD_SEC};
+                double[] velSeg = minSegmentMarginAndBody(mid, velEnd, bodies);
+                double velM = velSeg[0];
+                double[] vb = {velSeg[1], velSeg[2], velSeg[3]};
+                double[] chordSeg = minSegmentMarginAndBody(mid, target, bodies);
+                double chordM = chordSeg[0];
+                double[] cb = {chordSeg[1], chordSeg[2], chordSeg[3]};
+
+                double vrN = dot3(v, uOutN);
+                boolean enterClimb = velM < COARSE_VEL_ENTER_MARGIN || shellMargin < COARSE_CLIMB_ALT_ENTER
+                        || (shellMargin < COARSE_CLIMB_ALT_EXIT && vrN < COARSE_CLIMB_ENTER_VR);
+                boolean leaveClimb = velM > COARSE_VEL_EXIT_MARGIN && shellMargin > COARSE_CLIMB_ALT_EXIT
+                        && vrN > COARSE_CLIMB_LEAVE_VR;
+                if (enterClimb) {
+                    climbing = true;
+                } else if (leaveClimb) {
+                    climbing = false;
+                }
+
+                double[] vDes = new double[3];
+                if (climbing) {
+                    double[] cBody = velM < COARSE_VEL_ENTER_MARGIN ? vb : nb;
+                    double[] uOutC = unitSafe(new double[]{mid[0] - cBody[0], mid[1] - cBody[1],
+                            mid[2] - cBody[2]}, uOutN);
+                    vDes[0] = COARSE_CLIMB_VR * uOutC[0];
+                    vDes[1] = COARSE_CLIMB_VR * uOutC[1];
+                    vDes[2] = COARSE_CLIMB_VR * uOutC[2];
+                } else {
+                    double vMag = Math.min(CRUISE_SPEED_CAP,
+                            Math.sqrt(2.0d * decelCap * Math.max(0.0d, dist - COARSE_RADIUS * 0.5d)));
+                    double[] rVec = {mid[0] - cb[0], mid[1] - cb[1], mid[2] - cb[2]};
+                    double r = Math.max(1.0d, Math.sqrt(dot3(rVec, rVec)));
+                    double[] uRC = unitSafe(rVec, new double[]{1.0d, 0.0d, 0.0d});
+                    double rGuard = chordSeg[4] + COARSE_SHELL_GUARD_BLOCKS;
+                    double[] d;
+                    if (chordM >= COARSE_CHORD_SAFE_MARGIN) {
+                        d = dist > 1.0e-6d ? new double[]{dx / dist, dy / dist, dz / dist}
+                                : new double[]{0.0d, 0.0d, 0.0d};
+                    } else if (r < rGuard + COARSE_GUARD_TANGENT_BAND) {
+                        d = uRC;
+                        vMag = COARSE_CLIMB_VR;
+                    } else {
+                        double[] toTgtCb = {target[0] - cb[0], target[1] - cb[1], target[2] - cb[2]};
+                        double dPlane = dot3(toTgtCb, uRC);
+                        double[] e2Raw = {toTgtCb[0] - dPlane * uRC[0], toTgtCb[1] - dPlane * uRC[1],
+                                toTgtCb[2] - dPlane * uRC[2]};
+                        if (Math.sqrt(dot3(e2Raw, e2Raw)) < 1.0e-3d * Math.sqrt(dot3(toTgtCb, toTgtCb))) {
+                            double[] toTgtPos = {target[0] - mid[0], target[1] - mid[1], target[2] - mid[2]};
+                            double dp2 = dot3(toTgtPos, uRC);
+                            e2Raw = new double[]{toTgtPos[0] - dp2 * uRC[0], toTgtPos[1] - dp2 * uRC[1],
+                                    toTgtPos[2] - dp2 * uRC[2]};
+                        }
+                        double[] e2 = unitSafe(e2Raw, tangentUnitAround(uRC, new double[]{1.0d, 0.0d, 0.0d}));
+                        double phi = Math.acos(Math.max(-1.0d, Math.min(1.0d, rGuard / r)));
+                        double cosPhi = Math.cos(phi);
+                        double sinPhi = Math.sin(phi);
+                        double[] t1 = {cb[0] + rGuard * (uRC[0] * cosPhi + e2[0] * sinPhi),
+                                cb[1] + rGuard * (uRC[1] * cosPhi + e2[1] * sinPhi),
+                                cb[2] + rGuard * (uRC[2] * cosPhi + e2[2] * sinPhi)};
+                        d = unitSafe(new double[]{t1[0] - mid[0], t1[1] - mid[1], t1[2] - mid[2]}, uRC);
+                    }
+                    vDes[0] = d[0] * vMag;
+                    vDes[1] = d[1] * vMag;
+                    vDes[2] = d[2] * vMag;
+                }
+
+                // local gravity: radial toward the framing body, inverse-square rescaled from the coast
+                double rMid = Math.max(frameRadiusBlocks, Math.sqrt(
+                        (mid[0] - frameCenter[0]) * (mid[0] - frameCenter[0])
+                                + (mid[1] - frameCenter[1]) * (mid[1] - frameCenter[1])
+                                + (mid[2] - frameCenter[2]) * (mid[2] - frameCenter[2])));
+                double gScale = Math.min(COARSE_GRAV_SCALE_MAX, (r0Grav / rMid) * (r0Grav / rMid));
+                double[] uToC = unitSafe(new double[]{frameCenter[0] - mid[0], frameCenter[1] - mid[1],
+                        frameCenter[2] - mid[2]},
+                        new double[]{-uOutN[0], -uOutN[1], -uOutN[2]});
+                double[] gLoc = {uToC[0] * gMag0 * gScale, uToC[1] * gMag0 * gScale,
+                        uToC[2] * gMag0 * gScale};
+
+                double[][] axes = basisFromInfo(info);
+                boolean bestW = false;
+                boolean bestS = false;
+                boolean bestQ = false;
+                boolean bestE = false;
+                boolean bestR = false;
+                boolean bestF = false;
+                int bestTicks = COARSE_MPC_MIN_CAND_TICKS;
+                double bestScore = Double.MAX_VALUE;
+                for (int k = 0; k < COARSE_MPC_CANDIDATES; k++) {
+                    int cand = k == 0 ? 3 : k == 1 ? 5 : k == 2 ? 8 : k == 3 ? 12 : k == 4 ? 18
+                            : k == 5 ? 26 : 40;
+                    double burnSec = (double) cand * secPerAdvTick;
+                    double duty = Math.min(1.0d, Math.max(0.05d, burnSec / tCycleEst));
+                    double bxF = (vDes[0] - v[0]) / tCycleEst - gLoc[0];
+                    double byF = (vDes[1] - v[1]) / tCycleEst - gLoc[1];
+                    double bzF = (vDes[2] - v[2]) / tCycleEst - gLoc[2];
+                    double tF = (bxF / duty) * axes[0][0] + (byF / duty) * axes[0][1]
+                            + (bzF / duty) * axes[0][2];
+                    double tR = (bxF / duty) * axes[1][0] + (byF / duty) * axes[1][1]
+                            + (bzF / duty) * axes[1][2];
+                    double tU = (bxF / duty) * axes[2][0] + (byF / duty) * axes[2][1]
+                            + (bzF / duty) * axes[2][2];
+                    double maxT = Math.max(Math.abs(tF), Math.max(Math.abs(tR), Math.abs(tU)));
+                    double dead = Math.max(COARSE_AXIS_DEADBAND_A, COARSE_REL_AXIS_FRACTION * maxT);
+                    boolean cw = tF > dead;
+                    boolean cs = tF < -dead;
+                    boolean cq = tR > dead;
+                    boolean ce = tR < -dead;
+                    boolean cr = tU > dead;
+                    boolean cf = tU < -dead;
+                    int pressed = (cw ? 1 : 0) + (cs ? 1 : 0) + (cq ? 1 : 0)
+                            + (ce ? 1 : 0) + (cr ? 1 : 0) + (cf ? 1 : 0);
+                    double lam = pressed <= 1 ? 1.0d : COARSE_MPC_KEYS_OVERLAP;
+                    double sF = (cw ? 1.0d : 0.0d) - (cs ? 1.0d : 0.0d);
+                    double sR = (cq ? 1.0d : 0.0d) - (ce ? 1.0d : 0.0d);
+                    double sU = (cr ? 1.0d : 0.0d) - (cf ? 1.0d : 0.0d);
+                    double dvx = aAxis * lam * (sF * axes[0][0] + sR * axes[1][0] + sU * axes[2][0]);
+                    double dvy = aAxis * lam * (sF * axes[0][1] + sR * axes[1][1] + sU * axes[2][1]);
+                    double dvz = aAxis * lam * (sF * axes[0][2] + sR * axes[1][2] + sU * axes[2][2]);
+                    double vpx = v[0] + burnSec * dvx + tCycleEst * gLoc[0];
+                    double vpy = v[1] + burnSec * dvy + tCycleEst * gLoc[1];
+                    double vpz = v[2] + burnSec * dvz + tCycleEst * gLoc[2];
+                    double ex = vpx - vDes[0], ey = vpy - vDes[1], ez = vpz - vDes[2];
+                    double score = ex * ex + ey * ey + ez * ez;
+                    double[] posPred = {mid[0] + 0.5d * (v[0] + vpx) * tCycleEst,
+                            mid[1] + 0.5d * (v[1] + vpy) * tCycleEst,
+                            mid[2] + 0.5d * (v[2] + vpz) * tCycleEst};
+                    double[] pEnd = {posPred[0] + vpx * COARSE_VEL_LOOKAHEAD_SEC,
+                            posPred[1] + vpy * COARSE_VEL_LOOKAHEAD_SEC,
+                            posPred[2] + vpz * COARSE_VEL_LOOKAHEAD_SEC};
+                    double minPm = Math.min(minSegmentMarginAndBody(posPred, pEnd, bodies)[0],
+                            minSegmentMarginAndBody(posPred, posPred, bodies)[0]);
+                    if (minPm < COARSE_MPC_MIN_PRED_CLEAR) {
+                        double shortfall = COARSE_MPC_MIN_PRED_CLEAR - minPm;
+                        score += shortfall * shortfall * COARSE_MPC_CLEAR_PENALTY;
+                    }
+                    score += (double) cand * COARSE_MPC_BURN_TIEBREAK;
+                    if (score < bestScore) {
+                        bestScore = score;
+                        bestW = cw;
+                        bestS = cs;
+                        bestQ = cq;
+                        bestE = ce;
+                        bestR = cr;
+                        bestF = cf;
+                        bestTicks = cand;
+                    }
+                }
+
+                if (pass % 10 == 0 || pass < 5) {
+                    System.out.println("[E2C] coarse pass=" + pass
+                            + " dist=" + String.format(Locale.ROOT, "%.1f", dist)
+                            + " speed=" + String.format(Locale.ROOT, "%.1f", speedV)
+                            + " passTicks=" + bestTicks
+                            + " keys=" + (bestW ? "W" : bestS ? "S" : "") + (bestQ ? "Q" : bestE ? "E" : "")
+                            + (bestR ? "R" : bestF ? "F" : "")
+                            + " climb=" + (climbing ? 1 : 0)
+                            + " tCycle=" + String.format(Locale.ROOT, "%.2f", tCycleEst)
+                            + " shellMargin=" + String.format(Locale.ROOT, "%.0f", shellMargin)
+                            + " mid=" + String.format(Locale.ROOT, "%.0f,%.0f,%.0f", mid[0], mid[1], mid[2]));
+                }
+                input().setKey(KEY_FORWARD, bestW);
+                input().setKey(Keyboard.KEY_S, bestS);
+                input().setKey(Keyboard.KEY_Q, bestQ);
+                input().setKey(Keyboard.KEY_E, bestE);
+                input().setKey(Keyboard.KEY_R, bestR);
+                input().setKey(Keyboard.KEY_F, bestF);
+                advanceServerAndClient(bestTicks);
             }
-            double vDesiredMag = Math.min(CRUISE_SPEED_CAP,
-                    Math.sqrt(2.0d * decelCap * Math.max(0.0d, dist - COARSE_RADIUS * 0.5d)));
-            double vxDes = dist > 1.0e-6d ? dx / dist * vDesiredMag : 0.0d;
-            double vyDes = dist > 1.0e-6d ? dy / dist * vDesiredMag : 0.0d;
-            double vzDes = dist > 1.0e-6d ? dz / dist * vDesiredMag : 0.0d;
-            double[][] axes = basisFromInfo(info);
-            double tF = (vxDes - v[0]) * axes[0][0] + (vyDes - v[1]) * axes[0][1] + (vzDes - v[2]) * axes[0][2];
-            double tR = (vxDes - v[0]) * axes[1][0] + (vyDes - v[1]) * axes[1][1] + (vzDes - v[2]) * axes[1][2];
-            double tU = (vxDes - v[0]) * axes[2][0] + (vyDes - v[1]) * axes[2][1] + (vzDes - v[2]) * axes[2][2];
-            int axisChoice = Math.abs(tF) >= Math.abs(tR) && Math.abs(tF) >= Math.abs(tU)
-                    ? 0 : (Math.abs(tR) >= Math.abs(tU) ? 1 : 2);
-            double chosenErr = axisChoice == 0 ? tF : (axisChoice == 1 ? tR : tU);
-            long rawTicks = Math.round(Math.abs(chosenErr) / kSrv);
-            int passTicks = (int) Math.min((long) MAX_COARSE_TICKS,
-                    Math.max((long) MIN_COARSE_TICKS, rawTicks));
-            boolean w = axisChoice == 0 && chosenErr > COARSE_DEADBAND_V;
-            boolean s = axisChoice == 0 && chosenErr < -COARSE_DEADBAND_V;
-            boolean q = axisChoice == 1 && chosenErr > COARSE_DEADBAND_V;
-            boolean e = axisChoice == 1 && chosenErr < -COARSE_DEADBAND_V;
-            boolean r = axisChoice == 2 && chosenErr > COARSE_DEADBAND_V;
-            boolean f = axisChoice == 2 && chosenErr < -COARSE_DEADBAND_V;
-            if (pass % 10 == 0 || pass < 5) {
-                System.out.println("[E2C] coarse pass=" + pass + " dist=" + String.format(Locale.ROOT, "%.1f", dist)
-                        + " speed=" + String.format(Locale.ROOT, "%.1f", speedV)
-                        + " passTicks=" + passTicks + " axis=" + axisChoice);
-            }
-            input().setKey(KEY_FORWARD, w);
-            input().setKey(Keyboard.KEY_S, s);
-            input().setKey(Keyboard.KEY_Q, q);
-            input().setKey(Keyboard.KEY_E, e);
-            input().setKey(Keyboard.KEY_R, r);
-            input().setKey(Keyboard.KEY_F, f);
-            try {
-                advanceServerAndClient(passTicks);
-            } finally {
-                input().setKey(KEY_FORWARD, false);
-                input().setKey(Keyboard.KEY_S, false);
-                input().setKey(Keyboard.KEY_Q, false);
-                input().setKey(Keyboard.KEY_E, false);
-                input().setKey(Keyboard.KEY_R, false);
-                input().setKey(Keyboard.KEY_F, false);
-            }
+        } finally {
+            input().setKey(KEY_FORWARD, false);
+            input().setKey(Keyboard.KEY_S, false);
+            input().setKey(Keyboard.KEY_Q, false);
+            input().setKey(Keyboard.KEY_E, false);
+            input().setKey(Keyboard.KEY_R, false);
+            input().setKey(Keyboard.KEY_F, false);
         }
 
         double[] midCoarse = liveMidpoint(dim, vsId, refArmSub, measArmSub);
