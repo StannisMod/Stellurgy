@@ -34,12 +34,18 @@ import static org.junit.Assert.assertTrue;
  * with two fluid input hatches and item hatches, and its structure is two rows deep — controller and
  * power plugs in front, the hatches behind — which is what lets a chunk border run between the
  * controller and its item hatch. The batch-list NBT/codec and live recipe-readout scenarios stand
- * rolling and cutting mills, the two water-fed and fluidless recipes whose readout tags they pin.</p>
+ * rolling and cutting mills, the two water-fed and fluidless recipes whose readout tags they pin.
+ * The survival-craftability audit asks the same library a player's question: whether every
+ * ingredient the evidence gate prices, the memory crystal and the coal generator can be reached
+ * from mining through registered recipes alone.</p>
  *
  * <p>What this does not see: a player. Formation is asked through the probe's call of the
  * controller's own {@code attemptCompleteStructure}, a teardown is the controller block being
  * replaced with air (which runs the block's own break hook, as a player's break does), and a recipe
- * starts when the machine is switched on, which is the hatch-change path a GUI toggle also takes.</p>
+ * starts when the machine is switched on, which is the hatch-change path a GUI toggle also takes.
+ * The survival-craftability audit is the one exception on both counts: its ore seeds are observed
+ * through a fake player's own dig entry, and its own paragraph names the instrument boundary its
+ * declared vanilla edges stand on.</p>
  */
 public class MachineLibraryGroupTest extends AbstractSharedServerTest {
 
@@ -1021,6 +1027,482 @@ public class MachineLibraryGroupTest extends AbstractSharedServerTest {
         assertTrue("a hatch variant is not craftable from a registered shaped recipe — no registered"
                 + " recipe resolves to the hatch item: " + lookup, lookup.bool("craftable"));
     }
+
+    /** The multiblock recipe machines the probe's recipe view enumerates, by short class name. */
+    private static final String[] RECIPE_MACHINES = {
+            "TileCuttingMachine", "TilePrecisionAssembler", "TileChemicalReactor", "TileCrystallizer",
+            "TileElectrolyser", "TileElectricArcFurnace", "TileLathe", "TileRollingMachine",
+            "TileCentrifuge", "TilePrecisionLaserEtcher"};
+
+    /** The small plate press: a block machine, so the recipe view reaches it by class name. */
+    private static final String PRESS_CLASS = "dev.stannismod.stellurgy.block.BlockSmallPlatePress";
+
+    /**
+     * The ores Stellurgy's own worldgen puts in the ground that a vanilla pickaxe can take, by
+     * ore-dictionary name. Each of these materials registers the pickaxe at harvest level 1,
+     * which every vanilla pickaxe from stone up meets. Worldgen's fifth ore, dilithium, registers
+     * the pickaxe at harvest level 3 -- exactly the vanilla diamond pickaxe's own tier -- so
+     * whether the ore is meant to sit behind a mod tool is a design question this audit does not
+     * answer; it is modelled as a chain through Stellurgy's own jackhammer (also pickaxe level
+     * 3), a road whose reachability holds whichever way that question is ruled.
+     */
+    private static final String[] PICKAXE_MINED_ORES = {
+            "oreRutile", "oreAluminum", "oreCopper", "oreTin"};
+
+    /**
+     * What vanilla play hands a player before any Stellurgy machine runs: ores he mines with a
+     * vanilla pickaxe, and items vanilla's own smelts and crafts produce. Vanilla obtainability is
+     * vanilla's contract, not this audit's subject; the staples are seeds because the audit asks
+     * what OUR recipes can build, never what vanilla already gives.
+     */
+    private static final String[] VANILLA_STAPLES = {
+            "minecraft:iron_ore@0", "minecraft:gold_ore@0", "minecraft:diamond@0",
+            "minecraft:redstone@0", "minecraft:dye@4", "minecraft:coal@1", "minecraft:sand@0",
+            "minecraft:ender_eye@0", "minecraft:furnace@0", "minecraft:glass_pane@0"};
+
+    /**
+     * One recipe as the reachability graph holds it: the label of the machine or declared craft
+     * that runs it, every item node it demands, every item node it yields, and whether the
+     * evidence gate prices it. Counts are deliberately absent: the audit asks reachability, never
+     * rates, and a recipe demanding three of a thing is as reachable as one demanding one.
+     */
+    private static final class RecipeRow {
+        String label;
+        boolean gated;
+        final java.util.List<String> inputs = new java.util.ArrayList<>();
+        final java.util.List<String> outputs = new java.util.ArrayList<>();
+    }
+
+    /**
+     * Every ingredient the evidence gate prices is survival-reachable, and so are the two things
+     * the gate's own play needs besides them: the memory crystal a reduced reading is carried on,
+     * and the coal generator that feeds a jump bank in a world with no creative source. The
+     * question is asked as a reachability search: the seeds are what a player mining with a
+     * vanilla pickaxe holds -- Stellurgy's four worldgen ores whose registered pickaxe level a
+     * diamond pickaxe meets, plus the vanilla staples -- the edges are every registered recipe of
+     * every recipe machine the probe's recipe view enumerates plus the press, and a recipe's
+     * outputs are reachable only once EVERY one of its item inputs is. The fifth worldgen ore,
+     * dilithium, registers pickaxe level 3 -- the vanilla diamond pickaxe's own tier, met exactly
+     * by diamond and by the mod's jackhammer alike -- so the audit does not seed it: it is
+     * modelled as the chain through the mod's own road -- the jackhammer, itself a vanilla
+     * craft of a motor, a titanium stick, an iron stick, an aluminum plate and a diamond, digs
+     * the ore; a furnace smelt yields the dust; the crystallizer's registered row grows the gem
+     * the gated recipes demand. The verdict names any target the search cannot reach, so a survival gap is
+     * stated as a fact instead of papered over with a seed.
+     *
+     * <p>Instrument boundaries, named because the audit's honesty lives here. The vanilla furnace
+     * and the ingredients of vanilla crafting answer no probe -- FurnaceRecipes is not the
+     * crafting registry, and the recipes census counts outputs only -- so those edges are
+     * DECLARED: the ore-to-ingot smelts of our own materials stand on the mod's auto-registration
+     * of them, the iron and gold ore smelts on vanilla's permanent behaviour, and every declared
+     * craft that outputs an item carries a live census premise that a registered recipe outputs
+     * exactly that. The dig a seed would rest on answers no probe either: the harness's dig
+     * verbs drive Forge's fake player, and Forge's break path sends that player a packet for any
+     * block with no tile entity -- a player with no connection, which the plain break verb
+     * refuses in words and the harvest verb still dies of -- so each seed stands on the live
+     * dictionary member plus the registered ore item, with the harvest levels (the material
+     * registrations in LibVulpes.java: pickaxe level 1 for all four seed ores) and vanilla's
+     * drop rule (BlockOre overrides no drop method, so a diggable ore drops its own item at the
+     * variant's metadata) read from the registration source; the jackhammer's dig rests on the
+     * tool's own registration (Stellurgy.java sets the jackhammer's pickaxe class to harvest
+     * level 3, meeting dilithium's level 3) and the dilithium smelt on the mod's registered
+     * ore-to-dust furnace recipe, the same grounding every other declared smelt carries. The
+     * recipe view resolves an ore-dictionary ingredient to its FIRST member, so
+     * the graph tracks that resolution and a member the view does not show surfaces as
+     * unreachable, to be investigated, never silently granted. A machine row the view shows as
+     * demanding no items at all is skipped and announced: it is either a fluid-only recipe or one
+     * whose ore-dictionary ingredient has no member, and granting its outputs for free is the one
+     * mistake this audit refuses to make. Water is free (a bucket); machine energy is
+     * survival-sourced, and the coal generator this audit covers is the bootstrap.</p>
+     *
+     * <p>Contract: fails if any ingredient of any recipe the evidence gate prices, the memory
+     * crystal, or the coal generator loses its last path from survival mining through registered
+     * recipes alone.</p>
+     *
+     * <p>Pins MECH-HLP-05 because the machine half of the graph this audit walks IS the
+     * RecipesMachine surface that clause's registration fills -- the data-loaded rows for its
+     * eleven machine types and the auto-generated smelt, plate, sheet, stick, boule, gem and press
+     * rows alike -- so the audit goes red the moment any row a target chain needs is lost or
+     * misrouted. The declared vanilla edges stand outside that clause and carry their own grounding
+     * in the paragraph above.</p>
+     */
+    @Pins("MECH-HLP-05")
+    @Test
+    public void gatedFamilyRecipesAreSurvivalCraftable() throws Exception {
+        // The machine graph: every registered recipe row of every recipe machine, as the probe's
+        // recipe view states it. Rows the view cannot show the demands of, and rows demanding
+        // fluids other than water, are skipped and announced -- see the javadoc for why.
+        java.util.List<RecipeRow> rows = new java.util.ArrayList<>();
+        java.util.List<String> recipeLess = new java.util.ArrayList<>();
+        java.util.List<String> skipped = new java.util.ArrayList<>();
+        for (String machine : RECIPE_MACHINES) {
+            collectRecipeRows(machine, "machine recipe-info " + machine, rows, recipeLess, skipped);
+        }
+        collectRecipeRows("press", "machine recipe-info-block " + PRESS_CLASS, rows, recipeLess, skipped);
+        requireArranged("the precision assembler's recipe list must be enumerable",
+                !recipeLess.contains("machine recipe-info TilePrecisionAssembler"));
+
+        // The seeds: the vanilla staples, plus each of Stellurgy's own worldgen ores a vanilla
+        // pickaxe can take. The node is the dictionary's own first member -- the same stack
+        // worldgen places -- and the ore block overrides no drop method, so vanilla's rule drops
+        // the block's own item at the variant's metadata: what a pickaxe that meets the level
+        // digs out IS this node. The dig itself answers no probe here (the javadoc's instrument
+        // boundary names why); what stays live is the member -- the dictionary holds this block
+        // under the name -- and the item -- the registry holds the ore's item, the thing the
+        // drop rule yields.
+        java.util.Set<String> reachable =
+                new java.util.LinkedHashSet<>(java.util.Arrays.asList(VANILLA_STAPLES));
+        java.util.HashMap<String, String> oreNodes = new java.util.HashMap<>();
+        java.util.List<String> minedNodes = new java.util.ArrayList<>();
+        for (String ore : PICKAXE_MINED_ORES) {
+            Reply resolved = read("stellurgytest machine first-ore-block " + ore);
+            requireArranged("the " + ore + " ore block must resolve to a placeable block: "
+                    + resolved.raw(), resolved.ok() && resolved.has("block"));
+            String blockId = resolved.text("block");
+            int meta = resolved.integer("meta");
+            Reply looked = read("stellurgytest registry lookup " + blockId);
+            requireArranged("the " + ore + " ore's own item must be registered, the thing"
+                    + " vanilla's drop rule yields for these blocks: " + looked.raw(),
+                    !looked.has("error") && looked.bool("itemRegistered"));
+            oreNodes.put(ore, blockId + "@" + meta);
+            minedNodes.add(blockId + "@" + meta);
+        }
+        reachable.addAll(minedNodes);
+
+        // The declared edges' endpoints are discovered, never guessed: each is a node the live
+        // graph already holds, found through the rows whose recipe files or registration code fix
+        // what they are.
+        RecipeRow sandToSilicon = rowWithInput(rows, "TileElectricArcFurnace", "minecraft:sand@0",
+                "the arc furnace must hold the sand-to-silicon recipe");
+        RecipeRow steelRow = rowWithInput(rows, "TileElectricArcFurnace", "minecraft:coal@1",
+                "the arc furnace must hold the charcoal-and-iron steel recipe");
+        RecipeRow controlRow = rowWithOutput(rows, "TilePrecisionAssembler", "stellurgy:ic@3",
+                "the assembler must hold the control circuit board recipe");
+        RecipeRow circuitPlateRow = rowWithOutput(rows, "TilePrecisionAssembler",
+                "stellurgy:itemcircuitplate@0",
+                "the assembler must hold the basic circuit plate recipe");
+        RecipeRow crystalRow = rowWithOutput(rows, "TilePrecisionAssembler",
+                "stellurgy:memorycrystal@0", "the assembler must hold the memory crystal recipe");
+        RecipeRow bouleRow = null;
+        for (RecipeRow row : rows) {
+            if ("TileCrystallizer".equals(row.label) && row.inputs.size() == 2) {
+                bouleRow = row;
+                break;
+            }
+        }
+        requireArranged("the crystallizer must hold the silicon boule recipe, the one recipe it"
+                + " registers with two item ingredients", bouleRow != null);
+        String ingotSilicon = sandToSilicon.outputs.get(0);
+        String ingotIron = steelRow.inputs.get(
+                steelRow.inputs.indexOf("minecraft:coal@1") == 0 ? 1 : 0);
+        String ingotGold = circuitPlateRow.inputs.get(0);
+        requireArranged("the iron and gold ingots the machines resolved must be the vanilla items"
+                + " themselves, or the vanilla furnace could never produce them: " + ingotIron
+                + " / " + ingotGold,
+                "minecraft:iron_ingot@0".equals(ingotIron) && "minecraft:gold_ingot@0".equals(ingotGold));
+        String dustRedstone = controlRow.inputs.get(0);
+        String plateCopper = controlRow.inputs.get(1);
+        String ingotCopper = rowWithOutput(rows, "TileRollingMachine", plateCopper,
+                "the rolling machine must hold the copper plate recipe").inputs.get(0);
+        String ingotAluminum = memberNode(smelterInputs(rows), "ingotAluminum",
+                "the aluminum ingot must be an ingredient some smelter resolves");
+        String plateTin = memberNode(rolledOutputs(rows), "plateTin",
+                "the tin plate must be a rolling output");
+        String ingotTin = rowWithOutput(rows, "TileRollingMachine", plateTin,
+                "the rolling machine must hold the tin plate recipe").inputs.get(0);
+        String nuggetSilicon = bouleRow.inputs.get(1);
+        String stickIron = rowWithInput(rows, "TileLathe", ingotIron,
+                "the lathe must hold the iron stick recipe").outputs.get(0);
+
+        // The jackhammer chain's own nodes, discovered live the same way as every other: the
+        // steel plate and stick the motor demands, the aluminum plate and titanium stick the
+        // jackhammer itself demands, the titanium ingot the rutile smelt yields, and both ends
+        // of the dilithium detour.
+        String ingotSteel = steelRow.outputs.get(0);
+        String plateSteel = memberNode(rolledOutputs(rows), "plateSteel",
+                "the steel plate must be a rolling output");
+        String stickSteel = rowWithInput(rows, "TileLathe", ingotSteel,
+                "the lathe must hold the steel stick recipe").outputs.get(0);
+        String plateAluminum = memberNode(rolledOutputs(rows), "plateAluminum",
+                "the aluminum plate must be a rolling output");
+        Reply titaniumIngot = read("stellurgytest weight stock Titanium INGOT");
+        requireArranged("the titanium ingot must be a registered product: " + titaniumIngot.raw(),
+                !titaniumIngot.has("error") && titaniumIngot.has("id"));
+        String ingotTitanium = titaniumIngot.text("id") + "@" + titaniumIngot.integer("meta");
+        RecipeRow rutileRow = rowWithOutput(rows, "TileElectricArcFurnace", ingotTitanium,
+                "the arc furnace must hold the rutile-to-titanium recipe");
+        requireArranged("the rutile the worldgen puts in the ground must be what the titanium"
+                + " smelt demands", rutileRow.inputs.contains(oreNodes.get("oreRutile")));
+        Reply titaniumStick = read("stellurgytest weight stock Titanium STICK");
+        requireArranged("the titanium stick must be a registered product: " + titaniumStick.raw(),
+                !titaniumStick.has("error") && titaniumStick.has("id"));
+        String stickTitanium = titaniumStick.text("id") + "@" + titaniumStick.integer("meta");
+        RecipeRow titaniumStickRow = rowWithOutput(rows, "TileLathe", stickTitanium,
+                "the lathe must hold the titanium stick recipe");
+        requireArranged("the titanium stick must be cut from the titanium ingot the rutile smelt"
+                + " yields", titaniumStickRow.inputs.contains(ingotTitanium));
+        Reply dilithiumOre = read("stellurgytest machine first-ore-block oreDilithium");
+        requireArranged("the dilithium ore block must resolve to a placeable block: "
+                + dilithiumOre.raw(), dilithiumOre.ok() && dilithiumOre.has("block"));
+        String dilithiumOreNode = dilithiumOre.text("block") + "@" + dilithiumOre.integer("meta");
+        Reply dilithiumDust = read("stellurgytest weight stock Dilithium DUST");
+        requireArranged("the dilithium dust must be a registered product: " + dilithiumDust.raw(),
+                !dilithiumDust.has("error") && dilithiumDust.has("id"));
+        String dilithiumDustNode = dilithiumDust.text("id") + "@" + dilithiumDust.integer("meta");
+
+        // What the gate prices: every ingredient of every gated recipe, live from the same relay
+        // the craft path obeys.
+        java.util.LinkedHashSet<String> gatedIngredients = new java.util.LinkedHashSet<>();
+        for (RecipeRow row : rows) {
+            if (row.gated) {
+                gatedIngredients.addAll(row.inputs);
+            }
+        }
+        requireArranged("the evidence gate must price at least one assembler recipe",
+                !gatedIngredients.isEmpty());
+        String coilCopper = memberNode(gatedIngredients, "coilCopper",
+                "the copper coil must be an ingredient the gate prices");
+        RecipeRow gemRow = rowWithInput(rows, "TileCrystallizer", dilithiumDustNode,
+                "the crystallizer must hold the dilithium dust-to-gem recipe");
+        requireArranged("the gem the crystallizer grows from dilithium dust must be among what"
+                + " the gate prices", gatedIngredients.contains(gemRow.outputs.get(0)));
+
+        // The declared vanilla edges. Each craft carries a live census premise; the furnace smelts
+        // carry none because the vanilla furnace answers no probe -- the javadoc names this.
+        java.util.List<RecipeRow> declared = new java.util.ArrayList<>();
+        declared.add(declaredEdge("declared furnace smelt",
+                java.util.Arrays.asList(oreNodes.get("oreAluminum")), ingotAluminum));
+        declared.add(declaredEdge("declared furnace smelt",
+                java.util.Arrays.asList(oreNodes.get("oreCopper")), ingotCopper));
+        declared.add(declaredEdge("declared furnace smelt",
+                java.util.Arrays.asList(oreNodes.get("oreTin")), ingotTin));
+        declared.add(declaredEdge("declared furnace smelt",
+                java.util.Arrays.asList("minecraft:iron_ore@0"), ingotIron));
+        declared.add(declaredEdge("declared furnace smelt",
+                java.util.Arrays.asList("minecraft:gold_ore@0"), ingotGold));
+        requireCraftCount(coilCopper, "the copper coil's vanilla craft");
+        declared.add(declaredEdge("declared vanilla craft",
+                java.util.Arrays.asList(ingotCopper), coilCopper));
+        requireCraftCount(nuggetSilicon, "the silicon nugget's vanilla unpack");
+        declared.add(declaredEdge("declared vanilla craft",
+                java.util.Arrays.asList(ingotSilicon), nuggetSilicon));
+        requireCraftCount("libvulpes:battery@0", "the battery's vanilla craft");
+        declared.add(declaredEdge("declared vanilla craft",
+                java.util.Arrays.asList(stickIron, plateTin, dustRedstone), "libvulpes:battery@0"));
+        requireCraftCount("libvulpes:coalGenerator@0", "the coal generator's vanilla craft");
+        declared.add(declaredEdge("declared vanilla craft",
+                java.util.Arrays.asList("libvulpes:battery@0", "minecraft:furnace@0"),
+                "libvulpes:coalGenerator@0"));
+        requireCraftCount("stellurgy:lens@0", "the lens's vanilla craft");
+        declared.add(declaredEdge("declared vanilla craft",
+                java.util.Arrays.asList("minecraft:glass_pane@0"), "stellurgy:lens@0"));
+        requireCraftCount("minecraft:redstone_block@0", "the redstone block's vanilla craft");
+        declared.add(declaredEdge("declared vanilla craft",
+                java.util.Arrays.asList(dustRedstone), "minecraft:redstone_block@0"));
+
+        // The jackhammer chain: the mod's own road to the worldgen ore whose pickaxe tier (3)
+        // sits at the vanilla diamond pickaxe's exact level. The
+        // motor and the jackhammer are vanilla crafts -- their recipe files fix the demands: the
+        // motor a copper coil, a steel plate and a steel stick; the jackhammer a diamond, a
+        // titanium stick, an iron stick, an aluminum plate and the motor. The dig is the
+        // jackhammer's own registration, which sets the pickaxe class to harvest level 3 and so
+        // meets dilithium's level 3; the smelt is the mod's own registration of the dilithium
+        // ore-to-dust furnace recipe. Both crafts carry census premises; the dig and the smelt
+        // rest on their registrations the way every other declared smelt does.
+        requireCraftCount("libvulpes:motor@0", "the basic motor's vanilla craft");
+        declared.add(declaredEdge("declared vanilla craft",
+                java.util.Arrays.asList(coilCopper, plateSteel, stickSteel), "libvulpes:motor@0"));
+        requireCraftCount("stellurgy:jackhammer@0", "the jackhammer's vanilla craft");
+        declared.add(declaredEdge("declared vanilla craft",
+                java.util.Arrays.asList("minecraft:diamond@0", stickTitanium, stickIron,
+                        plateAluminum, "libvulpes:motor@0"), "stellurgy:jackhammer@0"));
+        declared.add(declaredEdge("declared jackhammer dig",
+                java.util.Arrays.asList("stellurgy:jackhammer@0"), dilithiumOreNode));
+        declared.add(declaredEdge("declared furnace smelt",
+                java.util.Arrays.asList(dilithiumOreNode), dilithiumDustNode));
+
+        // The search itself: a recipe's outputs are reachable once every one of its inputs is.
+        java.util.List<RecipeRow> edges = new java.util.ArrayList<>(rows);
+        edges.addAll(declared);
+        boolean grew = true;
+        while (grew) {
+            grew = false;
+            for (RecipeRow edge : edges) {
+                if (!reachable.containsAll(edge.inputs)) {
+                    continue;
+                }
+                for (String output : edge.outputs) {
+                    grew |= reachable.add(output);
+                }
+            }
+        }
+
+        java.util.List<String> targets = new java.util.ArrayList<>(gatedIngredients);
+        targets.add(crystalRow.outputs.get(0));
+        targets.add("libvulpes:coalGenerator@0");
+        java.util.List<String> unreachable = new java.util.ArrayList<>();
+        for (String target : targets) {
+            if (!reachable.contains(target)) {
+                unreachable.add(target);
+            }
+        }
+        assertTrue("every ingredient the evidence gate prices, the memory crystal and the coal"
+                        + " generator must be reachable from survival mining through registered"
+                        + " recipes alone -- unreachable: " + unreachable + "; seeds: "
+                        + VANILLA_STAPLES.length + " vanilla staples and the mined ores "
+                        + minedNodes + "; " + rows.size() + " machine recipe rows and "
+                        + declared.size() + " declared vanilla edges; skipped rows (announced): "
+                        + skipped + "; machines with no recipes: " + recipeLess,
+                unreachable.isEmpty());
+    }
+
+    /**
+     * Every recipe row of one machine, read through the probe's recipe view. A machine whose list
+     * the view answers with "no recipes registered" is recorded, not failed: a recipe-less machine
+     * contributes no edges and the verdict says so. Rows demanding fluids other than water, and
+     * rows the view shows demanding no items at all, are skipped and recorded -- the audit refuses
+     * to grant outputs for free on a row it cannot see the demands of.
+     */
+    private void collectRecipeRows(String label, String commandBase, java.util.List<RecipeRow> rows,
+                                   java.util.List<String> recipeLess, java.util.List<String> skipped)
+            throws Exception {
+        Reply first = read("stellurgytest " + commandBase + " 0");
+        if (first.has("error")) {
+            if ("no recipes registered".equals(first.textOr("error", null))) {
+                recipeLess.add(commandBase);
+                return;
+            }
+            requireArranged("the recipe list behind " + commandBase + " must be readable: "
+                    + first.raw(), false);
+        }
+        int total = first.integer("totalRecipes");
+        for (int i = 0; i < total; i++) {
+            Reply row = i == 0 ? first : read("stellurgytest " + commandBase + " " + i);
+            requireArranged("recipe row " + i + " behind " + commandBase + " must be readable: "
+                    + row.raw(), !row.has("error"));
+            boolean waterOnly = true;
+            if (row.has("fluidIngredients")) {
+                for (String fluid : row.objectArray("fluidIngredients")) {
+                    if (!"water".equals(Reply.of(fluid).textOr("fluid", null))) {
+                        waterOnly = false;
+                    }
+                }
+            }
+            if (!waterOnly) {
+                skipped.add(commandBase + "#" + i + " (non-water fluid)");
+                continue;
+            }
+            RecipeRow one = new RecipeRow();
+            one.label = label;
+            one.gated = Boolean.parseBoolean(row.textOr("gated", "false"));
+            for (String ingredient : row.objectArray("ingredients")) {
+                Reply in = Reply.of(ingredient);
+                one.inputs.add(in.text("item") + "@" + in.integerOr("meta", 0));
+            }
+            for (String output : row.objectArray("outputs")) {
+                Reply out = Reply.of(output);
+                one.outputs.add(out.text("item") + "@" + out.integerOr("meta", 0));
+            }
+            if (one.inputs.isEmpty()) {
+                skipped.add(commandBase + "#" + i + " (no item ingredients)");
+                continue;
+            }
+            rows.add(one);
+        }
+    }
+
+    /** The first row of {@code machine} that demands {@code node}; the failure names the demand. */
+    private static RecipeRow rowWithInput(java.util.List<RecipeRow> rows, String machine, String node,
+                                          String what) {
+        for (RecipeRow row : rows) {
+            if (machine.equals(row.label) && row.inputs.contains(node)) {
+                return row;
+            }
+        }
+        requireArranged(what + " -- no registered row demands " + node, false);
+        return null;
+    }
+
+    /** The first row of {@code machine} that yields {@code node}; the failure names the yield. */
+    private static RecipeRow rowWithOutput(java.util.List<RecipeRow> rows, String machine, String node,
+                                           String what) {
+        for (RecipeRow row : rows) {
+            if (machine.equals(row.label) && row.outputs.contains(node)) {
+                return row;
+            }
+        }
+        requireArranged(what + " -- no registered row yields " + node, false);
+        return null;
+    }
+
+    /** Every item node the arc furnace and the rolling machine demand, where a named ingot is
+     *  discovered. */
+    private static java.util.LinkedHashSet<String> smelterInputs(java.util.List<RecipeRow> rows) {
+        java.util.LinkedHashSet<String> inputs = new java.util.LinkedHashSet<>();
+        for (RecipeRow row : rows) {
+            if ("TileElectricArcFurnace".equals(row.label) || "TileRollingMachine".equals(row.label)) {
+                inputs.addAll(row.inputs);
+            }
+        }
+        return inputs;
+    }
+
+    /** Every item node the rolling machine yields, where a named plate is discovered. */
+    private static java.util.LinkedHashSet<String> rolledOutputs(java.util.List<RecipeRow> rows) {
+        java.util.LinkedHashSet<String> outputs = new java.util.LinkedHashSet<>();
+        for (RecipeRow row : rows) {
+            if ("TileRollingMachine".equals(row.label)) {
+                outputs.addAll(row.outputs);
+            }
+        }
+        return outputs;
+    }
+
+    /**
+     * The node, among {@code candidates}, that the ore dictionary holds under {@code oreName}.
+     * Membership is asked of the live dictionary, so the endpoint is discovered, never guessed;
+     * the first member the recipe view resolved is among the candidates by construction.
+     */
+    private String memberNode(java.util.Collection<String> candidates, String oreName, String what)
+            throws Exception {
+        for (String node : candidates) {
+            String item = node.substring(0, node.lastIndexOf('@'));
+            String meta = node.substring(node.lastIndexOf('@') + 1);
+            Reply member = read("stellurgytest registry ore " + oreName + " " + item + " " + meta);
+            if (member.ok() && member.bool("member")) {
+                return node;
+            }
+        }
+        requireArranged(what, false);
+        return null;
+    }
+
+    /**
+     * A declared vanilla craft's one live premise: the crafting registry really holds a recipe
+     * outputting this exact item and metadata, counted by the census probe. The ingredients of a
+     * vanilla craft answer no probe, which is why the edge itself is declared and grounded in the
+     * registration code or the recipe file; the OUTPUT is checked because it can be.
+     */
+    private void requireCraftCount(String node, String what) throws Exception {
+        String item = node.substring(0, node.lastIndexOf('@'));
+        String meta = node.substring(node.lastIndexOf('@') + 1);
+        Reply census = read("stellurgytest registry recipes " + item + " " + meta);
+        requireArranged(what + " must be registered -- the census found nothing outputting " + node
+                + ": " + census.raw(), census.ok() && census.integer("recipes") >= 1);
+    }
+
+    /**
+     * A declared vanilla edge: one craft the probes cannot enumerate, its demands and its yield
+     * stated together, so a multi-ingredient craft is reachable only when ALL its demands are.
+     */
+    private static RecipeRow declaredEdge(String label, java.util.List<String> inputs, String output) {
+        RecipeRow edge = new RecipeRow();
+        edge.label = label;
+        edge.inputs.addAll(inputs);
+        edge.outputs.add(output);
+        return edge;
+    }
+
     // ---- batch NBT / wire codec and live recipe readout -----------------------------------------
 
     /** Positions, declared recipe values and hatch coordinates of one formed mill. */

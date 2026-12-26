@@ -98,12 +98,20 @@ final class PlayerChatVerbs {
                 ProbeShared.send(sender, "{\"error\":\"world not loaded\",\"dim\":" + dim + "}");
                 return;
             }
-            // Deliberately NOT world.spawnEntity()'d: a connectionless
+            // Deliberately NOT world.spawnEntity()'d by default: a connectionless
             // EntityPlayerMP in the EntityTracker NPEs in
             // EntityTrackerEntry.sendToTrackingAndSelf (it sends metadata to
             // ITSELF through player.connection). The probes only need the
             // player object to carry a world + position; per-tick events come
-            // from `tick-living` and the dim-change event is fired here.
+            // from `tick-living` and the dim-change event is fired here. The
+            // one spawn path is the `in-world` flag below, and it implies
+            // `connected` for exactly this reason: the tracker's self-send
+            // needs a connection to go through.
+            // The world he was spawned into BEFORE this call, so the in-world
+            // lifecycle below retracts him from there and nowhere else.
+            World previousWorld = probe.fakePlayer == null ? null : probe.fakePlayer.world;
+            boolean wasInWorld = previousWorld != null
+                    && previousWorld.playerEntities.contains(probe.fakePlayer);
             int fromDim = Integer.MIN_VALUE;
             if (probe.fakePlayer == null) {
                 probe.fakePlayer = new net.minecraft.entity.player.EntityPlayerMP(server, world,
@@ -131,16 +139,53 @@ final class PlayerChatVerbs {
             // COUNTED (`player sent`), so what production sends him -- a chat line, a mod's packet -- is data.
             // Without it, a connection an earlier `connected` call gave him is taken away: a scenario that did
             // not ask for one never inherits one, and he is the connectionless player he always was.
-            boolean wantConnected = args.length >= 6 && "connected".equalsIgnoreCase(args[5]);
+            // `in-world` (opt-in): he is also spawned into the world's entity lists, so a scan of
+            // world.playerEntities -- a machine's evidence pocket, an area's player set -- sees him standing
+            // at that position. Retracted by the next ensure-fake WITHOUT the flag, so a scenario never
+            // inherits an in-world player from an earlier one.
+            boolean wantConnected = false;
+            boolean wantInWorld = false;
+            for (int i = 5; i < args.length; i++) {
+                if ("connected".equalsIgnoreCase(args[i])) {
+                    wantConnected = true;
+                } else if ("in-world".equalsIgnoreCase(args[i])) {
+                    wantInWorld = true;
+                }
+            }
+            if (wantInWorld) {
+                // in-world implies connected: the EntityTracker's self-send on spawn goes through
+                // player.connection (see the note above), and Forge's WorldServer#tickPlayers does
+                // tick a player standing in playerEntities, whose onUpdate answers through it too.
+                wantConnected = true;
+            }
             boolean hasRecorder = SentPacketRecorder.of(probe.fakePlayer) != null;
             if (wantConnected && !hasRecorder) {
                 SentPacketRecorder.connect(server, probe.fakePlayer, this::readSPacketChatComponent);
             } else if (!wantConnected && hasRecorder) {
                 SentPacketRecorder.disconnect(probe.fakePlayer);
             }
+            if (wantInWorld) {
+                if (wasInWorld && previousWorld != world) {
+                    // removeEntityDangerously, not removeEntity: the dangerous form takes him out of
+                    // playerEntities AND loadedEntityList in one call, so the spawn below can never leave
+                    // a second listing of him behind; the plain form leaves loadedEntityList to the next
+                    // entity pass, and the spawn happens now.
+                    previousWorld.removeEntityDangerously(probe.fakePlayer);
+                }
+                if (!world.playerEntities.contains(probe.fakePlayer)) {
+                    // The removal above set isDead, and a dead entity refuses to spawn.
+                    probe.fakePlayer.isDead = false;
+                    world.spawnEntity(probe.fakePlayer);
+                }
+            } else if (wasInWorld) {
+                // The symmetric retraction: the default form means "not in-world", so a player an
+                // earlier in-world call left standing is taken out of the lists he was spawned into.
+                previousWorld.removeEntityDangerously(probe.fakePlayer);
+            }
             ProbeShared.send(sender, "{\"ok\":true,\"dim\":" + dim + ",\"fromDim\":" + fromDim
                     + ",\"x\":" + x + ",\"y\":" + y + ",\"z\":" + z
-                    + ",\"connected\":" + (SentPacketRecorder.of(probe.fakePlayer) != null) + "}");
+                    + ",\"connected\":" + (SentPacketRecorder.of(probe.fakePlayer) != null)
+                    + ",\"inWorld\":" + world.playerEntities.contains(probe.fakePlayer) + "}");
             return;
         }
         if ("sent".equals(sub)) {

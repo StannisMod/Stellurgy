@@ -27,6 +27,10 @@ import static org.junit.Assert.assertTrue;
  * machine built onto an assembled ship). The fixture's reply names where its machines stand relative
  * to the flight computer, and that is how a scenario reaches the navigation computer or the emitter.</p>
  *
+ * <p><b>One scenario stands no craft at all</b>: the coal-generator leg of the bank's own power
+ * source builds a bare drive bank -- a flight computer, a generator and a capacitor, no ship, no
+ * jump -- because its subject is what feeds the bank, not what the bank does for a craft.</p>
+ *
  * <p>Every reading is production's: the generator's own coil scan, the capacitor's own walk, the hull
  * box the assembler recorded against the window the drive holds up, the real jump gate, and the same
  * {@code onJumpKey} the pilot seat calls. The probe places blocks, feeds energy through the Forge
@@ -824,5 +828,71 @@ public class HyperdriveTest extends AbstractSharedServerTest {
             touch.close();
             ShipReadiness.holdShipsLoaded(c -> arrange(c).raw(), "the craft is disposed of loaded");
         }
+    }
+
+    // --- What feeds the bank ------------------------------------------------------------------
+
+    /**
+     * MECH-HYP-04, the bank's own power source: a coal generator burning real fuel beside a jump
+     * capacitor charges it through the Forge Energy handoff. This scenario stands a BARE drive bank
+     * on its own plot -- a flight computer, a generator and a capacitor, no ship, no jump -- and
+     * asks only what MECH-HYP-04 names: the bank's charge rises while a producer beside it runs.
+     * No rate is asserted; the coupling itself is the subject, and the coal is real fuel the
+     * generator consumes by its own furnace rule.
+     *
+     * <p>Contract: this fails if production breaks the contract that a forge producer hands the
+     * power it generates to the energy storage standing beside it.</p>
+     */
+    @Pins("MECH-HYP-04")
+    @RedWitness(member = "TileEntityForgeProducer#transmitPower",
+            note = "stopped the handoff of the power a producer generates to the energy storage"
+                    + " beside it",
+            fails = "a coal generator burning beside the bank must charge it: 0 -> 0",
+            on = "2026-12-26")
+    @Test
+    public void aCoalGeneratorBurningBesideTheBankChargesIt() throws Exception {
+        FixtureSite site = site();
+        int ax = site.x, ay = site.y, az = site.z;
+
+        Reply built = Reply.of("stellurgytest drive build",
+                arrange("stellurgytest drive build 0 " + ax + " " + ay + " " + az
+                        + " 4 0 0 0 0").raw());
+        requireArranged("the bare bank must stand: " + built,
+                built.ok() && built.integer("capacitors") == 1);
+
+        Reply drained = Reply.of("stellurgytest drive charge",
+                arrange("stellurgytest drive charge 0 " + ax + " " + ay + " " + az
+                        + " empty").raw());
+        requireArranged("the bank must be set empty: " + drained, drained.ok());
+        DriveInfo before = DriveInfo.at(c -> arrange(c).raw(), "0 " + ax + " " + ay + " " + az);
+        requireArranged("the bank must really be empty before the generator runs: " + before.raw(),
+                before.capacitors == 1 && before.charge == 0L);
+
+        // The drive fixture stands its own generator at (ax+2) and the capacitor at (ax+3), so one
+        // more block east is where a player would put his own coal generator: touching the bank.
+        int gx = ax + 4;
+        Reply registered = Reply.of("stellurgytest registry lookup",
+                read("stellurgytest registry lookup libvulpes:coalGenerator").raw());
+        requireArranged("the coal generator must be a registered block: " + registered,
+                registered.bool("blockRegistered"));
+        Reply placed = Reply.of("stellurgytest fill",
+                arrange("stellurgytest fill 0 " + gx + " " + ay + " " + az
+                        + " " + gx + " " + ay + " " + az + " libvulpes:coalGenerator").raw());
+        requireArranged("the coal generator must stand beside the capacitor: " + placed,
+                placed.ok() && placed.integer("placed") == 1);
+
+        Reply fueled = Reply.of("stellurgytest hatch fill",
+                arrange("stellurgytest hatch fill 0 " + gx + " " + ay + " " + az
+                        + " 0 minecraft:coal 4 0").raw());
+        requireArranged("the generator must take its fuel: " + fueled, fueled.ok());
+
+        Reply ran = Reply.of("stellurgytest tile force-tick",
+                act("stellurgytest tile force-tick 0 " + gx + " " + ay + " " + az
+                        + " 100").raw());
+        requireArranged("the generator must run: " + ran, ran.ok());
+
+        DriveInfo after = DriveInfo.at(c -> arrange(c).raw(), "0 " + ax + " " + ay + " " + az);
+        assertTrue("a coal generator burning beside the bank must charge it: " + before.charge
+                + " -> " + after.charge + " (" + after + ")", after.charge > before.charge);
     }
 }

@@ -105,7 +105,9 @@ the buffer will swallow per tick and never a supply**. Extraction through the ca
 jump bank is not the vessel's battery, and only the drive's own burst takes from it (`discharge`). The
 rule lives on the tile (`acceptCharge`) with the capability port three lines of delegation over it, so it
 is askable without a capability registry standing up around it. [T] `TileJumpCapacitor.java`,
-`test/unit/CapacitorChargeTest.java`.
+`test/unit/CapacitorChargeTest.java`, `test/server/HyperdriveTest.java`
+(`aCoalGeneratorBurningBesideTheBankChargesIt` — a burning coal generator beside the bank raises the
+charge through the producer's own power handoff).
 
 > **The charge is energy the machine STORES, not a closed form of the CLOCK.** A formula
 > `min(cap, c0 + rate·(t − since))` would make the biggest single cost in this family, the window burst
@@ -431,10 +433,17 @@ Generator`, `ARjumpFieldEmitter`, `ARjumpCapacitor`, `ARgravityDampener`.
 
 Unit: `HyperdriveStatsTest`, `CapacitorChargeTest`, `JumpWindowTest`, `JumpSpoolTest`, `JumpGateTest`,
 `MeasurementRequirementTest` (the gate's requirement verdicts — C36 EVID-2/3/4/5). Server e2e:
-`HyperdriveTest` (14 contracts through `/stellurgytest drive`), `NavigationComputerTest`
+`HyperdriveTest` (the drive family's contracts through `/stellurgytest drive`, among them the
+capacitor's real-energy leg `aCoalGeneratorBurningBesideTheBankChargesIt` — MECH-HYP-04: a burning
+coal generator beside the bank charges it), `NavigationComputerTest`
 (the gate's drive clauses against a real ship), `PrecisionAssemblerEvidenceGateGroupTest` (the
 making gate on a booted server — C36 EVID-1/3/5/6/7: refuse bare, admit when the site's database
-holds the couplings, refuse coarse, leave ungated recipes alone). The advanced flight computer's
+holds the couplings, refuse coarse, leave ungated recipes alone; EVID-3's both arms pinned on a
+crystal a REAL reduction produced — `siteCraftsOnACrystalARealReductionProduced`, the console arm
+through a navigation computer in the machine's knowledge-network site, and
+`pocketCraftsOnACrystalARealReductionProduced`, no navigation computer anywhere, the operator
+standing in the machine's screen with the crystal in his pocket, visible to the gate through the
+world's entity list). The advanced flight computer's
 recipe pin (INV-HYP-10) is server-side in `MachineDomainSmokeTest#advancedFlightComputerIsCraftableFromRegisteredRecipe`.
 The player-path e2e through the
 REAL evidence chain is deferred to that chain's producers: no producer of DERIVED_COEFFICIENT

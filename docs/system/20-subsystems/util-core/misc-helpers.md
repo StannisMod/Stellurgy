@@ -48,8 +48,17 @@ and a few marker interfaces.
 - **MECH-HLP-05 — recipe registration.** `RecipeHandler` registers machine classes into
   `RecipesMachine`, loads XML recipes for 11 machine types, and `createAutoGennedRecipes`
   derives smelting/plate/stick/gear/… recipes from every `MaterialRegistry` material plus
-  optional vanilla-wood sawmill and cross-mod plate/stick recipes.
-  `RecipeHandler.java:27-227`.
+  optional vanilla-wood sawmill and cross-mod plate/stick recipes. The registered surface is
+  survival-audited by `MachineLibraryGroupTest#gatedFamilyRecipesAreSurvivalCraftable`: a
+  reachability search whose edges are every registered recipe row the probe's recipe view
+  enumerates plus the press, whose seeds are the vanilla staples and the worldgen ores a vanilla
+  pickaxe meets, and whose targets are every ingredient the evidence gate prices, the memory
+  crystal and the coal generator — a recipe's outputs are reachable only once every one of its
+  item inputs is. The deepest modelled chain is dilithium: the ore registers pickaxe level 3
+  (the vanilla diamond pickaxe's own tier), reached through the mod's jackhammer — itself a
+  vanilla craft through a diamond — then the furnace smelt to dust and the crystallizer's
+  registered row growing the gem. [T] `RecipeHandler.java:27-227`,
+  `test/server/MachineLibraryGroupTest.java`.
 - **MECH-HLP-06 — inventory scans.** `InventoryUtil.hasItemInInventory(inv,substr,consume)`
   matches by lowercase unlocalized-name substring, optionally clearing the slot; add-item
   fills the first empty slot. `InventoryUtil.java:8-46`.
