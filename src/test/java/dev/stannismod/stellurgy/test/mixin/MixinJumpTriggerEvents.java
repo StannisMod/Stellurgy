@@ -60,7 +60,6 @@ public abstract class MixinJumpTriggerEvents {
      * its jump leg, and a record per ask would bury the one moment a scenario needs, the start.
      * {@code attended} says whose press it was.
      */
-    // NO-READER-YET: MotionIntentGroupTest#thePilotsJumpKeyDuringTheOrdersWindUpTakesTheCraftBack, the next edit.
     @Inject(method = "press(Lnet/minecraft/world/World;Lnet/minecraft/util/math/BlockPos;Ljava/util/UUID;"
             + "Ldev/stannismod/stellurgy/hyperdrive/JumpSpool;JZ)"
             + "Ldev/stannismod/stellurgy/hyperdrive/JumpTrigger$Result;",

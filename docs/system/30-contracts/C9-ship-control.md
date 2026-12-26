@@ -247,7 +247,9 @@ pilot's own jump key pressed anywhere on the JUMP leg takes the craft back (SHIP
   go — the climb that used to resume is gone. FOR: maintainer 2026-10-21, *"Авто-взлёт — это
   GO_TO(орбита) - да. Так это изначально и думалось"* (auto-takeoff is GO_TO(orbit), yes; that is how it
   was meant from the start). Pinned by
-  `test/server/VSShipAutoTakeoffTest#theTakeoffKeyClimbsTheCraftIntoSpaceWhereItHoldsInOrbit`.
+  `test/server/VSShipAutoTakeoffTest#theTakeoffKeyClimbsTheCraftIntoSpaceWhereItHoldsInOrbit`, and from
+  the client's own key by
+  `HelmControlsClientGroupTest#hisAutoTakeoffKeyHandsTheCraftTheOrbitOrderAndTakesItBack`.
 - **SHIPCTL-24** `[T][BEH]` The jump key pressed anywhere on an order's JUMP leg takes the craft back
   as a pilot input does (SHIPCTL-22), including before a wind-up starts or after the gate declines:
   the slot empties, and the order asks for no jump again (`TileAdvancedFlightComputer#onJumpKey`).
@@ -255,7 +257,9 @@ pilot's own jump key pressed anywhere on the JUMP leg takes the craft back (SHIP
   asked. A wind-up it starts belongs to the pilot. FOR: maintainer 2026-11-04, *"по рекомендациям"*,
   accepting reclaim throughout the jump leg; SHIPCTL-22 governs ownership. Tests:
   `test/server/MotionIntentGroupTest#thePilotsJumpKeyDuringTheOrdersWindUpTakesTheCraftBack` and
-  `#thePilotsJumpKeyBeforeTheOrdersWindUpTakesTheCraftBack`.
+  `#thePilotsJumpKeyBeforeTheOrdersWindUpTakesTheCraftBack`; the manual effect from the client's own
+  key by `HelmControlsClientGroupTest#hisJumpKeyWithNothingArmedIsRefusedAtTheHelm` (the gate asked,
+  nothing armed) and `…#hisSecondJumpPressDuringTheWindUpAbortsIt` (a running wind-up stops).
 
 - **SHIPCTL-25** `[T][SYS]` **A ridden seat mount is never surrendered to a terrain chunk's unload.**
   When a chunk unloads while a non-dead `EntityDummy` carrying passengers (or a non-dead entity riding
@@ -295,6 +299,25 @@ pilot's own jump key pressed anywhere on the JUMP leg takes the craft back (SHIP
   (`World.java:2156`, `World.java:2221-2228` `[V]`, mount `canUpdate` admitted by `SHIPCTL-26`); the
   riding player is skipped by the outer loop (`World.java:1910-1915` `[V]`). Pinned by
   `VSRiderKeepsHisMountAtCruiseTest#aSeatedPilotAndHisMountKeepTickingWhenTheirClientChunkUnloads`.
+
+- **SHIPCTL-28** `[T][BEH]` The seated pilot's flight-assist key (N) flips the linked computer's FA
+  SETTING (SHIPCTL-18's), decided on the server: the key's edge is gated by the seat's pilot oracle
+  (`KeyBindings.java:807-811` `[V]`), crosses as `TilePilotSeat.PACKET_FLIGHT_ASSIST_TOGGLE`
+  (`TilePilotSeat.java:49` `[V]`), and the seat's handler inverts the setting on the linked computer
+  (`TilePilotSeat.java:300-306` `[V]`). Pressed again it flips it back. The setting he now has
+  reaches him as his own flight HUD's assist line — the seat's synced `afcFa` (`TilePilotSeat.java:44`
+  `[V]`) rendered by `msg.ff.hud.active` with `msg.ff.hud.fa.on`/`msg.ff.hud.fa.off`
+  (`KeyBindings.java:352-355` `[V]`) — so both flips are player-facing through his own screen.
+  Pinned by `HelmControlsClientGroupTest#hisFlightAssistKeyFlipsTheShipsAssistSettingAndFlipsItBack`.
+
+- **SHIPCTL-29** `[T][BEH]` A pilot seat linked to NO flight computer is no helm. The link is written
+  at assembly or by the build probe only (Terms: `TilePilotSeat.linkToFlightComputer`), so a bare
+  placed seat never has one; for its rider the client's pilot oracle answers closed on the LINK half
+  (`TilePilotSeat.forShipPilot`, `TilePilotSeat.java:165-168` `[V]`), and none of the command keys
+  (flight assist, auto-takeoff, jump) puts a command packet on the wire for it — the refusal
+  SHIPCTL-9 pins for a linked-but-unassembled craft, on the gate's other half. The rider stays
+  seated: the seat is deaf, not ejecting. Pinned by
+  `HelmControlsClientGroupTest#aSeatThatIsNoShipsSeatIsNoHelmForTheCommandKeys`.
 
 ## Rulings index (R1-R22, all maintainer, 2026-07-19 / 2026-07-20)
 

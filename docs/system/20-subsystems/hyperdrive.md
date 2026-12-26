@@ -225,7 +225,8 @@ Choosing a destination is deliberate work at a console, with the forecast in fro
 to leave belongs at the helm, where the pilot can see what is around him. The navigation computer holds
 the `armed` flag (per-ship, NBT) and **re-aiming always disarms**. The helm's key (J) reaches
 `TilePilotSeat.PACKET_JUMP` → the seat's pilot guard → `TileAdvancedFlightComputer#onJumpKey`. [T]
-`TileNavigationComputer.java` (`arm`/`disarm`/`setTarget`), `HyperdriveTest`.
+`TileNavigationComputer.java` (`arm`/`disarm`/`setTarget`), `HyperdriveTest`, and the client's own key
+by `HelmControlsClientGroupTest#hisJumpKeyWithNothingArmedIsRefusedAtTheHelm`.
 
 ### MECH-HYP-12 — Everything before the burst is free
 `JumpTrigger.press` refuses, warns, winds up or stops winding up — no branch spends anything. A second
@@ -233,7 +234,8 @@ press during the wind-up aborts. At the end of the spool `JumpTrigger.commit` re
 is long enough for the world to change under it), resolves the ledger entry, then fires the burst — the
 **commit point** — then `beginTransit`, then disarms. Nothing that can refuse runs after the burst, so a
 failure past it is a paid refusal by construction. [T] `JumpTrigger.java:112-270`, `HyperdriveTest`
-(`aRefusedJumpNeverSpendsTheCharge`, `pressingAgainDuringTheWindUpAbortsItAndCostsNothing`).
+(`aRefusedJumpNeverSpendsTheCharge`, `pressingAgainDuringTheWindUpAbortsItAndCostsNothing`), and
+`HelmControlsClientGroupTest#hisSecondJumpPressDuringTheWindUpAbortsIt` (the client key's own verdicts).
 
 ### MECH-HYP-13 — A warning must be read to be answered
 The press that meets an advisory is the press that RAISES it; only a second press inside
