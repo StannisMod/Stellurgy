@@ -371,6 +371,8 @@
     "M9AstrobodyModelCensusEvents",
     "M10EtcherGravityModelCensusEvents",
     "MixinSocketDetailDrawTrace",
+    "MixinSocketFragmentFixedTrace",
+    "MixinVariableFragmentBakeTrace",
     "MixinCuttingSocketFrameTrace",
     "MixinSocketPlaceholderSyncTrace",
     "MixinCompositionRenderSuppressionEvents",

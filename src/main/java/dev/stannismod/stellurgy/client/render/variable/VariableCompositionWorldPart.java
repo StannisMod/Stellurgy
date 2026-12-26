@@ -5,8 +5,10 @@ import dev.stannismod.stellurgy.backwardCompat.GroupObject;
 import dev.stannismod.stellurgy.backwardCompat.Vertex;
 import dev.stannismod.stellurgy.backwardCompat.WavefrontObject;
 import dev.stannismod.stellurgy.client.render.socket.PartDescriptor;
+import dev.stannismod.stellurgy.client.render.socket.SocketFragmentLibrary;
 import dev.stannismod.stellurgy.client.render.socket.SocketFrame;
 import dev.stannismod.stellurgy.client.render.socket.SocketSpec;
+import dev.stannismod.stellurgy.client.render.socket.VisualSpecCodec;
 import dev.stannismod.stellurgy.client.render.socket.variable.CompositionHash;
 import dev.stannismod.stellurgy.client.render.socket.variable.CompositionMemberCell;
 import dev.stannismod.stellurgy.client.render.socket.variable.GeneratedComposition;
@@ -67,8 +69,6 @@ import java.util.function.Supplier;
 @SideOnly(Side.CLIENT)
 public final class VariableCompositionWorldPart {
 
-    private static final String CATALOGUE_ASSET = "assets/stellurgy/machine_visuals/variable_parts.json";
-
     private final World world;
     private final Logger log = LogManager.getLogger("stellurgy");
     private final Map<Long, HostState> hosts = new HashMap<Long, HostState>();
@@ -84,9 +84,11 @@ public final class VariableCompositionWorldPart {
             };
 
     private volatile Set<Long> suppressedSnapshot = Collections.emptySet();
+    private SocketFragmentLibrary fragmentsLibrary;
     private VariableDetailCatalogue catalogue;
     private VariableCompositionGenerator generator;
     private boolean catalogueFailed;
+    private final Set<String> reportedFragmentRefusals = new HashSet<String>();
 
     private VariableCompositionWorldPart(World world) {
         this.world = world;
@@ -332,7 +334,7 @@ public final class VariableCompositionWorldPart {
             if (catalogue == null || generator == null || catalogueFailed) {
                 applyBake(host.controllerKey, lastNotified, host.gate.getLastNotifiedHash(), null,
                         0, 0, 0, "CATALOGUE_UNAVAILABLE",
-                        "Variable detail catalogue failed to load from " + CATALOGUE_ASSET);
+                        "Socket fragment library failed to load from " + SocketFragmentLibrary.INDEX_ASSET);
                 continue;
             }
             bakeCandidate(host, replicaCells);
@@ -402,17 +404,28 @@ public final class VariableCompositionWorldPart {
 
     private void ensureCatalogue() {
         try {
-            String json = readAssetText(CATALOGUE_ASSET);
+            String json = readAssetText(SocketFragmentLibrary.INDEX_ASSET);
             if (json == null || json.trim().isEmpty()) {
-                throw new IOException("variable detail catalogue asset is missing or empty");
+                throw new IOException("socket fragment index asset is missing or empty");
             }
-            catalogue = VariableDetailCatalogue.fromJson(json);
-            generator = new VariableCompositionGenerator(catalogue);
+            List<String> ids = VisualSpecCodec.parseSocketFragmentIndex(json);
+            SocketFragmentLibrary lib = SocketFragmentLibrary.load(ids, assetLookup);
+            fragmentsLibrary = lib;
+            for (SocketFragmentLibrary.Refusal refusal : lib.getRefusals()) {
+                String key = refusal.getFragmentId() + ":" + refusal.getReasonCode();
+                if (reportedFragmentRefusals.add(key)) {
+                    log.warn("Socket fragment {} refused ({}): {}",
+                            refusal.getFragmentId(), refusal.getReasonCode(), refusal.getSummary());
+                }
+            }
+            catalogue = new VariableDetailCatalogue(lib.getParts());
+            generator = new VariableCompositionGenerator(catalogue, lib);
         } catch (RuntimeException | IOException e) {
+            fragmentsLibrary = null;
             catalogue = null;
             generator = null;
             catalogueFailed = true;
-            log.warn("Variable composition detail catalogue failed to load; real blocks stay visible: "
+            log.warn("Variable composition socket fragment library failed to load; real blocks stay visible: "
                     + e);
         }
     }
@@ -811,6 +824,13 @@ public final class VariableCompositionWorldPart {
             deleteLists(dm.listId, 0, 0);
         }
         details.clear();
+        catalogue = null;
+        generator = null;
+        fragmentsLibrary = null;
+        catalogueFailed = false;
+        for (HostState host : all) {
+            host.failedForCurrentNotice = false;
+        }
         if (anyChanged) {
             rebuildSuppression();
         }

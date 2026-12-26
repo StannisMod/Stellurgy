@@ -117,6 +117,7 @@ public abstract class MixinSocketDetailDrawTrace {
         j.addProperty("ok", ok);
         j.addProperty("reason", reason);
         j.addProperty("model", model);
+        j.addProperty("tris", outcome == null ? 0 : outcome.getExpectedTriangles());
         j.addProperty("keyId", keyId);
         j.addProperty("keyVar", keyVar);
         j.addProperty("drew", drew);

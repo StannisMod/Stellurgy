@@ -49,7 +49,7 @@ Every machine TESR follows a shared shape, verified against `RendererLathe` and 
 likewise matches nothing (`WavefrontObject.java:328-336,350-356`). Constructor-time model calls
 (`RendererRollingMachine.java:26`'s `renderOnly("Hull")`) run safely on a degraded model without
 dereferencing null, and cached chassis compilation skips a missing or empty `Hull` group
-(`SocketRenderContext.java:407-418`).
+(`SocketRenderContext.java:411-422`).
 
 **MECH-CLR-24 — animation drivers.** Two families: *progress-driven* (recipe progress) —
 Lathe, Crystallizer, CuttingMachine, PrecisionAssembler, PrecisionLaserEtcher, RollingMachine; and
@@ -71,22 +71,23 @@ loaded into an `orbitRing` instance field of
   declared socket frames, changing no gameplay membership, stats, template arrays, recipes, registry ids or
   sync streams. One client-lifetime `SocketRenderContext` is built once in `ClientProxy.registerRenderers`
   and passed into `private final` TESR fields, holding all caches on instance fields and none static
-  (`ClientProxy.java:83-92`, `SocketRenderContext.java:49-63`, `RendererCuttingMachine.java:24`,
-  `RendererLathe.java:18`, `RendererPrecisionAssembler.java:22`). Socket and part declarations load from
-  `assets/stellurgy/machine_visuals/*.json` via `VisualSpecCodec`, never a Java duplicate socket list
-  (`SocketRenderContext.java:58-63,516-549`). On every pass after `canRender()` early-return and chassis
+  (`ClientProxy.java:83-92`, `SocketRenderContext.java:50-64`, `RendererCuttingMachine.java:24`,
+  `RendererLathe.java:18`, `RendererPrecisionAssembler.java:22`). Socket placements load from
+  `assets/stellurgy/machine_visuals/<machine>.json` and detail `PartDescriptor` parts from socket fragments
+  (`socket-fragments.md` `MECH-CLR-41`) via `VisualSpecCodec` (`SocketRenderContext.java:60-64,520-556,581-598`). On every pass after `canRender()` early-return and chassis
   transform/texture setup (`RendererCuttingMachine.java:36-37,74-75,87-89`, `RendererLathe.java:32-33,49-50,84-85`,
   `RendererPrecisionAssembler.java:37-38,70-71,124-126`) it draws `Hull` from a cached display list compiled by
   immediate-mode vertices/normals/UVs and replayed with `callList` (no per-frame OBJ tessellation) and reads
   each socket cell's `TilePlaceholder.getReplacedState()` and master position via `structureCellPosition`
-  (F8, no new sync stream), resolving through `SocketOccupantResolver` (`SocketRenderContext.java:104-120,407-430,479-514`).
+  (F8, no new sync stream) once `fragmentInterfaceFailure` fits the bound fragment (`MECH-CLR-41`), resolving
+  through `SocketOccupantResolver` (`SocketRenderContext.java:107-129,411-434,483-518,558-579`).
   Per-host snapshots, once-per-revision failure warnings and handle create/reuse/delete/world-disposal follow
-  `INV-CLR-50`/`INV-CLR-52` (`SocketRenderContext.java:88-100,127-129,187-192`). Each resolved detail draws at its
+  `INV-CLR-50`/`INV-CLR-52` (`SocketRenderContext.java:89-101,131-133,191-196`). Each resolved detail draws at its
   socket basis (`right, up, forward` columns and `translation` mapping `[0,1]^3` by `mapLocal` into the cell box)
-  in its own `.mtl` `Kd` colours (`glColor3f` in the list at `SocketRenderContext.java:445`, texturing disabled at
+  in its own `.mtl` `Kd` colours (`glColor3f` in the list at `SocketRenderContext.java:449`, texturing disabled at
   draw time and texture/colour restored after) so each part keeps its own band; unresolved, empty or foreign-master
   sockets and missing handles draw nothing — never a stand-in or whole-machine re-skin
-  (`SocketRenderContext.java:136-145,158-185,366-405,432-463`). Moving groups and workpieces stay in the TESRs (`MECH-CLR-24`, `INV-CLR-28`); volume remesh, turret/hyperdrive composition and shot-origin changes stay outside, and live client drawing of detail identity and unready non-draw is pinned by `INV-CLR-55`.
+  (`SocketRenderContext.java:140-149,162-189,370-409,436-467`). Moving groups and workpieces stay in the TESRs (`MECH-CLR-24`, `INV-CLR-28`); volume remesh, turret/hyperdrive composition and shot-origin changes stay outside, and live client drawing of detail identity and unready non-draw is pinned by `INV-CLR-55`.
 
 ### Renderer table (tile ← TESR, from `ClientProxy.registerRenderers` bindings)
 
@@ -325,9 +326,9 @@ the tile (progress/enabled) or wall-clock; no client-side persistence.
 - **INV-CLR-55 [T][BEH]** Installed motor detail follows real occupant identity on a formed pilot host and substitutes
   nothing when unresolved (P1.5 §1.3, §2.2, §6, F8): on a formed cutting machine with `canRender()` true (and by shared socket
   law on lathe and precision assembler) the host draws cached chassis `Hull` and existing moving groups/workpiece under its
-  chassis transform (`RendererCuttingMachine.java:36-45,74-89`, `SocketRenderContext.java:131-152`) and draws at each bound
+  chassis transform (`RendererCuttingMachine.java:36-45,74-89`, `SocketRenderContext.java:135-156`) and draws at each bound
   socket the detail model resolved for the `PartVisualKey` of that cell's `TilePlaceholder.getReplacedState()` through
-  `SocketOccupantResolver` (`SocketRenderContext.java:104-120,158-185`, `SocketOccupantResolver.java:25-33`) — real registry id
+  `SocketOccupantResolver` (`SocketRenderContext.java:107-124,162-189`, `SocketOccupantResolver.java:25-33`) — real registry id
   plus `facing` from already-synced placeholder state, no new sync stream. When only the installed motor at one socket changes
   between two distinct motor tiers (`motor` and `advancedmotor`), subsequent frames draw the new tier's resolved detail model
   for that socket and not the old one, while chassis `Hull` stays the host's own. When a socket cell has no `TilePlaceholder` of
@@ -340,7 +341,6 @@ the tile (progress/enabled) or wall-clock; no client-side persistence.
   FOR: maintainer ruling 2026-12-25, «разрешаю, по рекомендации» (gloss: allowed per the recommendation).
 
 ## Failure modes & edge cases
-
 - [V] `RenderTank` no-ops cleanly when the tank fluid is null. `RenderTank.java:29`.
 - [V] Three machine model locations are written with camelCase literals while their packaged
   `.obj` filenames are all-lowercase: `RendererCuttingMachine.java:27` (`cuttingMachine.obj`),
@@ -356,13 +356,11 @@ the tile (progress/enabled) or wall-clock; no client-side persistence.
 `#aRollingWorkpieceAndMbsFollowNipWindowToIdle` (client, framebuffer FBO) pin `INV-CLR-28` on real
 powered sawmill and rolling batches, recording each stack handed to `RenderHelper.renderItem` at
 `progress < 0.65` and `progress >= 0.65` and the empty item once idle, plus running and idle PNG captures.
-
 `LatheAnimationClientGroupTest` compares the real TESR's tool translation and shaft/rod rotations
 at equal work fractions across two durations, including the return stroke, and requires motion
 as work advances. One-render progress snapshots are restored afterwards. Colour and final pixels
 are outside this verdict. Its readiness scenarios (`INV-CLR-17`) also form and draw the converted
 machine TESRs on valid assets on a booted client, observing their `WavefrontObject` submissions.
-
 `V0MetalworkingModelCaptureGroupTest#capture01TheFormedCuttingMachineLoadsAndDrawsItsReplacementModel` and
 `#capture02TheFormedRollingMachineLoadsAndDrawsItsReplacementModel` form each structure by a client use-key click,
 read the renderer's loaded `model` field (`CuttingModelAccessor`/`RollingModelAccessor`) and assert its group names,
@@ -383,7 +381,6 @@ format-invalid vertex line (`ModelFormatException`) and an out-of-range face ind
 error with resource name and cause and that `renderOnly`/`renderPart`/`renderAllExcept` on the degraded handle complete
 without throwing. That unit pin does not see OpenGL calls, real display-list compilation or a TESR
 `render(...)` frame (no GL context in `testUnit`).
-
 `AssetBindingsContractTest` (`testUnit`, plain JVM reading resource files and Java source, no client
 boot) checks every literal `new ResourceLocation` `.obj` path and every literal `renderOnly`/`renderPart`
 group argument against the groups of its single bound `.obj` (`INV-BCMP-11`, `backward-compat.md`;

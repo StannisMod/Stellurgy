@@ -20,6 +20,7 @@ import java.nio.file.Path;
 import java.nio.file.Paths;
 import java.util.Arrays;
 import java.util.HashSet;
+import java.util.List;
 import java.util.Set;
 
 import static dev.stannismod.stellurgy.test.ArrangementFailure.requireArranged;
@@ -813,6 +814,102 @@ public class V0MetalworkingModelCaptureGroupTest extends AbstractSharedClientTes
         double dy = targetY - (self.get("playerY").getAsDouble() + EYE_HEIGHT);
         double dz = targetZ - self.get("playerZ").getAsDouble();
         return Math.sqrt(dx * dx + dy * dy + dz * dz);
+    }
+
+    /**
+     * INV-CLR-59: fragment descriptors loaded into SocketRenderContext's fragmentLibrary reach the
+     * fixed socket's drawn detail outcome, linked solely by controller x,y,z and socket after mark.
+     */
+    @Test
+    @Pins("INV-CLR-59")
+    @RedWitness(member = "SocketRenderContext#renderSockets",
+            verdict = "fragment descriptors reach fixed drawn detail",
+            note = "in renderSockets passed an empty PartVisualResolver to SocketOccupantResolver.resolve instead of field partResolver",
+            fails = "fragment model from fragment library reaches fixed socket draw",
+            on = "2026-12-26")
+    public void fragmentDescriptorsReachFixedSocketDrawnDetail() throws Exception {
+        FixtureSite site = plot().site();
+        site.makeRoom(command -> arrange(command).raw(), 10, 8,
+                "lathe fragment joint structure and observer sightline");
+
+        int cx = site.x, cy = site.y + 1, cz = site.z;
+        int sx = cx - 1, sy = cy, sz = cz;
+        int floorY = cy - 2;
+        String dim = String.valueOf(site.dim);
+        String sxS = String.valueOf(sx), syS = String.valueOf(sy), szS = String.valueOf(sz);
+        requireArranged("lathe stone floor box must lie inside this scenario's plot",
+                plot().containsBox(cx - 6, cz - 6, cx + 6, cz + 8));
+        arrange("stellurgytest fill " + dim + " " + (cx - 6) + " " + floorY + " " + (cz - 6)
+                + " " + (cx + 6) + " " + floorY + " " + (cz + 8) + " minecraft:stone")
+                .requireOk("lay stone floor under the lathe and observer");
+
+        double standX = cx + 0.5D, standY = floorY + 1.0D, standZ = cz + 5.5D;
+        double dx = (sx + 0.5D) - standX;
+        double dy = (sy + 0.5D) - (standY + EYE_HEIGHT);
+        double dz = (sz + 0.5D) - standZ;
+        float yaw = (float) Math.toDegrees(Math.atan2(-dx, dz));
+        float pitch = (float) -Math.toDegrees(Math.atan2(dy, Math.sqrt(dx * dx + dz * dz)));
+        standOnFloorTheClientHolds(standX, standY, standZ, yaw, pitch,
+                "stone floor beside the lathe site with the drive.0 cell in view");
+        requireArranged("client must already hold the lathe chunk non-empty",
+                !bot().blockState(cx, cy, cz).get("chunkEmpty").getAsBoolean());
+
+        Reply built = arrange("stellurgytest fixture machine lathe " + dim + " " + cx + " " + cy + " " + cz);
+        built.requireOk("lay the north-facing lathe fixture");
+        requireArranged("every lathe structure cell must resolve: " + built,
+                built.integer("unresolved") == 0);
+
+        Reply completed = act("stellurgytest machine try-complete " + dim + " " + cx + " " + cy + " " + cz);
+        completed.requireOk("invoke lathe attemptCompleteStructure");
+        requireArranged("lathe structure must be complete after try-complete: " + completed,
+                completed.bool("isComplete"));
+
+        Events clientLog = clientEvents();
+        long syncMark = clientLog.mark();
+        arrange("stellurgytest arrange placeholder-occupant " + dim + " " + sx + " " + sy + " " + sz
+                + " set " + cx + " " + cy + " " + cz + " libvulpes:enhancedmotor east")
+                .requireOk("set enhancedmotor east occupant on drive.0 placeholder");
+        clientLog.awaitRecordWithFields(syncMark, "socket_placeholder_synced",
+                "enhancedmotor east placeholder occupant packet applied on client", LINK_TICKS,
+                "x", sxS, "y", syS, "z", szS,
+                "replaced", "libvulpes:enhancedmotor", "facing", "east",
+                "mx", String.valueOf(cx), "my", String.valueOf(cy), "mz", String.valueOf(cz));
+
+        String cxS = String.valueOf(cx), cyS = String.valueOf(cy), czS = String.valueOf(cz);
+        long linkMark = clientLog.mark();
+        clientLog.awaitRecordWithFields(linkMark, "socket_frag_fixed_part",
+                "loaded fragment part descriptor record for drive.0", LINK_TICKS,
+                "x", cxS, "y", cyS, "z", czS, "socket", "drive.0");
+        String bRec = clientLog.awaitRecordWithFields(linkMark, "socket_detail_draw",
+                "fixed socket detail draw record for drive.0", LINK_TICKS,
+                "x", cxS, "y", cyS, "z", czS, "socket", "drive.0");
+
+        List<String> aParts = Events.recordsWhereAll(clientLog.since(linkMark, "socket_frag_fixed_part"),
+                "x", cxS, "y", cyS, "z", czS, "socket", "drive.0",
+                "partId", "libvulpes:enhancedmotor");
+        String aRec = aParts.isEmpty() ? null : aParts.get(aParts.size() - 1);
+
+        Events.assertInstrumentRan(clientLog.since(linkMark, "socket_frag_fixed_part"),
+                "socket_frag_fixed_part_trace", "fixed fragment descriptor trace entered after link mark");
+        Events.assertInstrumentRan(clientLog.since(linkMark, "socket_detail_draw"),
+                "socket_detail_draw_trace", "fixed socket detail draw trace entered after link mark");
+
+        String aModel = aRec == null ? "" : Events.text(aRec, "model");
+        String bModel = Events.text(bRec, "model");
+        long aTris = aRec == null ? -1L : (long) Events.number(aRec, "tris");
+        long bTris = (long) Events.number(bRec, "tris");
+        assertEquals("fragment model from fragment library reaches fixed socket draw", aModel, bModel);
+        assertEquals("fragment expectedTriangles from fragment library reaches fixed socket draw",
+                aTris, bTris);
+        assertEquals("fixed socket outcome keyId is the enhancedmotor occupant",
+                "libvulpes:enhancedmotor", Events.text(bRec, "keyId"));
+        assertEquals("fixed socket detail outcome is ok", "true", Events.text(bRec, "ok"));
+        assertEquals("fixed socket detail list reached callList", "true", Events.text(bRec, "drew"));
+        String jsonPack = aRec == null ? null : Events.text(aRec, "jsonPack");
+        String objPack = aRec == null ? null : Events.text(aRec, "objPack");
+        assertTrue("fragment JSON and OBJ must be served by resource packs (jsonPack=" + jsonPack
+                        + ", objPack=" + objPack + ")",
+                jsonPack != null && !jsonPack.isEmpty() && objPack != null && !objPack.isEmpty());
     }
 
     private void aimFromThePlayersEyeAt(double targetX, double targetY, double targetZ) throws Exception {

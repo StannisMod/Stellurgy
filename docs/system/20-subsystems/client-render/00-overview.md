@@ -51,6 +51,7 @@ the ordinary renderer lifecycle, documented in [proxy-lifecycle](./proxy-lifecyc
 | Tile (machine) renderers | [tile-renderers.md](./tile-renderers.md) | MECH-CLR-23..25, MECH-CLR-35 — shared OBJ TESR pattern, progress/real-time animation drivers, VFX config gate, fixed-machine socket composition |
 | Entity & armour renderers | [entity-armour-renderers.md](./entity-armour-renderers.md) | MECH-CLR-26..31 — rocket block-mesh render, FF attitude slerp, UI planet/star/button entities, craft/item entities, jetpack armour model, delayed particle render |
 | Variable composition | [variable-composition.md](./variable-composition.md) | MECH-CLR-36..40 — turret pattern-first runs and sockets, coil/capacitor bank sockets, revision/hash notice gate, render-only member-cube suppression and fallback, F5 budget and detail asset audit |
+| Socket JSON fragments | [socket-fragments.md](./socket-fragments.md) | MECH-CLR-41 — shared fragment schema and one codec, resource-pack fragment loading and validation, slot realisation and announced fallback in fixed and variable runtimes |
 
 ## Dependency edges
 

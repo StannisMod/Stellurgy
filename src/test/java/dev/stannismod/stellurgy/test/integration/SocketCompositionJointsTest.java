@@ -73,7 +73,7 @@ public class SocketCompositionJointsTest {
         List<String> failed = new ArrayList<String>();
         boolean jointOk = true;
 
-        List<PartDescriptor> parts = VisualSpecCodec.parsePartDescriptors(readRes("assets/stellurgy/machine_visuals/parts.json"));
+        List<PartDescriptor> parts = VisualSpecCodec.parseSocketFragment(readRes("assets/stellurgy/machine_visuals/fragments/motor_cell.json")).getParts();
         PartVisualResolver resolver = new PartVisualResolver(parts);
 
         // Deliberately non-production timeMultiplier values (and reordered) to prove F7 ignores timeMultiplier.
@@ -239,7 +239,7 @@ public class SocketCompositionJointsTest {
         List<String> failed = new ArrayList<String>();
         boolean jointOk = true;
         try {
-            List<PartDescriptor> parts = VisualSpecCodec.parsePartDescriptors(readRes("assets/stellurgy/machine_visuals/parts.json"));
+            List<PartDescriptor> parts = VisualSpecCodec.parseSocketFragment(readRes("assets/stellurgy/machine_visuals/fragments/motor_cell.json")).getParts();
             Set<String> motorIds = new HashSet<String>();
             for (PartDescriptor d : parts) {
                 if ("motor".equals(d.getRole())) {

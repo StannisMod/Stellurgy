@@ -1,0 +1,59 @@
+{
+  "version": 1,
+  "fragment": "turret_feed",
+  "sockets": [
+    {
+      "id": "turret.feed",
+      "frame": "YAW",
+      "cell": [
+        0,
+        0,
+        0
+      ],
+      "translation": [
+        0.0,
+        0.0,
+        0.0
+      ],
+      "forward": [
+        0.0,
+        0.0,
+        1.0
+      ],
+      "up": [
+        0.0,
+        1.0,
+        0.0
+      ],
+      "sizeClass": "CELL",
+      "envelope": {
+        "min": [
+          0.18,
+          0.06,
+          0.12
+        ],
+        "max": [
+          0.83,
+          0.786403,
+          0.96
+        ]
+      },
+      "acceptsVisualRoles": [
+        "feed"
+      ]
+    }
+  ],
+  "parts": [
+    {
+      "id": "stellurgy:gunammofeed",
+      "variants": [
+        "normal"
+      ],
+      "role": "feed",
+      "band": "V1",
+      "sizeClass": "CELL",
+      "model": "stellurgy:models/block/models/variable/feed_v1.obj",
+      "expectedTriangles": 132
+    }
+  ]
+}

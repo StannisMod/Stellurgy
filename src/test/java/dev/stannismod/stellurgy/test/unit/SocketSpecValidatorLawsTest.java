@@ -1,7 +1,13 @@
 package dev.stannismod.stellurgy.test.unit;
 
+import com.google.gson.JsonArray;
+import com.google.gson.JsonObject;
+import com.google.gson.JsonParser;
+import com.google.gson.JsonPrimitive;
 import dev.stannismod.stellurgy.client.render.socket.MachineVisualSpec;
+import dev.stannismod.stellurgy.client.render.socket.PartDescriptor;
 import dev.stannismod.stellurgy.client.render.socket.SizeClass;
+import dev.stannismod.stellurgy.client.render.socket.SocketFragment;
 import dev.stannismod.stellurgy.client.render.socket.SocketFrame;
 import dev.stannismod.stellurgy.client.render.socket.SocketSpec;
 import dev.stannismod.stellurgy.client.render.socket.SocketSpecValidator;
@@ -19,11 +25,13 @@ import org.junit.Test;
 
 import java.util.ArrayList;
 import java.util.Arrays;
+import java.util.Collections;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Random;
 
+import static dev.stannismod.stellurgy.test.unit.SocketLawFixtures.closeVec;
 import static dev.stannismod.stellurgy.test.unit.SocketLawFixtures.cross;
 import static dev.stannismod.stellurgy.test.unit.SocketLawFixtures.distinct;
 import static dev.stannismod.stellurgy.test.unit.SocketLawFixtures.frontOffsets;
@@ -33,7 +41,8 @@ import static dev.stannismod.stellurgy.test.unit.SocketLawFixtures.ry;
 import static org.junit.Assert.assertTrue;
 
 /**
- * Pure [SYS] law INV-CLR-51 (declared sockets bound to template cells and envelope law) in client-render.
+ * Pure [SYS] laws INV-CLR-51 (declared sockets bound to template cells and envelope law) and
+ * INV-CLR-56 (socket fragment codec and slot instantiation) in client-render.
  * What this class cannot see: booted world multiblock formation and constructionRequirements block
  * allowance handoff (joint test in test/integration SocketCompositionJointsTest).
  */
@@ -513,5 +522,326 @@ public class SocketSpecValidatorLawsTest {
         }
         return new SocketSpec(id, "CHASSIS", cell, mMin, new double[]{0, 0, 1}, new double[]{0, 1, 0},
                 "CELL", new double[]{0, 0, 0}, new double[]{1, 1, 1}, Arrays.asList("motor"));
+    }
+
+    /**
+     * INV-CLR-56: one codec shared between machine specs/part catalogues and fragments, fragment/index
+     * schema refusals, and SocketFragment.instantiate basis/translation/cell-copy/guard laws.
+     */
+    @Test
+    @Pins("INV-CLR-56")
+    @RedWitness(member = "VisualSpecCodec#parseSocketFragment", verdict = "V_FRAG_CODEC_SHARED_AND_SCHEMA",
+            note = "in parseSocketFragment returned an empty parts list instead of parseParts output",
+            fails = "V_FRAG_CODEC_SHARED_AND_SCHEMA", on = "2026-12-26")
+    @RedWitness(member = "VisualSpecCodec#parseSocketFragmentIndex", verdict = "V_FRAG_INDEX_SCHEMA_AND_ORDER",
+            note = "disabled duplicate fragment id refusal in parseSocketFragmentIndex",
+            fails = "V_FRAG_INDEX_SCHEMA_AND_ORDER", on = "2026-12-26")
+    @RedWitness(member = "SocketFragment#instantiate", verdict = "V_FRAG_INSTANTIATE_BASIS_TRANSLATION_AND_GUARDS",
+            note = "in SocketFragment.instantiate used 0.25 instead of 0.5 centre offset",
+            fails = "V_FRAG_INSTANTIATE_BASIS_TRANSLATION_AND_GUARDS", on = "2026-12-26")
+    public void fragmentCodecAndSlotInstantiationLaws() {
+        List<String> failed = new ArrayList<String>();
+        String sockJson = "{\"id\":\"motor.cell\",\"frame\":\"CHASSIS\",\"cell\":[0,0,0],"
+                + "\"translation\":[0,0,0],\"forward\":[0,0,1],\"up\":[0,1,0],\"sizeClass\":\"CELL\","
+                + "\"envelope\":{\"min\":[0,0,0],\"max\":[1,0.875,1]},\"acceptsVisualRoles\":[\"motor\"]}";
+        String partJson = "{\"id\":\"libvulpes:motor\",\"variants\":[\"facing=north\",\"facing=east\"],"
+                + "\"role\":\"motor\",\"band\":\"V0\",\"sizeClass\":\"CELL\","
+                + "\"model\":\"libvulpes:models/block/models/motor.obj\",\"expectedTriangles\":168}";
+        String base = "{\"version\":1,\"fragment\":\"motor_cell\",\"sockets\":[" + sockJson
+                + "],\"parts\":[" + partJson + "]}";
+
+        boolean vCodec = true;
+        try {
+            SocketFragment frag = VisualSpecCodec.parseSocketFragment(base);
+            if (!"motor_cell".equals(frag.getName()) || !"motor.cell".equals(frag.getSocket().getId())
+                    || frag.getParts().size() != 1) {
+                vCodec = false;
+            }
+            JsonObject machineRoot = new JsonObject();
+            machineRoot.addProperty("version", 1);
+            machineRoot.addProperty("machine", "stellurgy:unit_machine");
+            machineRoot.addProperty("chassisGroup", "Hull");
+            JsonArray mSockets = new JsonArray();
+            mSockets.add(new JsonParser().parse(sockJson));
+            machineRoot.add("sockets", mSockets);
+            SocketSpec fromMachine = VisualSpecCodec.parseMachineVisualSpec(machineRoot.toString())
+                    .getSockets().get(0);
+            if (!sameSocketFields(fromMachine, frag.getSocket())) {
+                vCodec = false;
+            }
+            JsonObject partsRoot = new JsonObject();
+            partsRoot.addProperty("version", 1);
+            JsonArray pArr = new JsonArray();
+            pArr.add(new JsonParser().parse(partJson));
+            partsRoot.add("parts", pArr);
+            List<PartDescriptor> fromCatalogue =
+                    VisualSpecCodec.parsePartDescriptors(partsRoot.toString());
+            if (fromCatalogue.size() != frag.getParts().size()
+                    || !samePartFields(fromCatalogue.get(0), frag.getParts().get(0))) {
+                vCodec = false;
+            }
+            if (!throwsUoe(new Runnable() {
+                @Override
+                public void run() {
+                    frag.getParts().add(frag.getParts().get(0));
+                }
+            })) {
+                vCodec = false;
+            }
+
+            List<String> bad = new ArrayList<String>();
+            bad.add("[]");
+            bad.add("{\"version\":1,\"sockets\":[],\"parts\":[]}");
+            bad.add(fragWith(base, "version", new JsonPrimitive(0)));
+            bad.add(fragWith(base, "version", new JsonPrimitive(2)));
+            bad.add(fragWithout(base, "fragment"));
+            bad.add(fragWith(base, "fragment", new JsonPrimitive("   ")));
+            bad.add(fragWithout(base, "sockets"));
+            bad.add(fragWith(base, "sockets", new JsonObject()));
+            bad.add(fragWith(base, "sockets", new JsonArray()));
+            JsonArray twoSockets = new JsonArray();
+            twoSockets.add(new JsonParser().parse(sockJson));
+            twoSockets.add(new JsonParser().parse(sockJson));
+            bad.add(fragWith(base, "sockets", twoSockets));
+            JsonArray primitiveSocket = new JsonArray();
+            primitiveSocket.add(new JsonPrimitive(7));
+            bad.add(fragWith(base, "sockets", primitiveSocket));
+            bad.add(fragSocketWith(base, "frame", new JsonPrimitive("DIAGONAL")));
+            bad.add(fragSocketWith(base, "sizeClass", new JsonPrimitive("fragment")));
+            bad.add(fragSocketWith(base, "sizeClass", new JsonPrimitive("BIG")));
+            bad.add(fragSocketWith(base, "forward", jsonDoubles(0, 1, 0)));
+            bad.add(fragSocketWith(base, "forward", jsonDoubles(0, 0, 2)));
+            bad.add(fragSocketWith(base, "up", jsonDoubles(0, 0, 1)));
+            bad.add(base.replace("\"translation\":[0,0,0]", "\"translation\":[-1e309,0,0]"));
+            bad.add(base.replace("\"translation\":[0,0,0]", "\"translation\":[1e309,0,0]"));
+            bad.add(base.replace("\"min\":[0,0,0]", "\"min\":[1e309,0,0]"));
+            JsonObject equalEnv = new JsonObject();
+            equalEnv.add("min", jsonDoubles(0.25, 0, 0));
+            equalEnv.add("max", jsonDoubles(0.25, 1, 1));
+            bad.add(fragSocketWith(base, "envelope", equalEnv));
+            bad.add(fragSocketWith(base, "acceptsVisualRoles", new JsonArray()));
+            bad.add(fragWithout(base, "parts"));
+            bad.add(fragWith(base, "parts", new JsonObject()));
+            JsonArray primitivePart = new JsonArray();
+            primitivePart.add(new JsonPrimitive(5));
+            bad.add(fragWith(base, "parts", primitivePart));
+            bad.add(fragPartWith(base, "band", new JsonPrimitive("V9")));
+            bad.add(fragPartWith(base, "expectedTriangles", new JsonPrimitive(0)));
+            bad.add(fragPartWith(base, "expectedTriangles", new JsonPrimitive(-3)));
+            for (String badJson : bad) {
+                final String body = badJson;
+                if (!throwsIae(new Runnable() {
+                    @Override
+                    public void run() {
+                        VisualSpecCodec.parseSocketFragment(body);
+                    }
+                })) {
+                    vCodec = false;
+                }
+            }
+        } catch (RuntimeException e) {
+            vCodec = false;
+        }
+        if (!vCodec) {
+            failed.add("V_FRAG_CODEC_SHARED_AND_SCHEMA");
+        }
+
+        boolean vIndex = true;
+        try {
+            List<String> ids = VisualSpecCodec.parseSocketFragmentIndex(
+                    "{\"version\":1,\"fragments\":[\"turret_feed\",\"motor_cell\"]}");
+            if (!ids.equals(Arrays.asList("turret_feed", "motor_cell"))) {
+                vIndex = false;
+            }
+            final List<String> unmod = ids;
+            if (!throwsUoe(new Runnable() {
+                @Override
+                public void run() {
+                    unmod.add("extra");
+                }
+            })) {
+                vIndex = false;
+            }
+            String idxBase = "{\"version\":1,\"fragments\":[\"motor_cell\",\"turret_feed\"]}";
+            List<String> badIdx = new ArrayList<String>();
+            badIdx.add(fragWith(idxBase, "version", new JsonPrimitive(2)));
+            badIdx.add(fragWithout(idxBase, "fragments"));
+            badIdx.add(fragWith(idxBase, "fragments", new JsonObject()));
+            badIdx.add(fragWith(idxBase, "fragments", new JsonArray()));
+            badIdx.add("{\"version\":1,\"fragments\":[\"motor_cell\",\"motor_cell\"]}");
+            badIdx.add("{\"version\":1,\"fragments\":[\"Motor_cell\"]}");
+            badIdx.add("{\"version\":1,\"fragments\":[\"motor cell\"]}");
+            badIdx.add("{\"version\":1,\"fragments\":[\"\"]}");
+            badIdx.add("{\"version\":1,\"fragments\":[1]}");
+            for (String badJson : badIdx) {
+                try {
+                    VisualSpecCodec.parseSocketFragmentIndex(badJson);
+                    vIndex = false;
+                } catch (IllegalArgumentException expected) {
+                    // Expected schema refusal.
+                } catch (RuntimeException other) {
+                    vIndex = false;
+                }
+            }
+        } catch (RuntimeException e) {
+            vIndex = false;
+        }
+        if (!vIndex) {
+            failed.add("V_FRAG_INDEX_SCHEMA_AND_ORDER");
+        }
+
+        boolean vInst = true;
+        try {
+            double[][] localTranslations = {new double[]{0, 0, 0}, new double[]{0.25, -0.5, 0.75}};
+            for (double[] t : localTranslations) {
+                String json = fragSocketWith(base, "translation", jsonDoubles(t[0], t[1], t[2]));
+                json = fragSocketWith(json, "forward", jsonDoubles(0.6, 0.0, 0.8));
+                SocketFragment frag = VisualSpecCodec.parseSocketFragment(json);
+                SocketSpec slot = frag.getSocket();
+                final int[] cellIn = {3, -2, 5};
+                final double[] anchor = {3.0, -2.0, 5.0};
+                final double[] explicitFwd = {0.8, 0.0, -0.6};
+                SocketSpec inst = frag.instantiate("inst.test.7", cellIn, anchor, explicitFwd);
+                cellIn[0] = 99;
+                double[] tExpect = {3.0 + slot.getTranslation()[0], -2.0 + slot.getTranslation()[1],
+                        5.0 + slot.getTranslation()[2]};
+                if (!"inst.test.7".equals(inst.getId())
+                        || !Arrays.equals(inst.getCell(), new int[]{3, -2, 5})
+                        || inst.getFrame() != slot.getFrame()
+                        || !closeVec(inst.getUp(), slot.getUp(), 0.0D)
+                        || inst.getSizeClass() != slot.getSizeClass()
+                        || !closeVec(inst.getEnvelopeMin(), slot.getEnvelopeMin(), 0.0D)
+                        || !closeVec(inst.getEnvelopeMax(), slot.getEnvelopeMax(), 0.0D)
+                        || !inst.getAcceptsVisualRoles().equals(slot.getAcceptsVisualRoles())
+                        || !closeVec(inst.getForward(), explicitFwd, 0.0D)
+                        || !closeVec(inst.mapLocal(0.5D, 0.5D, 0.5D), tExpect, 1.0e-9D)) {
+                    vInst = false;
+                }
+                final int[] cellOk = {3, -2, 5};
+                if (!throwsIae(new Runnable() {
+                    @Override
+                    public void run() {
+                        frag.instantiate("x", null, anchor, explicitFwd);
+                    }
+                }) || !throwsIae(new Runnable() {
+                    @Override
+                    public void run() {
+                        frag.instantiate("x", new int[]{1, 2}, anchor, explicitFwd);
+                    }
+                }) || !throwsIae(new Runnable() {
+                    @Override
+                    public void run() {
+                        frag.instantiate("x", cellOk, null, explicitFwd);
+                    }
+                }) || !throwsIae(new Runnable() {
+                    @Override
+                    public void run() {
+                        frag.instantiate("x", cellOk, new double[]{Double.NaN, 0, 0}, explicitFwd);
+                    }
+                }) || !throwsIae(new Runnable() {
+                    @Override
+                    public void run() {
+                        frag.instantiate("x", cellOk,
+                                new double[]{Double.POSITIVE_INFINITY, 0, 0}, explicitFwd);
+                    }
+                }) || !throwsIae(new Runnable() {
+                    @Override
+                    public void run() {
+                        frag.instantiate("x", cellOk, anchor, null);
+                    }
+                }) || !throwsIae(new Runnable() {
+                    @Override
+                    public void run() {
+                        frag.instantiate("x", cellOk, anchor, new double[]{Double.NaN, 0, 0});
+                    }
+                }) || !throwsIae(new Runnable() {
+                    @Override
+                    public void run() {
+                        frag.instantiate("x", cellOk, anchor, new double[]{0, 0, 2});
+                    }
+                })) {
+                    vInst = false;
+                }
+            }
+        } catch (RuntimeException e) {
+            vInst = false;
+        }
+        if (!vInst) {
+            failed.add("V_FRAG_INSTANTIATE_BASIS_TRANSLATION_AND_GUARDS");
+        }
+        assertTrue("INV-CLR-56 fragment codec/instantiate failures: " + distinct(failed), failed.isEmpty());
+    }
+
+    private static boolean sameSocketFields(SocketSpec a, SocketSpec b) {
+        return a.getId().equals(b.getId()) && a.getFrame() == b.getFrame()
+                && Arrays.equals(a.getCell(), b.getCell())
+                && closeVec(a.getTranslation(), b.getTranslation(), 0.0D)
+                && closeVec(a.getForward(), b.getForward(), 0.0D)
+                && closeVec(a.getUp(), b.getUp(), 0.0D)
+                && a.getSizeClass() == b.getSizeClass()
+                && closeVec(a.getEnvelopeMin(), b.getEnvelopeMin(), 0.0D)
+                && closeVec(a.getEnvelopeMax(), b.getEnvelopeMax(), 0.0D)
+                && a.getAcceptsVisualRoles().equals(b.getAcceptsVisualRoles());
+    }
+
+    private static boolean samePartFields(PartDescriptor a, PartDescriptor b) {
+        return a.getId().equals(b.getId()) && a.getVariants().equals(b.getVariants())
+                && a.getRole().equals(b.getRole()) && a.getBand() == b.getBand()
+                && a.getSizeClass() == b.getSizeClass() && a.getModel().equals(b.getModel())
+                && a.getExpectedTriangles() == b.getExpectedTriangles();
+    }
+
+    private static JsonArray jsonDoubles(double a, double b, double c) {
+        JsonArray arr = new JsonArray();
+        arr.add(new JsonPrimitive(a));
+        arr.add(new JsonPrimitive(b));
+        arr.add(new JsonPrimitive(c));
+        return arr;
+    }
+
+    private static String fragWith(String base, String key, com.google.gson.JsonElement value) {
+        JsonObject r = new JsonParser().parse(base).getAsJsonObject();
+        r.add(key, value);
+        return r.toString();
+    }
+
+    private static String fragWithout(String base, String key) {
+        JsonObject r = new JsonParser().parse(base).getAsJsonObject();
+        r.remove(key);
+        return r.toString();
+    }
+
+    private static String fragSocketWith(String base, String key, com.google.gson.JsonElement value) {
+        JsonObject r = new JsonParser().parse(base).getAsJsonObject();
+        r.getAsJsonArray("sockets").get(0).getAsJsonObject().add(key, value);
+        return r.toString();
+    }
+
+    private static String fragPartWith(String base, String key, com.google.gson.JsonElement value) {
+        JsonObject r = new JsonParser().parse(base).getAsJsonObject();
+        r.getAsJsonArray("parts").get(0).getAsJsonObject().add(key, value);
+        return r.toString();
+    }
+
+    private static boolean throwsIae(Runnable r) {
+        try {
+            r.run();
+            return false;
+        } catch (IllegalArgumentException expected) {
+            return true;
+        } catch (RuntimeException other) {
+            return false;
+        }
+    }
+
+    private static boolean throwsUoe(Runnable r) {
+        try {
+            r.run();
+            return false;
+        } catch (UnsupportedOperationException expected) {
+            return true;
+        } catch (RuntimeException other) {
+            return false;
+        }
     }
 }

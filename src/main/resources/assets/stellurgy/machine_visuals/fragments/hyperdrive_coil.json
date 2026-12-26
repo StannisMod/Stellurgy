@@ -1,0 +1,59 @@
+{
+  "version": 1,
+  "fragment": "hyperdrive_coil",
+  "sockets": [
+    {
+      "id": "hyperdrive.coil",
+      "frame": "CHASSIS",
+      "cell": [
+        0,
+        0,
+        0
+      ],
+      "translation": [
+        0.0,
+        0.0,
+        0.0
+      ],
+      "forward": [
+        0.0,
+        0.0,
+        1.0
+      ],
+      "up": [
+        0.0,
+        1.0,
+        0.0
+      ],
+      "sizeClass": "CELL",
+      "envelope": {
+        "min": [
+          0.08,
+          0.04,
+          0.27
+        ],
+        "max": [
+          0.92,
+          0.888029,
+          0.73
+        ]
+      },
+      "acceptsVisualRoles": [
+        "coil"
+      ]
+    }
+  ],
+  "parts": [
+    {
+      "id": "stellurgy:hyperdrivecoil",
+      "variants": [
+        "normal"
+      ],
+      "role": "coil",
+      "band": "V3",
+      "sizeClass": "CELL",
+      "model": "stellurgy:models/block/models/variable/coil_v3.obj",
+      "expectedTriangles": 148
+    }
+  ]
+}

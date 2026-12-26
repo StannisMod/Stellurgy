@@ -1,0 +1,59 @@
+{
+  "version": 1,
+  "fragment": "capacitor_sink",
+  "sockets": [
+    {
+      "id": "capacitor.sink",
+      "frame": "CHASSIS",
+      "cell": [
+        0,
+        0,
+        0
+      ],
+      "translation": [
+        0.0,
+        0.0,
+        0.0
+      ],
+      "forward": [
+        0.0,
+        0.0,
+        1.0
+      ],
+      "up": [
+        0.0,
+        1.0,
+        0.0
+      ],
+      "sizeClass": "CELL",
+      "envelope": {
+        "min": [
+          0.06,
+          0.06,
+          0.08
+        ],
+        "max": [
+          0.94,
+          0.9,
+          0.92
+        ]
+      },
+      "acceptsVisualRoles": [
+        "sink"
+      ]
+    }
+  ],
+  "parts": [
+    {
+      "id": "stellurgy:jumpheatsink",
+      "variants": [
+        "normal"
+      ],
+      "role": "sink",
+      "band": "V3",
+      "sizeClass": "CELL",
+      "model": "stellurgy:models/block/models/variable/heat_sink_v3.obj",
+      "expectedTriangles": 172
+    }
+  ]
+}

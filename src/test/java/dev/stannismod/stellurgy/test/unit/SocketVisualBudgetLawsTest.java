@@ -39,7 +39,7 @@ public class SocketVisualBudgetLawsTest {
         List<String> failed = new ArrayList<String>();
         boolean ok = true;
         try {
-            List<PartDescriptor> parts = VisualSpecCodec.parsePartDescriptors(readRes("assets/stellurgy/machine_visuals/parts.json"));
+            List<PartDescriptor> parts = VisualSpecCodec.parseSocketFragment(readRes("assets/stellurgy/machine_visuals/fragments/motor_cell.json")).getParts();
             String[] chassisPaths = {
                     "assets/stellurgy/models/cuttingmachine.obj",
                     "assets/stellurgy/models/lathe.obj",
@@ -134,7 +134,7 @@ public class SocketVisualBudgetLawsTest {
         boolean triCapOk = true;
         boolean footprintOk = true;
         try {
-            List<PartDescriptor> parts = VisualSpecCodec.parsePartDescriptors(readRes("assets/stellurgy/machine_visuals/parts.json"));
+            List<PartDescriptor> parts = VisualSpecCodec.parseSocketFragment(readRes("assets/stellurgy/machine_visuals/fragments/motor_cell.json")).getParts();
             String cutObj = readRes("assets/stellurgy/models/cuttingmachine.obj");
             MachineVisualSpec cutSpec = VisualSpecCodec.parseMachineVisualSpec(
                     readRes("assets/stellurgy/machine_visuals/cuttingmachine.json"));

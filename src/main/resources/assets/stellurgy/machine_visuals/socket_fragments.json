@@ -1,0 +1,12 @@
+{
+  "version": 1,
+  "fragments": [
+    "motor_cell",
+    "turret_feed",
+    "turret_cooling",
+    "turret_emitter",
+    "hyperdrive_coil",
+    "capacitor_cell",
+    "capacitor_sink"
+  ]
+}

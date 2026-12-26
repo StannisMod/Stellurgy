@@ -1,0 +1,59 @@
+{
+  "version": 1,
+  "fragment": "capacitor_cell",
+  "sockets": [
+    {
+      "id": "capacitor.cell",
+      "frame": "CHASSIS",
+      "cell": [
+        0,
+        0,
+        0
+      ],
+      "translation": [
+        0.0,
+        0.0,
+        0.0
+      ],
+      "forward": [
+        0.0,
+        0.0,
+        1.0
+      ],
+      "up": [
+        0.0,
+        1.0,
+        0.0
+      ],
+      "sizeClass": "CELL",
+      "envelope": {
+        "min": [
+          0.12,
+          0.06,
+          0.14
+        ],
+        "max": [
+          0.88,
+          0.94,
+          0.86
+        ]
+      },
+      "acceptsVisualRoles": [
+        "cell"
+      ]
+    }
+  ],
+  "parts": [
+    {
+      "id": "stellurgy:jumpcapacitorcell",
+      "variants": [
+        "normal"
+      ],
+      "role": "cell",
+      "band": "V3",
+      "sizeClass": "CELL",
+      "model": "stellurgy:models/block/models/variable/capacitor_cell_v3.obj",
+      "expectedTriangles": 192
+    }
+  ]
+}

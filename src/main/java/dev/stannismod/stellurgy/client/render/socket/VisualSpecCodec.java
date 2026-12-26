@@ -7,9 +7,11 @@ import com.google.gson.JsonParser;
 
 import java.util.ArrayList;
 import java.util.Collections;
+import java.util.HashSet;
 import java.util.List;
+import java.util.Set;
 
-/** Pure Gson codec for version 1 machine visual and part catalogue JSON. */
+/** Pure Gson codec for version 1 machine visual, part catalogue and socket fragment JSON. */
 public final class VisualSpecCodec {
 
     private VisualSpecCodec() {
@@ -23,27 +25,7 @@ public final class VisualSpecCodec {
         }
         String machine = stringField(root, "machine");
         String chassisGroup = stringField(root, "chassisGroup");
-        JsonArray arr = arrayField(root, "sockets");
-        List<SocketSpec> sockets = new ArrayList<SocketSpec>();
-        for (int i = 0; i < arr.size(); i++) {
-            JsonElement el = arr.get(i);
-            if (!el.isJsonObject()) {
-                throw new IllegalArgumentException("sockets: socket entries must be JSON objects");
-            }
-            JsonObject o = el.getAsJsonObject();
-            JsonObject env = objectField(o, "envelope");
-            sockets.add(new SocketSpec(
-                    stringField(o, "id"),
-                    stringField(o, "frame"),
-                    intArray(o.get("cell"), "cell"),
-                    doubleArray(o.get("translation"), "translation"),
-                    doubleArray(o.get("forward"), "forward"),
-                    doubleArray(o.get("up"), "up"),
-                    stringField(o, "sizeClass"),
-                    doubleArray(env.get("min"), "envelope.min"),
-                    doubleArray(env.get("max"), "envelope.max"),
-                    stringList(o.get("acceptsVisualRoles"))));
-        }
+        List<SocketSpec> sockets = parseSockets(arrayField(root, "sockets"));
         return new MachineVisualSpec(version, machine, chassisGroup, sockets);
     }
 
@@ -53,24 +35,107 @@ public final class VisualSpecCodec {
         if (version != 1) {
             throw new IllegalArgumentException("version: expected part catalogue version 1, got " + version);
         }
-        JsonArray arr = arrayField(root, "parts");
+        return parseParts(arrayField(root, "parts"));
+    }
+
+    /** Parses one socket JSON fragment through the same socket and part entry parsers as machine_visuals. */
+    public static SocketFragment parseSocketFragment(String json) {
+        JsonObject root = rootObject(json, "socket fragment JSON");
+        int version = intField(root, "version");
+        if (version != 1) {
+            throw new IllegalArgumentException("version: expected socket fragment version 1, got " + version);
+        }
+        String fragment = stringField(root, "fragment");
+        List<SocketSpec> sockets = parseSockets(arrayField(root, "sockets"));
+        if (sockets.size() != 1) {
+            throw new IllegalArgumentException(
+                    "sockets: socket fragment must declare exactly one slot socket, got " + sockets.size());
+        }
+        List<PartDescriptor> parts = parseParts(arrayField(root, "parts"));
+        return new SocketFragment(fragment, sockets.get(0), parts);
+    }
+
+    /** Parses the socket fragment index (`version` 1, non-empty unique lowercase `fragments` ids). */
+    public static List<String> parseSocketFragmentIndex(String json) {
+        JsonObject root = rootObject(json, "socket fragment index JSON");
+        int version = intField(root, "version");
+        if (version != 1) {
+            throw new IllegalArgumentException(
+                    "version: expected socket fragment index version 1, got " + version);
+        }
+        JsonArray arr = arrayField(root, "fragments");
+        if (arr.size() == 0) {
+            throw new IllegalArgumentException("fragments: must be a non-empty array");
+        }
+        List<String> ids = new ArrayList<String>(arr.size());
+        Set<String> seen = new HashSet<String>();
+        for (int i = 0; i < arr.size(); i++) {
+            JsonElement el = arr.get(i);
+            if (el == null || !el.isJsonPrimitive() || el.isJsonNull()
+                    || !el.getAsJsonPrimitive().isString()) {
+                throw new IllegalArgumentException("fragments: entry " + i + " must be a string");
+            }
+            String id = el.getAsString();
+            if (!id.matches("[a-z0-9_]+")) {
+                throw new IllegalArgumentException(
+                        "fragments: id must match [a-z0-9_]+, got '" + id + "'");
+            }
+            if (!seen.add(id)) {
+                throw new IllegalArgumentException("fragments: duplicate fragment id " + id);
+            }
+            ids.add(id);
+        }
+        return Collections.unmodifiableList(ids);
+    }
+
+    private static List<SocketSpec> parseSockets(JsonArray arr) {
+        List<SocketSpec> sockets = new ArrayList<SocketSpec>();
+        for (int i = 0; i < arr.size(); i++) {
+            JsonElement el = arr.get(i);
+            if (el == null || !el.isJsonObject()) {
+                throw new IllegalArgumentException("sockets: socket entries must be JSON objects");
+            }
+            sockets.add(parseSocket(el.getAsJsonObject()));
+        }
+        return sockets;
+    }
+
+    private static SocketSpec parseSocket(JsonObject o) {
+        JsonObject env = objectField(o, "envelope");
+        return new SocketSpec(
+                stringField(o, "id"),
+                stringField(o, "frame"),
+                intArray(o.get("cell"), "cell"),
+                doubleArray(o.get("translation"), "translation"),
+                doubleArray(o.get("forward"), "forward"),
+                doubleArray(o.get("up"), "up"),
+                stringField(o, "sizeClass"),
+                doubleArray(env.get("min"), "envelope.min"),
+                doubleArray(env.get("max"), "envelope.max"),
+                stringList(o.get("acceptsVisualRoles")));
+    }
+
+    private static List<PartDescriptor> parseParts(JsonArray arr) {
         List<PartDescriptor> parts = new ArrayList<PartDescriptor>();
         for (int i = 0; i < arr.size(); i++) {
             JsonElement el = arr.get(i);
-            if (!el.isJsonObject()) {
+            if (el == null || !el.isJsonObject()) {
                 throw new IllegalArgumentException("parts: descriptor entries must be JSON objects");
             }
-            JsonObject o = el.getAsJsonObject();
-            parts.add(new PartDescriptor(
-                    stringField(o, "id"),
-                    stringList(o.get("variants")),
-                    stringField(o, "role"),
-                    stringField(o, "band"),
-                    stringField(o, "sizeClass"),
-                    stringField(o, "model"),
-                    intField(o, "expectedTriangles")));
+            parts.add(parsePart(el.getAsJsonObject()));
         }
         return Collections.unmodifiableList(parts);
+    }
+
+    private static PartDescriptor parsePart(JsonObject o) {
+        return new PartDescriptor(
+                stringField(o, "id"),
+                stringList(o.get("variants")),
+                stringField(o, "role"),
+                stringField(o, "band"),
+                stringField(o, "sizeClass"),
+                stringField(o, "model"),
+                intField(o, "expectedTriangles"));
     }
 
     private static JsonObject rootObject(String json, String label) {

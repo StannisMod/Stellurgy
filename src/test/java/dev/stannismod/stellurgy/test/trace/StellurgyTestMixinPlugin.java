@@ -177,6 +177,7 @@ public class StellurgyTestMixinPlugin implements IMixinConfigPlugin {
             "M7RailgunModelCensusEvents",
             "M10EtcherGravityModelCensusEvents",
             "MixinSocketDetailDrawTrace", "MixinCuttingSocketFrameTrace", "MixinSocketPlaceholderSyncTrace",
+            "MixinSocketFragmentFixedTrace", "MixinVariableFragmentBakeTrace",
             "MixinCompositionRenderSuppressionEvents", "MixinVariableCompositionWorldPartEvents",
             "MixinRendererTurretVariableDrawEvents", "MixinVariableBankDrawEvents",
             "MixinCompositionRevisionSyncEvents")));

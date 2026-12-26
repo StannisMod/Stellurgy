@@ -7,6 +7,7 @@ import dev.stannismod.stellurgy.backwardCompat.TextureCoordinate;
 import dev.stannismod.stellurgy.backwardCompat.Vertex;
 import dev.stannismod.stellurgy.backwardCompat.WavefrontObject;
 import dev.stannismod.stellurgy.client.render.ModelResourceLoader;
+import dev.stannismod.stellurgy.client.render.socket.variable.VariableDetailCatalogue;
 import dev.stannismod.stellurgy.libvulpes.tile.multiblock.TileMultiBlock;
 import dev.stannismod.stellurgy.libvulpes.tile.multiblock.TilePlaceholder;
 import dev.stannismod.stellurgy.libvulpes.util.Vector3F;
@@ -47,6 +48,7 @@ import java.util.Set;
 public final class SocketRenderContext {
 
     private final PartVisualResolver partResolver;
+    private final SocketFragmentLibrary fragmentLibrary;
     private final Map<String, MachineVisualSpec> specsByMachineId = new LinkedHashMap<String, MachineVisualSpec>();
     private final Map<String, DetailGeometry> detailGeometries = new HashMap<String, DetailGeometry>();
     private final Set<String> failedDetailGeometries = new HashSet<String>();
@@ -56,9 +58,8 @@ public final class SocketRenderContext {
     private Object worldIdentity;
 
     public SocketRenderContext() {
-        List<PartDescriptor> parts = loadPartDescriptors();
-        this.partResolver = new PartVisualResolver(parts == null
-                ? Collections.<PartDescriptor>emptyList() : parts);
+        this.fragmentLibrary = loadSocketFragments();
+        this.partResolver = new PartVisualResolver(fragmentLibrary.getParts());
         loadMachineSpecs();
     }
 
@@ -105,7 +106,10 @@ public final class SocketRenderContext {
         EnumFacing front = controller.getFrontDirection(controllerState);
         for (SocketSpec socket : spec.getSockets()) {
             SocketPartOutcome outcome;
-            if (offset == null || front == null || front.getAxis() == EnumFacing.Axis.Y) {
+            String fragmentFailure = fragmentInterfaceFailure(socket);
+            if (fragmentFailure != null) {
+                outcome = SocketPartOutcome.failed(machineId, socket.getId(), null, fragmentFailure);
+            } else if (offset == null || front == null || front.getAxis() == EnumFacing.Axis.Y) {
                 outcome = SocketPartOutcome.failed(machineId, socket.getId(), null,
                         SocketPartOutcome.REASON_EMPTY_OCCUPANT);
             } else {
@@ -513,20 +517,65 @@ public final class SocketRenderContext {
         GL11.glEnd();
     }
 
-    private List<PartDescriptor> loadPartDescriptors() {
-        ResourceLocation location = new ResourceLocation("stellurgy", "machine_visuals/parts.json");
-        String json = readAssetText(location);
-        if (json == null) {
-            errorOnce("parts-missing", "Part descriptor catalogue unavailable: " + location
-                    + " - every socket resolves as MISSING_RULE until reloaded", null);
-            return null;
+    private SocketFragmentLibrary loadSocketFragments() {
+        String indexText = readAssetText(new ResourceLocation("stellurgy", "machine_visuals/socket_fragments.json"));
+        if (indexText == null || indexText.trim().isEmpty()) {
+            errorOnce("socket-fragments-index-missing",
+                    "Socket fragment index unavailable - fixed socket fragments disabled", null);
+            return SocketFragmentLibrary.empty();
         }
+        final List<String> ids;
         try {
-            return VisualSpecCodec.parsePartDescriptors(json);
+            ids = VisualSpecCodec.parseSocketFragmentIndex(indexText);
         } catch (RuntimeException e) {
-            errorOnce("parts-parse:" + location, "Failed to parse part descriptor catalogue " + location, e);
-            return null;
+            errorOnce("socket-fragments-index-parse", "Socket fragment index invalid: " + e.getMessage(), null);
+            return SocketFragmentLibrary.empty();
         }
+        VariableDetailCatalogue.AssetTextLookup lookup = new VariableDetailCatalogue.AssetTextLookup() {
+            @Override
+            public String readAsset(String assetPath) {
+                if (assetPath == null || !assetPath.startsWith("assets/")) {
+                    return null;
+                }
+                String rel = assetPath.substring("assets/".length());
+                int slash = rel.indexOf('/');
+                if (slash <= 0 || slash == rel.length() - 1) {
+                    return null;
+                }
+                return readAssetText(new ResourceLocation(rel.substring(0, slash), rel.substring(slash + 1)));
+            }
+        };
+        SocketFragmentLibrary library = SocketFragmentLibrary.load(ids, lookup);
+        for (SocketFragmentLibrary.Refusal refusal : library.getRefusals()) {
+            errorOnce("socket-fragment-refused:" + refusal.getFragmentId() + ":"
+                            + refusal.getReasonCode(),
+                    "Socket fragment " + refusal.getFragmentId() + " refused ("
+                            + refusal.getReasonCode() + "): " + refusal.getSummary(), null);
+        }
+        return library;
+    }
+
+    private String fragmentInterfaceFailure(SocketSpec socket) {
+        if (fragmentLibrary == null) {
+            return "FRAGMENT_UNAVAILABLE";
+        }
+        SocketFragment bound = fragmentLibrary.fragmentForRoles(socket.getAcceptsVisualRoles());
+        if (bound == null) {
+            return "FRAGMENT_UNAVAILABLE";
+        }
+        if (bound.getSocket().getSizeClass() != socket.getSizeClass()) {
+            return "FRAGMENT_SIZE_CLASS_MISMATCH";
+        }
+        double[] fMin = bound.getSocket().getEnvelopeMin();
+        double[] fMax = bound.getSocket().getEnvelopeMax();
+        double[] mMin = socket.getEnvelopeMin();
+        double[] mMax = socket.getEnvelopeMax();
+        for (int i = 0; i < 3; i++) {
+            if (fMin[i] < mMin[i] - 1.0e-6D || fMax[i] > mMax[i] + 1.0e-6D) {
+                return "FRAGMENT_ENVELOPE_MISMATCH";
+            }
+        }
+        return null;
     }
 
     private void loadMachineSpecs() {

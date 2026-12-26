@@ -2,7 +2,8 @@ package dev.stannismod.stellurgy.client.render.socket.variable;
 
 import dev.stannismod.stellurgy.client.render.socket.PartBand;
 import dev.stannismod.stellurgy.client.render.socket.PartVisualResolver;
-import dev.stannismod.stellurgy.client.render.socket.SizeClass;
+import dev.stannismod.stellurgy.client.render.socket.SocketFragment;
+import dev.stannismod.stellurgy.client.render.socket.SocketFragmentLibrary;
 import dev.stannismod.stellurgy.client.render.socket.SocketPartOutcome;
 import dev.stannismod.stellurgy.client.render.socket.SocketSpec;
 
@@ -32,15 +33,17 @@ import java.util.Map;
  *    (28 tris) plus one open octagonal tube span (16 tris) per section cell: 44 tris per barrel cell.
  *  - A muzzle collar adds 28 tris after the last run and publishes muzzleSocket (metadata only, never
  *    wired to fire control in this pass). feed/cooling/emitter never lengthen the barrel.
- *  - feed and cooling sockets use frame YAW at their real cell centres with explicit radial-horizontal
- *    forward (or +Z on the axis) and up=(0,1,0); emitter sockets use frame PITCH with forward=(0,0,1),
- *    up=(0,1,0); a build with 0 barrel cells is supported only when emitter sockets exist.
+ *  - Non-barrel detail slot interfaces (frame, up, sizeClass, envelope, roles, local translation) come
+ *    from the fragment bound for the member's visual role in SocketFragmentLibrary, instantiated at the
+ *    member's real cell. Radial roles use radial-horizontal forward from their cell offset (or the
+ *    fragment's forward on the axis); emitter uses the fragment's forward. A build with 0 barrel cells
+ *    is supported only when emitter sockets exist.
  *
- * <p>Hyperdrive places one V3 coil detail socket per hyperdrivecoil cell in CHASSIS frame at exact cell
- * centre with explicit radial-horizontal forward and up=(0,1,0), and merges a 16-triangle open 8-sided
- * connector strut per +X/+Y/+Z adjacent coil pair into chassisRunMesh. Jump capacitor places V3 cell or
- * sink detail sockets per cell/sink member in CHASSIS frame at exact cell centre with explicit radial
- * forward and up=(0,1,0); no run struts.
+ * <p>Hyperdrive instantiates its coil slot fragment per hyperdrivecoil cell and merges a 16-triangle
+ * open 8-sided connector strut per +X/+Y/+Z adjacent coil pair into chassisRunMesh. Jump capacitor
+ * instantiates its cell or sink slot fragment per member cell; no run struts. If a required fragment
+ * is not loaded, generation fails atomically with FRAGMENT_UNAVAILABLE (composition == null) so the
+ * caller falls back to real blocks.
  */
 public final class VariableCompositionGenerator {
 
@@ -58,19 +61,16 @@ public final class VariableCompositionGenerator {
     private static final double STRUT_RADIUS = 0.12D;
     private static final int SIDES = 8;
 
-    private final VariableDetailCatalogue catalogue;
     private final PartVisualResolver resolver;
+    private final SocketFragmentLibrary fragments;
 
-    public VariableCompositionGenerator(VariableDetailCatalogue catalogue) {
-        if (catalogue == null) {
-            throw new IllegalArgumentException("catalogue: must be non-null");
+    public VariableCompositionGenerator(VariableDetailCatalogue catalogue,
+                                        SocketFragmentLibrary fragments) {
+        if (catalogue == null || fragments == null) {
+            throw new IllegalArgumentException("catalogue and fragments must be non-null");
         }
-        this.catalogue = catalogue;
+        this.fragments = fragments;
         this.resolver = new PartVisualResolver(catalogue.getDescriptors());
-    }
-
-    public VariableDetailCatalogue getCatalogue() {
-        return catalogue;
     }
 
     public GeneratedCompositionResult generate(VariableFamily family, long revision,
@@ -283,14 +283,19 @@ public final class VariableCompositionGenerator {
             if ("barrel".equals(role)) {
                 continue;
             }
+            SocketFragment slotFragment = fragments.fragmentForRoles(Collections.singletonList(role));
+            if (slotFragment == null) {
+                return fragmentUnavailableFailure(VariableFamily.TURRET, revision, role);
+            }
             SocketSpec socket;
-            if ("feed".equals(role) || "cooling".equals(role)) {
-                socket = centredDetailSocket(detailSocketId(sockets.size()), "YAW", c,
-                        radialHorizontalForward(c.getDx(), c.getDz()),
-                        new double[]{0.0D, 1.0D, 0.0D}, role);
-            } else {
-                socket = centredDetailSocket(detailSocketId(sockets.size()), "PITCH", c,
-                        new double[]{0.0D, 0.0D, 1.0D}, new double[]{0.0D, 1.0D, 0.0D}, role);
+            try {
+                socket = slotFragment.instantiate(detailSocketId(sockets.size()),
+                        new int[]{c.getDx(), c.getDy(), c.getDz()},
+                        new double[]{c.getDx(), c.getDy(), c.getDz()},
+                        detailForward(slotFragment, role, c.getDx(), c.getDz()));
+            } catch (IllegalArgumentException e) {
+                return fragmentInvalidFailure(VariableFamily.TURRET, revision,
+                        slotFragment.getName(), role, e);
             }
             SocketPartOutcome outcome = resolver.resolve(
                     VariableFamily.TURRET.getControllerId(), socket, c.getKey());
@@ -314,9 +319,20 @@ public final class VariableCompositionGenerator {
         List<GeneratedSocket> sockets = new ArrayList<GeneratedSocket>();
         for (int i = 0; i < cells.size(); i++) {
             CompositionMemberCell c = cells.get(i);
-            SocketSpec socket = centredDetailSocket(detailSocketId(i), "CHASSIS", c,
-                    radialHorizontalForward(c.getDx(), c.getDz()),
-                    new double[]{0.0D, 1.0D, 0.0D}, "coil");
+            SocketFragment slotFragment = fragments.fragmentForRoles(Collections.singletonList("coil"));
+            if (slotFragment == null) {
+                return fragmentUnavailableFailure(VariableFamily.HYPERDRIVE, revision, "coil");
+            }
+            SocketSpec socket;
+            try {
+                socket = slotFragment.instantiate(detailSocketId(i),
+                        new int[]{c.getDx(), c.getDy(), c.getDz()},
+                        new double[]{c.getDx(), c.getDy(), c.getDz()},
+                        detailForward(slotFragment, "coil", c.getDx(), c.getDz()));
+            } catch (IllegalArgumentException e) {
+                return fragmentInvalidFailure(VariableFamily.HYPERDRIVE, revision,
+                        slotFragment.getName(), "coil", e);
+            }
             SocketPartOutcome outcome = resolver.resolve(
                     VariableFamily.HYPERDRIVE.getControllerId(), socket, c.getKey());
             if (!outcome.isSuccess()) {
@@ -358,9 +374,20 @@ public final class VariableCompositionGenerator {
         for (int i = 0; i < cells.size(); i++) {
             CompositionMemberCell c = cells.get(i);
             String role = VariableFamily.JUMP_CAPACITOR.roleForRegistryId(c.getRegistryId());
-            SocketSpec socket = centredDetailSocket(detailSocketId(i), "CHASSIS", c,
-                    radialHorizontalForward(c.getDx(), c.getDz()),
-                    new double[]{0.0D, 1.0D, 0.0D}, role);
+            SocketFragment slotFragment = fragments.fragmentForRoles(Collections.singletonList(role));
+            if (slotFragment == null) {
+                return fragmentUnavailableFailure(VariableFamily.JUMP_CAPACITOR, revision, role);
+            }
+            SocketSpec socket;
+            try {
+                socket = slotFragment.instantiate(detailSocketId(i),
+                        new int[]{c.getDx(), c.getDy(), c.getDz()},
+                        new double[]{c.getDx(), c.getDy(), c.getDz()},
+                        detailForward(slotFragment, role, c.getDx(), c.getDz()));
+            } catch (IllegalArgumentException e) {
+                return fragmentInvalidFailure(VariableFamily.JUMP_CAPACITOR, revision,
+                        slotFragment.getName(), role, e);
+            }
             SocketPartOutcome outcome = resolver.resolve(
                     VariableFamily.JUMP_CAPACITOR.getControllerId(), socket, c.getKey());
             if (!outcome.isSuccess()) {
@@ -430,28 +457,43 @@ public final class VariableCompositionGenerator {
         return String.format(Locale.ROOT, "detail.%03d", ordinal);
     }
 
-    private static double[] radialHorizontalForward(int dx, int dz) {
+    private GeneratedCompositionResult fragmentUnavailableFailure(VariableFamily family, long revision,
+                                                                   String role) {
+        StringBuilder causes = new StringBuilder();
+        for (SocketFragmentLibrary.Refusal r : fragments.getRefusals()) {
+            if (causes.length() > 0) {
+                causes.append("; ");
+            }
+            causes.append(r.getFragmentId()).append("=").append(r.getReasonCode())
+                    .append(" (").append(r.getSummary()).append(')');
+        }
+        if (causes.length() == 0) {
+            causes.append("no fragment loaded for role (or ambiguous fragment match)");
+        }
+        return GeneratedCompositionResult.failure("FRAGMENT_UNAVAILABLE",
+                "Composition " + family.getControllerId() + " revision " + revision
+                        + " has no loaded socket fragment for visual role " + role + ": " + causes);
+    }
+
+    private GeneratedCompositionResult fragmentInvalidFailure(VariableFamily family, long revision,
+                                                              String fragmentName, String role,
+                                                              IllegalArgumentException cause) {
+        return GeneratedCompositionResult.failure("FRAGMENT_INVALID",
+                "Composition " + family.getControllerId() + " revision " + revision
+                        + " failed to instantiate fragment " + fragmentName + " for role " + role
+                        + ": " + cause.getMessage());
+    }
+
+    private static double[] detailForward(SocketFragment fragment, String role, int dx, int dz) {
+        double[] fragmentForward = fragment.getSocket().getForward();
+        if ("emitter".equals(role)) {
+            return fragmentForward;
+        }
         double r = Math.hypot(dx, dz);
         if (r > 1.0e-9D) {
             return new double[]{dx / r, 0.0D, dz / r};
         }
-        return new double[]{0.0D, 0.0D, 1.0D};
-    }
-
-    /** Builds a CELL SocketSpec in [0,1]^3 envelope whose mapLocal(0.5,0.5,0.5) is (dx, dy, dz). */
-    private static SocketSpec centredDetailSocket(String id, String frameName,
-                                                  CompositionMemberCell cell, double[] forward,
-                                                  double[] up, String role) {
-        double[] right = cross(up, forward);
-        double cx = cell.getDx(), cy = cell.getDy(), cz = cell.getDz();
-        double[] translation = new double[]{
-                cx - 0.5D * (right[0] + up[0] + forward[0]),
-                cy - 0.5D * (right[1] + up[1] + forward[1]),
-                cz - 0.5D * (right[2] + up[2] + forward[2])};
-        return new SocketSpec(id, frameName, new int[]{cell.getDx(), cell.getDy(), cell.getDz()},
-                translation, forward, up, SizeClass.CELL.name(),
-                new double[]{0.0D, 0.0D, 0.0D}, new double[]{1.0D, 1.0D, 1.0D},
-                Collections.singletonList(role));
+        return fragmentForward;
     }
 
     private static double[] cross(double[] a, double[] b) {

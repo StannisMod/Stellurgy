@@ -2012,6 +2012,114 @@ public class WeaponClientGroupTest extends AbstractSharedClientTest {
     /**
      * Declare {@code undo}, named {@code what}, owed when this scenario ends — declared before the thing it undoes can fail.
      */
+    /**
+     * INV-CLR-60: fragment descriptors in VariableCompositionWorldPart's fragmentsLibrary reach the
+     * composition detail outcomes applied in applyBake for the noticed revision, linked only by
+     * controller x,y,z and rev == noticeRev.
+     */
+    @Test
+    @Pins("INV-CLR-60")
+    @RedWitness(member = "VariableCompositionWorldPart#ensureCatalogue",
+            verdict = "fragment descriptors reach variable composition outcomes",
+            note = "built VariableDetailCatalogue from an empty descriptor list instead of lib.getParts() so fragment parts never reach the variable composition generator catalogue",
+            fails = "fragment model from fragment library reaches variable composition snapshot",
+            on = "2026-12-26")
+    public void fragmentDescriptorsReachVariableCompositionOutcomes() throws Exception {
+        FixtureSite site = plot().site();
+        int x = site.x, y = site.y + 1, z = site.z, floorY = y - 1, dim = plot().dim;
+        clearAtEnd(x - 8, floorY, z - 8, x + 8, y + 10, z + 8,
+                "fragment joint variable turret fixture");
+        holdChunkUntilEnd(dim, x >> 4, z >> 4);
+        requireArranged("turret fragment floor box must lie inside this scenario's plot",
+                plot().containsBox(x - 5, z - 5, x + 6, z + 6));
+        arrange("stellurgytest fill " + dim + " " + (x - 5) + " " + floorY + " " + (z - 5)
+                + " " + (x + 6) + " " + floorY + " " + (z + 6) + " minecraft:stone")
+                .requireOk("lay stone floor under the turret and observer");
+
+        double standX = x + 3.5D, standY = y, standZ = z + 3.5D;
+        double dx = (x + 0.5D) - standX;
+        double dy = (y + 0.5D) - (standY + 1.62D);
+        double dz = (z + 0.5D) - standZ;
+        float yaw = (float) Math.toDegrees(Math.atan2(-dx, dz));
+        float pitch = (float) -Math.toDegrees(Math.atan2(dy, Math.sqrt(dx * dx + dz * dz)));
+        standOnFloorTheClientHolds(standX, standY, standZ, yaw, pitch,
+                "stone floor beside the fragment joint turret with controller in view");
+        requireArranged("client must already hold the turret controller chunk non-empty",
+                !bot().blockState(x, y, z).get("chunkEmpty").getAsBoolean());
+
+        place("stellurgy:gunbarrel", x, y + 1, z);
+        place("stellurgy:gunbarrel", x, y + 2, z);
+        place("stellurgy:gunbarrel", x, y + 3, z);
+        place("stellurgy:gunbarrel", x, y + 4, z);
+        place("stellurgy:gunammofeed", x + 1, y + 1, z);
+        place("stellurgy:guncooling", x - 1, y + 1, z);
+
+        Events clientLog = clientEvents();
+        long mark = clientLog.mark();
+        place("stellurgy:turret", x, y, z);
+
+        String sxS = String.valueOf(x), syS = String.valueOf(y), szS = String.valueOf(z);
+        String noticeRec = clientLog.awaitRecordWithFields(mark, "var_vc_notice",
+                "client notice for the six-member fragment joint turret", 200,
+                "x", sxS, "y", syS, "z", szS);
+        String noticeRev = Events.text(noticeRec, "noticeRev");
+
+        clientLog.awaitRecordWithFields(mark, "var_vc_frag_src",
+                "fragment source descriptor records for noticed bake revision",
+                200, "x", sxS, "y", syS, "z", szS, "rev", noticeRev);
+        clientLog.awaitRecordWithFields(mark, "var_vc_frag_comp",
+                "composition detail records for noticed bake revision",
+                200, "x", sxS, "y", syS, "z", szS, "rev", noticeRev);
+
+        List<String> aFeed = Events.recordsWhereAll(clientLog.since(mark, "var_vc_frag_src"),
+                "x", sxS, "y", syS, "z", szS, "rev", noticeRev,
+                "partId", "stellurgy:gunammofeed");
+        List<String> aCool = Events.recordsWhereAll(clientLog.since(mark, "var_vc_frag_src"),
+                "x", sxS, "y", syS, "z", szS, "rev", noticeRev,
+                "partId", "stellurgy:guncooling");
+        List<String> bFeed = Events.recordsWhereAll(clientLog.since(mark, "var_vc_frag_comp"),
+                "x", sxS, "y", syS, "z", szS, "rev", noticeRev,
+                "keyId", "stellurgy:gunammofeed");
+        List<String> bCool = Events.recordsWhereAll(clientLog.since(mark, "var_vc_frag_comp"),
+                "x", sxS, "y", syS, "z", szS, "rev", noticeRev,
+                "keyId", "stellurgy:guncooling");
+
+        Events.assertInstrumentRan(clientLog.since(mark, "var_vc_frag_src"),
+                "var_vc_frag_src_trace", "variable fragment source trace entered for noticed bake");
+        Events.assertInstrumentRan(clientLog.since(mark, "var_vc_frag_comp"),
+                "var_vc_frag_comp_trace", "variable fragment composition trace entered for noticed bake");
+
+        String aFeedModel = aFeed.isEmpty() ? "" : Events.text(aFeed.get(aFeed.size() - 1), "model");
+        String bFeedModel = bFeed.isEmpty() ? "" : Events.text(bFeed.get(bFeed.size() - 1), "model");
+        String aCoolModel = aCool.isEmpty() ? "" : Events.text(aCool.get(aCool.size() - 1), "model");
+        String bCoolModel = bCool.isEmpty() ? "" : Events.text(bCool.get(bCool.size() - 1), "model");
+        assertEquals("fragment model from fragment library reaches variable composition snapshot",
+                aFeedModel, bFeedModel);
+        assertEquals("fragment cooling model from fragment library reaches variable composition snapshot",
+                aCoolModel, bCoolModel);
+
+        long aFeedTris = aFeed.isEmpty() ? -1L : (long) Events.number(aFeed.get(aFeed.size() - 1), "tris");
+        long bFeedTris = bFeed.isEmpty() ? -2L : (long) Events.number(bFeed.get(bFeed.size() - 1), "tris");
+        long aCoolTris = aCool.isEmpty() ? -3L : (long) Events.number(aCool.get(aCool.size() - 1), "tris");
+        long bCoolTris = bCool.isEmpty() ? -4L : (long) Events.number(bCool.get(bCool.size() - 1), "tris");
+        assertEquals("fragment feed expectedTriangles reaches variable composition snapshot",
+                aFeedTris, bFeedTris);
+        assertEquals("fragment cooling expectedTriangles reaches variable composition snapshot",
+                aCoolTris, bCoolTris);
+
+        String aFeedLib = aFeed.isEmpty() ? "" : Events.text(aFeed.get(aFeed.size() - 1), "libId");
+        String aCoolLib = aCool.isEmpty() ? "" : Events.text(aCool.get(aCool.size() - 1), "libId");
+        String bFeedLib = bFeed.isEmpty() ? "x" : Events.text(bFeed.get(bFeed.size() - 1), "libId");
+        String bCoolLib = bCool.isEmpty() ? "y" : Events.text(bCool.get(bCool.size() - 1), "libId");
+        assertEquals("feed source and composition share the fragmentsLibrary libId",
+                aFeedLib, bFeedLib);
+        assertEquals("cooling source and composition share the fragmentsLibrary libId",
+                aCoolLib, bCoolLib);
+        assertEquals("feed and cooling source records come from one fragmentsLibrary",
+                aFeedLib, aCoolLib);
+        assertTrue("fragmentsLibrary libId must be non-blank on source records", !aFeedLib.isEmpty());
+    }
+
     private void undoAtEnd(String what, Undo undo) {
         owedAtEnd.push(new Object[]{what, undo});
     }

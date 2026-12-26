@@ -60,7 +60,7 @@ public class SocketRevisionSnapshotLawsTest {
         List<String> declaredOrder = Arrays.asList("zeta", "alpha", "mid");
         SocketRevisionTracker tracker = new SocketRevisionTracker(declared);
 
-        List<PartDescriptor> parts = VisualSpecCodec.parsePartDescriptors(readRes("assets/stellurgy/machine_visuals/parts.json"));
+        List<PartDescriptor> parts = VisualSpecCodec.parseSocketFragment(readRes("assets/stellurgy/machine_visuals/fragments/motor_cell.json")).getParts();
         PartVisualResolver resolver = new PartVisualResolver(parts);
         String[] low = lowers();
         String[] dirNames = dirs();

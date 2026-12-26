@@ -1,0 +1,59 @@
+{
+  "version": 1,
+  "fragment": "turret_cooling",
+  "sockets": [
+    {
+      "id": "turret.cooling",
+      "frame": "YAW",
+      "cell": [
+        0,
+        0,
+        0
+      ],
+      "translation": [
+        0.0,
+        0.0,
+        0.0
+      ],
+      "forward": [
+        0.0,
+        0.0,
+        1.0
+      ],
+      "up": [
+        0.0,
+        1.0,
+        0.0
+      ],
+      "sizeClass": "CELL",
+      "envelope": {
+        "min": [
+          0.13,
+          0.06,
+          0.08
+        ],
+        "max": [
+          0.87,
+          0.88,
+          0.92
+        ]
+      },
+      "acceptsVisualRoles": [
+        "cooling"
+      ]
+    }
+  ],
+  "parts": [
+    {
+      "id": "stellurgy:guncooling",
+      "variants": [
+        "normal"
+      ],
+      "role": "cooling",
+      "band": "V1",
+      "sizeClass": "CELL",
+      "model": "stellurgy:models/block/models/variable/cooling_v1.obj",
+      "expectedTriangles": 160
+    }
+  ]
+}

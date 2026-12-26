@@ -4,9 +4,12 @@ import dev.stannismod.stellurgy.client.render.socket.PartBand;
 import dev.stannismod.stellurgy.client.render.socket.PartDescriptor;
 import dev.stannismod.stellurgy.client.render.socket.PartVisualKey;
 import dev.stannismod.stellurgy.client.render.socket.SizeClass;
+import dev.stannismod.stellurgy.client.render.socket.SocketFragment;
+import dev.stannismod.stellurgy.client.render.socket.SocketFragmentLibrary;
 import dev.stannismod.stellurgy.client.render.socket.SocketFrame;
 import dev.stannismod.stellurgy.client.render.socket.SocketPartOutcome;
 import dev.stannismod.stellurgy.client.render.socket.SocketSpec;
+import dev.stannismod.stellurgy.client.render.socket.VisualSpecCodec;
 import dev.stannismod.stellurgy.client.render.socket.variable.CompositionHash;
 import dev.stannismod.stellurgy.client.render.socket.variable.CompositionMemberCell;
 import dev.stannismod.stellurgy.client.render.socket.variable.GeneratedComposition;
@@ -51,8 +54,8 @@ import static org.junit.Assert.assertTrue;
  * shared component scan membership (INV-VC-02), turret mount socket frames (INV-VC-03), turret
  * run provenance and muzzle metadata (INV-VC-04), whole-revision atomic refusals (INV-VC-05),
  * F5 polygon budget boundaries and reporting (INV-VC-06), monotonic producer and revision gate
- * (INV-VC-07), bank sockets and real F7 role table (INV-VC-08), and the authored detail catalogue
- * asset audit law (INV-VC-09).
+ * (INV-VC-07), bank sockets and real F7 role table (INV-VC-08), the authored detail catalogue
+ * asset audit law (INV-VC-09) and fragment-sourced slot realisation/fallback (INV-CLR-58).
  *
  * <p>What it does not see: live chunk/block walks in a Minecraft world, Forge events or threads,
  * GL display list compilation and drawing, chunk mesh suppression and Netty packet transport.
@@ -547,7 +550,7 @@ public class VariableCompositionLawsTest {
     @RedWitness(verdict = "detail sockets centred on member cells with band and basis", member = "VariableCompositionGenerator#generate", note = "removed half-basis subtraction on x of centredDetailSocket translation so detail socket centres no longer landed on member cell centres", fails = "fixture 0 detail socket mismatch at ", on = "2026-12-26")
     @RedWitness(verdict = "G04 manifestIdentity independent of revision and permutation", member = "GeneratedComposition#getManifestIdentity", note = "appended monotonic revision into GeneratedComposition.computeManifestIdentity so identical geometry at different revisions had different manifestIdentity", fails = "shuffle 0 at rev 1 changed hash/manifest/family", on = "2026-12-26")
     public void turretRunsProvenanceAndMuzzleMetadata() {
-        VariableCompositionGenerator gen = new VariableCompositionGenerator(loadRealCatalogue());
+        VariableCompositionGenerator gen = new VariableCompositionGenerator(loadRealCatalogue(), loadRealFragments());
 
         List<CompositionMemberCell> singleRun = new ArrayList<>();
         for (int z = 1; z <= 8; z++) {
@@ -835,7 +838,7 @@ public class VariableCompositionLawsTest {
     @RedWitness(verdict = "ASSEMBLY_BUDGET_EXCEEDED atomic refusal with real numbers", member = "VariableBudget#evaluate", note = "replaced appliedCap assembly budget comparison with 100000 in VariableBudget.evaluate so 12-coil 2x2x3 hyperdrive over 1600 triangles was accepted", fails = "expected failure ASSEMBLY_BUDGET_EXCEEDED got ok composition=true", on = "2026-12-26")
     public void generatorFailuresAreAtomicAndNamed() {
         VariableDetailCatalogue fullCat = loadRealCatalogue();
-        VariableCompositionGenerator fullGen = new VariableCompositionGenerator(fullCat);
+        VariableCompositionGenerator fullGen = new VariableCompositionGenerator(fullCat, loadRealFragments());
 
         List<String> argProblems = new ArrayList<>();
         GeneratedCompositionResult goodRun = fullGen.generate(VariableFamily.TURRET, 3L,
@@ -908,7 +911,7 @@ public class VariableCompositionLawsTest {
             }
         }
         VariableCompositionGenerator missingFeedGen =
-                new VariableCompositionGenerator(new VariableDetailCatalogue(noFeed));
+                new VariableCompositionGenerator(new VariableDetailCatalogue(noFeed), loadRealFragments());
         expectFailure(shapeProblems, "DETAIL_UNRESOLVED",
                 missingFeedGen.generate(VariableFamily.TURRET, 7L, Arrays.asList(
                         cell(1, 0, 0, "stellurgy:gunbarrel"),
@@ -916,7 +919,7 @@ public class VariableCompositionLawsTest {
                         cell(1, 1, 0, "stellurgy:gunammofeed")), 100), "UNKNOWN_ID");
 
         VariableCompositionGenerator wrongBandGen =
-                new VariableCompositionGenerator(new VariableDetailCatalogue(wrongBand));
+                new VariableCompositionGenerator(new VariableDetailCatalogue(wrongBand), loadRealFragments());
         expectFailure(shapeProblems, "BAND_MISMATCH",
                 wrongBandGen.generate(VariableFamily.TURRET, 8L, Arrays.asList(
                         cell(1, 0, 0, "stellurgy:gunbarrel"),
@@ -1397,7 +1400,7 @@ public class VariableCompositionLawsTest {
         }
         assertEquals("INV-VC-08 F7 role table and family constants", Collections.<String>emptyList(), roleProblems);
 
-        VariableCompositionGenerator gen = new VariableCompositionGenerator(loadRealCatalogue());
+        VariableCompositionGenerator gen = new VariableCompositionGenerator(loadRealCatalogue(), loadRealFragments());
         List<List<CompositionMemberCell>> coilFixtures = new ArrayList<>();
         coilFixtures.add(Arrays.asList(cell(1, 0, 0, "stellurgy:hyperdrivecoil"),
                 cell(2, 0, 0, "stellurgy:hyperdrivecoil"), cell(3, 0, 0, "stellurgy:hyperdrivecoil")));
@@ -1527,7 +1530,7 @@ public class VariableCompositionLawsTest {
     }
 
     /**
-     * INV-VC-09 regions: real variable_parts.json descriptors and OBJ/MTL audit pass plus independent
+     * INV-VC-09: real variable fragment part descriptors and OBJ/MTL audit pass plus independent
      * OBJ triangulation and [0,1] bounds; exact refusal codes under tampering; null-arg refusals and
      * palette/hex helpers.
      */
@@ -1538,9 +1541,14 @@ public class VariableCompositionLawsTest {
     @RedWitness(verdict = "PALETTE_OUTSIDE_BAND refusal code", member = "VariableDetailCatalogue#auditModel", note = "changed outside-band palette membership check to palette.isEmpty() in VariableDetailCatalogue.auditModel so foreign band materials were not flagged PALETTE_OUTSIDE_BAND", fails = "paletteOutsideBand=MISSING_KD", on = "2026-12-26")
     @RedWitness(verdict = "auditAll null lookup refused with IllegalArgumentException", member = "VariableDetailCatalogue#auditAll", note = "replaced IllegalArgumentException refusal of null lookup in VariableDetailCatalogue.auditAll with a returned failure Audit so auditAll(null) returned instead of refusing", fails = "auditAll(null) accepted", on = "2026-12-26")
     public void variableDetailAssetsPassAuditAndRefuseTampering() {
-        String json = readClasspathAsset("assets/stellurgy/machine_visuals/variable_parts.json");
-        assertTrue("variable_parts.json missing from test classpath", json != null && !json.trim().isEmpty());
-        VariableDetailCatalogue cat = VariableDetailCatalogue.fromJson(json);
+        SocketFragmentLibrary fragmentLibrary = loadRealFragments();
+        List<PartDescriptor> variableParts = new ArrayList<>();
+        for (PartDescriptor d : fragmentLibrary.getParts()) {
+            if (!"motor".equals(d.getRole())) {
+                variableParts.add(d);
+            }
+        }
+        VariableDetailCatalogue cat = new VariableDetailCatalogue(variableParts);
 
         Map<String, Integer> expectedTrisById = new LinkedHashMap<>();
         expectedTrisById.put("stellurgy:gunammofeed", 132);
@@ -1551,6 +1559,9 @@ public class VariableCompositionLawsTest {
         expectedTrisById.put("stellurgy:jumpheatsink", 172);
 
         List<String> passProblems = new ArrayList<>();
+        if (!fragmentLibrary.getRefusals().isEmpty()) {
+            passProblems.add("variable fragment load produced refusals: " + fragmentLibrary.getRefusals().size());
+        }
         VariableDetailCatalogue.AssetTextLookup lookup = new VariableDetailCatalogue.AssetTextLookup() {
             @Override
             public String readAsset(String assetPath) {
@@ -1816,8 +1827,18 @@ public class VariableCompositionLawsTest {
     }
 
     private static VariableDetailCatalogue loadRealCatalogue() {
-        return VariableDetailCatalogue.fromJson(
-                readClasspathAsset("assets/stellurgy/machine_visuals/variable_parts.json"));
+        return new VariableDetailCatalogue(loadRealFragments().getParts());
+    }
+
+    private static SocketFragmentLibrary loadRealFragments() {
+        String indexJson = readClasspathAsset(SocketFragmentLibrary.INDEX_ASSET);
+        List<String> ids = VisualSpecCodec.parseSocketFragmentIndex(indexJson);
+        return SocketFragmentLibrary.load(ids, new VariableDetailCatalogue.AssetTextLookup() {
+            @Override
+            public String readAsset(String assetPath) {
+                return readClasspathAsset(assetPath);
+            }
+        });
     }
 
     private static CompositionMemberCell cell(int x, int y, int z, String registryId) {
@@ -1916,6 +1937,306 @@ public class VariableCompositionLawsTest {
 
     private static double norm(double[] v) {
         return Math.sqrt(dot(v, v));
+    }
+
+    /**
+     * INV-CLR-58: shipped socket fragments load cleanly with envelope/audit agreement; generator
+     * realises turret/bank detail slot interfaces from fragments; missing or refused fragments cause
+     * atomic FRAGMENT_UNAVAILABLE only for builds needing those roles.
+     */
+    @Test
+    @Pins("INV-CLR-58")
+    @RedWitness(member = "SocketFragmentLibrary#load", verdict = "V_FRAG_SHIPPED_LIBRARY_AND_AUDIT",
+            note = "in SocketFragmentLibrary.load concatenated empty part lists into getParts instead of f.getParts()",
+            fails = "V_FRAG_SHIPPED_LIBRARY_AND_AUDIT", on = "2026-12-26")
+    @RedWitness(member = "VariableCompositionGenerator#detailForward", verdict = "V_FRAG_GENERATOR_SLOT_REALIZATION",
+            note = "in detailForward restricted emitter branch to dx == 0 so off-axis emitters got radial forward",
+            fails = "V_FRAG_GENERATOR_SLOT_REALIZATION", on = "2026-12-26")
+    @RedWitness(member = "VariableCompositionGenerator#fragmentUnavailableFailure",
+            verdict = "V_FRAG_MISSING_OR_REFUSED_FRAGMENT_FALLBACK",
+            note = "in fragmentUnavailableFailure reported FRAGMENT_INVALID instead of FRAGMENT_UNAVAILABLE",
+            fails = "V_FRAG_MISSING_OR_REFUSED_FRAGMENT_FALLBACK", on = "2026-12-26")
+    public void fragmentSourcedSlotsAndMissingFragmentFallback() {
+        List<String> failed = new ArrayList<String>();
+        final VariableDetailCatalogue.AssetTextLookup lookup =
+                new VariableDetailCatalogue.AssetTextLookup() {
+                    @Override
+                    public String readAsset(String assetPath) {
+                        return readClasspathAsset(assetPath);
+                    }
+                };
+        final List<String> ids = VisualSpecCodec.parseSocketFragmentIndex(
+                readClasspathAsset(SocketFragmentLibrary.INDEX_ASSET));
+        SocketFragmentLibrary lib = SocketFragmentLibrary.load(ids, lookup);
+
+        boolean vShip = true;
+        try {
+            if (!lib.getRefusals().isEmpty() || ids.isEmpty()) {
+                vShip = false;
+            }
+            int sumParts = 0;
+            for (String fid : ids) {
+                SocketFragment f = lib.getFragment(fid);
+                if (f == null) {
+                    vShip = false;
+                    continue;
+                }
+                sumParts += f.getParts().size();
+                if (!Arrays.equals(f.getSocket().getCell(), new int[]{0, 0, 0})) {
+                    vShip = false;
+                }
+                double[] slotMin = f.getSocket().getEnvelopeMin();
+                double[] slotMax = f.getSocket().getEnvelopeMax();
+                double[] unionMin = {Double.POSITIVE_INFINITY, Double.POSITIVE_INFINITY, Double.POSITIVE_INFINITY};
+                double[] unionMax = {Double.NEGATIVE_INFINITY, Double.NEGATIVE_INFINITY, Double.NEGATIVE_INFINITY};
+                for (PartDescriptor p : f.getParts()) {
+                    if (p.getSizeClass() != f.getSocket().getSizeClass()
+                            || !f.getSocket().getAcceptsVisualRoles().contains(p.getRole())
+                            || p.getExpectedTriangles() <= 0
+                            || p.getExpectedTriangles() > VariableBudget.FRAGMENT_CAP) {
+                        vShip = false;
+                    }
+                    String objAsset = VariableDetailCatalogue.assetPathForModel(p.getModel());
+                    String objText = readClasspathAsset(objAsset);
+                    int fanTris = independentObjFanTriangles(objText);
+                    if (fanTris != p.getExpectedTriangles()) {
+                        vShip = false;
+                    }
+                    for (double[] v : independentObjVertices(objText)) {
+                        for (int k = 0; k < 3; k++) {
+                            if (v[k] < slotMin[k] - 1.0e-6D || v[k] > slotMax[k] + 1.0e-6D) {
+                                vShip = false;
+                            }
+                            unionMin[k] = Math.min(unionMin[k], v[k]);
+                            unionMax[k] = Math.max(unionMax[k], v[k]);
+                        }
+                    }
+                }
+                for (int k = 0; k < 3; k++) {
+                    if (!(slotMin[k] < slotMax[k])
+                            || Math.abs(slotMin[k] - unionMin[k]) > 1.0e-6D
+                            || Math.abs(slotMax[k] - unionMax[k]) > 1.0e-6D) {
+                        vShip = false;
+                    }
+                }
+            }
+            if (lib.getParts().isEmpty() || lib.getParts().size() != sumParts) {
+                vShip = false;
+            }
+            VariableDetailCatalogue cat = new VariableDetailCatalogue(lib.getParts());
+            VariableDetailCatalogue.Audit audit = cat.auditAll(lookup);
+            if (!audit.isOk() || !"OK".equals(audit.getReasonCode())
+                    || audit.getAuditedModels() != lib.getParts().size()) {
+                vShip = false;
+            }
+            for (PartDescriptor d : lib.getParts()) {
+                Integer measured = audit.getMeasuredTrianglesByModel().get(d.getModel());
+                if (measured == null || measured.intValue() != d.getExpectedTriangles()) {
+                    vShip = false;
+                }
+            }
+        } catch (RuntimeException e) {
+            vShip = false;
+        }
+        if (!vShip) {
+            failed.add("V_FRAG_SHIPPED_LIBRARY_AND_AUDIT");
+        }
+
+        boolean vGen = true;
+        try {
+            VariableCompositionGenerator gen = new VariableCompositionGenerator(
+                    new VariableDetailCatalogue(lib.getParts()), lib);
+            List<CompositionMemberCell> turretCells = Arrays.asList(
+                    cell(1, 0, 0, "stellurgy:gunbarrel"),
+                    cell(1, 0, 1, "stellurgy:gunbarrel"),
+                    cell(0, 0, 0, "stellurgy:gunammofeed"),
+                    cell(3, 0, 0, "stellurgy:guncooling"),
+                    cell(2, 1, 0, "stellurgy:gunbeamemitter"));
+            List<CompositionMemberCell> coilCells = Arrays.asList(
+                    cell(0, 0, 0, "stellurgy:hyperdrivecoil"),
+                    cell(1, 0, 0, "stellurgy:hyperdrivecoil"));
+            List<CompositionMemberCell> capCells = Arrays.asList(
+                    cell(0, 0, 0, "stellurgy:jumpcapacitorcell"),
+                    cell(0, 1, 0, "stellurgy:jumpheatsink"),
+                    cell(2, 0, 0, "stellurgy:jumpcapacitorcell"));
+            if (!fragmentSlotsMatchLibrary(gen, lib, VariableFamily.TURRET, turretCells)
+                    || !fragmentSlotsMatchLibrary(gen, lib, VariableFamily.HYPERDRIVE, coilCells)
+                    || !fragmentSlotsMatchLibrary(gen, lib, VariableFamily.JUMP_CAPACITOR, capCells)) {
+                vGen = false;
+            }
+        } catch (RuntimeException e) {
+            vGen = false;
+        }
+        if (!vGen) {
+            failed.add("V_FRAG_GENERATOR_SLOT_REALIZATION");
+        }
+
+        boolean vMissing = true;
+        try {
+            final String coolJsonPath =
+                    SocketFragmentLibrary.FRAGMENT_ASSET_DIR + "turret_cooling.json";
+            SocketFragmentLibrary libMissCool = SocketFragmentLibrary.load(ids,
+                    new VariableDetailCatalogue.AssetTextLookup() {
+                        @Override
+                        public String readAsset(String assetPath) {
+                            return coolJsonPath.equals(assetPath) ? null : readClasspathAsset(assetPath);
+                        }
+                    });
+            String coolRefusalCode = refusalCodeOf(libMissCool, "turret_cooling");
+            if (libMissCool.getFragment("turret_cooling") != null
+                    || libMissCool.getFragment("turret_feed") == null
+                    || !"FRAGMENT_MISSING".equals(coolRefusalCode)) {
+                vMissing = false;
+            }
+            VariableCompositionGenerator genMissCool = new VariableCompositionGenerator(
+                    new VariableDetailCatalogue(libMissCool.getParts()), libMissCool);
+            GeneratedCompositionResult withoutCooling = genMissCool.generate(VariableFamily.TURRET, 11L,
+                    Arrays.asList(cell(1, 0, 0, "stellurgy:gunbarrel"),
+                            cell(1, 0, 1, "stellurgy:gunbarrel"),
+                            cell(0, 0, 0, "stellurgy:gunammofeed")), 0);
+            if (!withoutCooling.isOk() || withoutCooling.getComposition() == null) {
+                vMissing = false;
+            }
+            GeneratedCompositionResult withCooling = genMissCool.generate(VariableFamily.TURRET, 12L,
+                    Arrays.asList(cell(1, 0, 0, "stellurgy:gunbarrel"),
+                            cell(1, 0, 1, "stellurgy:gunbarrel"),
+                            cell(0, 0, 0, "stellurgy:gunammofeed"),
+                            cell(3, 0, 0, "stellurgy:guncooling")), 0);
+            if (withCooling.isOk() || withCooling.getComposition() != null
+                    || !"FRAGMENT_UNAVAILABLE".equals(withCooling.getReasonCode())
+                    || withCooling.getSummary() == null
+                    || !withCooling.getSummary().contains("cooling")
+                    || !withCooling.getSummary().contains("FRAGMENT_MISSING")) {
+                vMissing = false;
+            }
+
+            final String coilJsonPath =
+                    SocketFragmentLibrary.FRAGMENT_ASSET_DIR + "hyperdrive_coil.json";
+            SocketFragmentLibrary libBadCoil = SocketFragmentLibrary.load(ids,
+                    new VariableDetailCatalogue.AssetTextLookup() {
+                        @Override
+                        public String readAsset(String assetPath) {
+                            return coilJsonPath.equals(assetPath) ? "not valid json {" : readClasspathAsset(assetPath);
+                        }
+                    });
+            if (libBadCoil.getFragment("hyperdrive_coil") != null
+                    || !"FRAGMENT_SCHEMA_INVALID".equals(refusalCodeOf(libBadCoil, "hyperdrive_coil"))) {
+                vMissing = false;
+            }
+            VariableCompositionGenerator genBadCoil = new VariableCompositionGenerator(
+                    new VariableDetailCatalogue(libBadCoil.getParts()), libBadCoil);
+            GeneratedCompositionResult coilOut = genBadCoil.generate(VariableFamily.HYPERDRIVE, 13L,
+                    Collections.singletonList(cell(0, 0, 0, "stellurgy:hyperdrivecoil")), 0);
+            if (coilOut.isOk() || coilOut.getComposition() != null
+                    || !"FRAGMENT_UNAVAILABLE".equals(coilOut.getReasonCode())
+                    || coilOut.getSummary() == null || !coilOut.getSummary().contains("coil")
+                    || !coilOut.getSummary().contains("FRAGMENT_SCHEMA_INVALID")) {
+                vMissing = false;
+            }
+        } catch (RuntimeException e) {
+            vMissing = false;
+        }
+        if (!vMissing) {
+            failed.add("V_FRAG_MISSING_OR_REFUSED_FRAGMENT_FALLBACK");
+        }
+        assertTrue("INV-CLR-58 fragment generator laws failed: " + SocketLawFixtures.distinct(failed),
+                failed.isEmpty());
+    }
+
+    private static String refusalCodeOf(SocketFragmentLibrary lib, String fid) {
+        String code = null;
+        for (SocketFragmentLibrary.Refusal r : lib.getRefusals()) {
+            if (code == null && fid.equals(r.getFragmentId())) {
+                code = r.getReasonCode();
+            }
+        }
+        return code == null ? "<none>" : code;
+    }
+
+    private static boolean fragmentSlotsMatchLibrary(VariableCompositionGenerator gen,
+                                                     SocketFragmentLibrary lib, VariableFamily family,
+                                                     List<CompositionMemberCell> members) {
+        GeneratedCompositionResult r = gen.generate(family, 5L, members, 0);
+        if (!r.isOk() || r.getComposition() == null) {
+            return false;
+        }
+        boolean anyDetail = false;
+        for (GeneratedSocket gs : r.getComposition().getSockets()) {
+            if (gs.isRun()) {
+                continue;
+            }
+            anyDetail = true;
+            if (gs.getSourceCells() == null || gs.getSourceCells().size() != 1
+                    || gs.getOutcome() == null) {
+                return false;
+            }
+            CompositionMemberCell c = gs.getSourceCells().get(0);
+            int dx = c.getDx(), dy = c.getDy(), dz = c.getDz();
+            SocketFragment sf = lib.fragmentForRoles(Collections.singletonList(gs.getRole()));
+            if (sf == null) {
+                return false;
+            }
+            SocketSpec fs = sf.getSocket();
+            SocketSpec sp = gs.getSocket();
+            double[] t = fs.getTranslation();
+            double[] centreExpect = {dx + t[0], dy + t[1], dz + t[2]};
+            double[] fwdExpect;
+            if ("emitter".equals(gs.getRole())) {
+                fwdExpect = fs.getForward();
+            } else {
+                double rad = Math.hypot(dx, dz);
+                fwdExpect = rad > 1.0e-9D
+                        ? new double[]{dx / rad, 0.0D, dz / rad} : fs.getForward();
+            }
+            PartDescriptor desc = null;
+            for (PartDescriptor d : sf.getParts()) {
+                if (desc == null && d.getId().equals(c.getRegistryId())
+                        && d.getVariants().contains(c.getVariant())) {
+                    desc = d;
+                }
+            }
+            if (desc == null
+                    || sp.getSizeClass() != fs.getSizeClass()
+                    || sp.getFrame() != fs.getFrame()
+                    || !vecNear(sp.getUp(), fs.getUp(), 0.0D)
+                    || !vecNear(sp.getEnvelopeMin(), fs.getEnvelopeMin(), 0.0D)
+                    || !vecNear(sp.getEnvelopeMax(), fs.getEnvelopeMax(), 0.0D)
+                    || !vecNear(sp.mapLocal(0.5D, 0.5D, 0.5D), centreExpect, 1.0e-9D)
+                    || !vecNear(sp.getForward(), fwdExpect, 1.0e-9D)
+                    || !desc.getModel().equals(gs.getOutcome().getModel())
+                    || gs.getOutcome().getExpectedTriangles() != desc.getExpectedTriangles()
+                    || gs.getOutcome().getBand() != desc.getBand()) {
+                return false;
+            }
+        }
+        return anyDetail;
+    }
+
+    private static List<double[]> independentObjVertices(String objText) {
+        List<double[]> verts = new ArrayList<double[]>();
+        for (String raw : objText.split("\\r?\\n")) {
+            String s = raw.trim();
+            if (s.startsWith("v ") || s.startsWith("v\t")) {
+                String[] toks = s.substring(1).trim().split("\\s+");
+                verts.add(new double[]{Double.parseDouble(toks[0]),
+                        Double.parseDouble(toks[1]), Double.parseDouble(toks[2])});
+            }
+        }
+        return verts;
+    }
+
+    private static int independentObjFanTriangles(String objText) {
+        int tris = 0;
+        for (String raw : objText.split("\\r?\\n")) {
+            String s = raw.trim();
+            if (s.startsWith("f ") || s.startsWith("f\t")) {
+                String[] toks = s.substring(1).trim().split("\\s+");
+                if (toks.length >= 3) {
+                    tris += toks.length - 2;
+                }
+            }
+        }
+        return tris;
     }
 
     private static double[] normalize(double[] v) {

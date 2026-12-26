@@ -1,0 +1,59 @@
+{
+  "version": 1,
+  "fragment": "turret_emitter",
+  "sockets": [
+    {
+      "id": "turret.emitter",
+      "frame": "PITCH",
+      "cell": [
+        0,
+        0,
+        0
+      ],
+      "translation": [
+        0.0,
+        0.0,
+        0.0
+      ],
+      "forward": [
+        0.0,
+        0.0,
+        1.0
+      ],
+      "up": [
+        0.0,
+        1.0,
+        0.0
+      ],
+      "sizeClass": "CELL",
+      "envelope": {
+        "min": [
+          0.1,
+          0.176642,
+          0.06
+        ],
+        "max": [
+          0.9,
+          0.823358,
+          0.84
+        ]
+      },
+      "acceptsVisualRoles": [
+        "emitter"
+      ]
+    }
+  ],
+  "parts": [
+    {
+      "id": "stellurgy:gunbeamemitter",
+      "variants": [
+        "normal"
+      ],
+      "role": "emitter",
+      "band": "V1",
+      "sizeClass": "CELL",
+      "model": "stellurgy:models/block/models/variable/emitter_v1.obj",
+      "expectedTriangles": 168
+    }
+  ]
+}
