@@ -126,9 +126,36 @@ value type).
 - **MECH-ATM-09 gas charge pad** — for each player standing in its 1×2×1 box, tops up a fillable
   chest with tank O2, or fills H2 into fillable armor-module component stacks; O2 and H2 paths
   are mutually gated on tank fluid type. Runs every 2 ticks. `tile/atmosphere/TileGasChargePad.java:94-174`.
-- **MECH-ATM-10 atmosphere detector** — every 10t emits redstone via `BlockRedstoneEmitter` when
-  any non-opaque neighbour cell's atmosphere equals the player-selected `atmosphereToDetect`
-  (selection synced by unlocalized name). `tile/atmosphere/TileAtmosphereDetector.java:46-69`.
+- **MECH-ATM-10 atmosphere detector** — every 10t on the server (`world.getTotalWorldTime() % 10 == 0`)
+  `update()` recomputes `statementHolds()` and writes the `BlockRedstoneEmitter` state when it differs
+  (`TileAtmosphereDetector.java:50-63`) [V]. The watched statement is the player-selected `assertionToDetect`
+  (`AtmosphereAssertion.BREATHABLE` by default at `TileAtmosphereDetector.java:45`; button selection at
+  `TileAtmosphereDetector.java:144-152`, persisted under NBT key `"assertion"` at `TileAtmosphereDetector.java:230-242`).
+  `statementHolds()` loops all six `EnumFacing` neighbours and returns true on the first neighbour whose state has
+  `!isOpaqueCube()` and where `AtmosphereAssertions.holdsAt(handler, neighbourPos, assertionToDetect)` is true
+  (`TileAtmosphereDetector.java:74-88`) [V]. When the dimension has no `AtmosphereHandler`, only `BREATHABLE` holds
+  (`TileAtmosphereDetector.java:76-79`). `holdsAt` (`AtmosphereAssertions.java:24-60`) reads three handler views at that
+  neighbour cell: `air` = `getAirStateAt` (non-null only when the cell belongs to an `AtmosphereBlob` graph —
+  `AtmosphereHandler.java:355-371`, `api/AreaBlob.java:108-114`), `around` = `getAirAround`
+  (`AtmosphereHandler.java:395-402`), and `published` = `getAtmosphereType` (`AtmosphereHandler.java:675-688`).
+  Where the cell is not a member of an atmosphere blob (`air == null`), `getAirAround` falls back to the planet's
+  outdoor `DimensionProperties.getAir()` (`AtmosphereHandler.java:400-401`) and `getAtmosphereType` falls back to
+  `getDefaultAtmosphereType()` (`AtmosphereHandler.java:687`): `BREATHABLE`/`NOT_BREATHABLE` judge
+  `published.isBreathable()` (`AtmosphereAssertions.java:62-67`), substance and combustion questions judge outdoor
+  `around`/`allowsCombustionAt` (`AtmosphereAssertions.java:38,46,48`, `AtmosphereHandler.java:385-386`), hazard
+  questions judge `published` (`AtmosphereAssertions.java:49-56,69-72`), and `VACUUM` reads
+  `published == Atmosphere.VACUUM` (`AtmosphereAssertions.java:41-44`) [V]. The `!isOpaqueCube()` neighbour gate does
+  not distinguish room air from a non-opaque solid block cell, so any `isOpaqueCube=false` cell that is not in the
+  room's blob graph (glass, single slabs, and non-cube machine blocks following `INV-BLK-09` in [Blocks](blocks.md)) is sampled
+  through this outdoor fallback rather than room air: on a toxic, unbreathable or combustible planet,
+  `TOXIC`/`NOT_BREATHABLE`/`COMBUSTIBLE` can latch true from a face touching such a cell inside a clean sealed room,
+  and `BREATHABLE` can stay true via that face after the room's own air turns unbreathable. Hull sealing itself is
+  untouched because it reads collision boxes, not `isOpaqueCube` (`SealableBlockHandler.java:96-110`). Existing server
+  tests cover sealed rooms and `oxygenVent` neighbours
+  (`src/test/java/dev/stannismod/stellurgy/test/server/AtmosphereDetectorWatchesAStatementTest.java:73`,
+  `src/test/java/dev/stannismod/stellurgy/test/server/AtmosphereOxygenSmokeTest.java:74`) and do not pin the
+  machine-neighbour case [V].
+  FOR: maintainer ruling 2026-12-26 option selection «A — только флаги, правила кислорода не трогать (рекомендую)» (gloss: option A — change block flags only, leave oxygen rules untouched, and document this neighbour/fallback behaviour — chosen on 2026-12-26 after the consumer sweep report and measured server test results) and maintainer instruction 2026-12-26 «Заведи задачу дополнительно на этот косяк» (gloss: file an additional task for this defect — the detector's non-blob outdoor fallback is deferred to a separate tracked task rather than changed in the flag fix).
 - **MECH-ATM-11 modular space armor** — `EmbeddedInventory` of components serialised into stack
   NBT; `onArmorTick`/`damageArmor` dispatch to each `IArmorComponent`; `protectsFromSubstance`
   whitelists all hostile atmosphere singletons. `armor/ItemSpaceArmor.java:119-245`.

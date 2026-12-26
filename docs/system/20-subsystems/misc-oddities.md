@@ -42,6 +42,7 @@ Does NOT own: any block/item/entity/tile *class* it registers (those belong to `
 names them); `StellurgyConfiguration` and its flags (`api-public`); `ClientProxy` (`client-render`);
 the packets it registers (`network-wire`); `DimensionManager`/`SpaceObjectManager`/
 `AtmosphereHandler` lifecycle internals it merely clears (their own subsystems).
+Non-cube block render/light/cull flags of registered blocks are governed by [blocks](blocks.md) `INV-BLK-09`; `Stellurgy` keeps the shared bases untouched and instantiates package-private non-cube subclasses (`Stellurgy.java:2005-2175`) at the verified non-cube registration sites (`Stellurgy.java:1025-1383`, machine-checked list owned by `INV-BLK-09`'s checker) [V].
 
 ## Key types
 

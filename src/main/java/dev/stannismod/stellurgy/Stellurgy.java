@@ -1022,7 +1022,7 @@ public class Stellurgy {
                 .setUnlocalizedName("reactivePlate").setCreativeTab(tabAdvRocketry);
         StellurgyBlocks.blockReactiveBlock = new BlockReactivePlating(REACTIVE_PLATE_CAPACITY * 2)
                 .setUnlocalizedName("reactiveBlock").setCreativeTab(tabAdvRocketry);
-        StellurgyBlocks.blockSolarPanel = new Block(Material.IRON).setUnlocalizedName("solarPanel").setCreativeTab(tabAdvRocketry).setHardness(3f);
+        StellurgyBlocks.blockSolarPanel = new StellurgyNonCubeBlock(Material.IRON).setUnlocalizedName("solarPanel").setCreativeTab(tabAdvRocketry).setHardness(3f);
         StellurgyBlocks.blockSolarArrayPanel = new BlockMultiBlockComponentVisibleAlphaTexture(Material.IRON).setUnlocalizedName("solararraypanel").setCreativeTab(tabAdvRocketry).setHardness(1).setResistance(1f);
         StellurgyBlocks.blockQuartzCrucible = new BlockQuartzCrucible().setUnlocalizedName("qcrucible").setCreativeTab(tabAdvRocketry);
         StellurgyBlocks.blockSawBlade = new BlockMotor(Material.IRON, 1f).setCreativeTab(tabAdvRocketry).setUnlocalizedName("sawBlade").setHardness(2f);
@@ -1050,7 +1050,7 @@ public class Stellurgy {
         StellurgyBlocks.blockObservatory = new BlockMultiblockMachine(TileObservatory.class, GuiHandler.guiId.MODULARNOINV.ordinal()).setUnlocalizedName("observatory").setCreativeTab(tabAdvRocketry).setHardness(3f);
         StellurgyBlocks.blockPlanetAnalyser = new BlockMultiblockMachine(TileAstrobodyDataProcessor.class, GuiHandler.guiId.MODULARNOINV.ordinal()).setUnlocalizedName("planetanalyser").setCreativeTab(tabAdvRocketry).setHardness(3f);
         StellurgyBlocks.blockCentrifuge = new BlockMultiblockMachine(TileCentrifuge.class, GuiHandler.guiId.MODULAR.ordinal()).setCreativeTab(tabAdvRocketry).setHardness(3f).setUnlocalizedName("centrifuge");
-        StellurgyBlocks.blockSatelliteBuilder = new BlockMultiblockMachine(TileSatelliteBuilder.class, GuiHandler.guiId.MODULAR.ordinal()).setCreativeTab(tabAdvRocketry).setHardness(3f).setUnlocalizedName("satelliteBuilder");
+        StellurgyBlocks.blockSatelliteBuilder = new StellurgyNonCubeMultiblockMachine(TileSatelliteBuilder.class, GuiHandler.guiId.MODULAR.ordinal()).setCreativeTab(tabAdvRocketry).setHardness(3f).setUnlocalizedName("satelliteBuilder");
         
         //Energy
         StellurgyBlocks.blockBlackHoleGenerator = new BlockMultiblockMachine(TileBlackHoleGenerator.class, GuiHandler.guiId.MODULAR.ordinal()).setUnlocalizedName("blackholegenerator").setCreativeTab(tabAdvRocketry).setHardness(3f);
@@ -1120,21 +1120,21 @@ public class Stellurgy {
         StellurgyBlocks.blockGunCooling = new dev.stannismod.stellurgy.block.weapon.BlockGunPart(
                 builder -> builder.addHeatCapacity(40).addCoolingPerTick(2).addTraverseDegreesPerTick(0.5D))
                 .setUnlocalizedName("gunCooling").setCreativeTab(tabAdvRocketry);
-        StellurgyBlocks.blockWeaponConsole = new BlockTile(dev.stannismod.stellurgy.tile.weapon.TileWeaponConsole.class,
+        StellurgyBlocks.blockWeaponConsole = new StellurgyNonCubeTile(dev.stannismod.stellurgy.tile.weapon.TileWeaponConsole.class,
                 GuiHandler.guiId.MODULARNOINV.ordinal()).setUnlocalizedName("weaponConsole")
                 .setCreativeTab(tabAdvRocketry).setHardness(3f);
         // The battery's eyes. A node of the same network the guns are on, so a sensor placed against
         // a gun feeds it with no wiring, and one placed alone feeds nothing - which is honest: there
         // is nothing for it to hand a contact to.
-        StellurgyBlocks.blockFireControlSensor = new BlockTile(dev.stannismod.stellurgy.tile.sensor.TileFireControlSensor.class,
+        StellurgyBlocks.blockFireControlSensor = new StellurgyNonCubeTile(dev.stannismod.stellurgy.tile.sensor.TileFireControlSensor.class,
                 GuiHandler.guiId.MODULARNOINV.ordinal()).setUnlocalizedName("fireControlSensor")
                 .setCreativeTab(tabAdvRocketry).setHardness(3f);
         // MODULAR, with the player's inventory: the one thing done at this block is putting a code
         // device into its slot or taking it out.
-        StellurgyBlocks.blockHullTransponder = new BlockTile(dev.stannismod.stellurgy.tile.weapon.TileHullTransponder.class,
+        StellurgyBlocks.blockHullTransponder = new StellurgyNonCubeTile(dev.stannismod.stellurgy.tile.weapon.TileHullTransponder.class,
                 GuiHandler.guiId.MODULAR.ordinal()).setUnlocalizedName("hullTransponder")
                 .setCreativeTab(tabAdvRocketry).setHardness(3f);
-        StellurgyBlocks.blockGuidanceComputer = new BlockTile(TileGuidanceComputer.class, GuiHandler.guiId.MODULAR.ordinal()).setUnlocalizedName("guidanceComputer").setCreativeTab(tabAdvRocketry).setHardness(3f);
+        StellurgyBlocks.blockGuidanceComputer = new StellurgyNonCubeTile(TileGuidanceComputer.class, GuiHandler.guiId.MODULAR.ordinal()).setUnlocalizedName("guidanceComputer").setCreativeTab(tabAdvRocketry).setHardness(3f);
         StellurgyBlocks.blockAdvancedFlightComputer = new dev.stannismod.stellurgy.block.BlockAdvancedFlightComputer(GuiHandler.guiId.MODULARNOINV.ordinal()).setUnlocalizedName("advancedFlightComputer").setCreativeTab(tabAdvRocketry).setHardness(3f);
         StellurgyBlocks.blockShipAiCore = new dev.stannismod.stellurgy.block.BlockShipAiCore(
                 GuiHandler.guiId.MODULARNOINV.ordinal()).setUnlocalizedName("shipAiCore").setCreativeTab(tabAdvRocketry).setHardness(3f);
@@ -1142,16 +1142,16 @@ public class Stellurgy {
         // MODULAR window spends y 89..143 on the player's inventory grid - which is exactly where
         // half of this console's buttons used to be drawn, unclickable. NOINV keeps the hotbar, so a
         // crystal can still be dragged into the two slots.
-        StellurgyBlocks.blockNavigationComputer = new dev.stannismod.stellurgy.libvulpes.block.BlockTile(dev.stannismod.stellurgy.tile.TileNavigationComputer.class, GuiHandler.guiId.MODULARNOINV.ordinal()).setUnlocalizedName("navigationComputer").setCreativeTab(tabAdvRocketry).setHardness(3f);
+        StellurgyBlocks.blockNavigationComputer = new StellurgyNonCubeTile(dev.stannismod.stellurgy.tile.TileNavigationComputer.class, GuiHandler.guiId.MODULARNOINV.ordinal()).setUnlocalizedName("navigationComputer").setCreativeTab(tabAdvRocketry).setHardness(3f);
         // The hyperdrive family. The two controllers carry tile entities because they have state or
         // are measured; the coil, cell, sink and emitter are structure — what they are worth is
         // decided by how many of them the player welded together, not by anything they hold.
         StellurgyBlocks.blockHyperdriveGenerator = new dev.stannismod.stellurgy.block.BlockShipMachine(dev.stannismod.stellurgy.tile.hyperdrive.TileHyperdriveGenerator.class).setUnlocalizedName("hyperdriveGenerator").setCreativeTab(tabAdvRocketry).setHardness(3f);
-        StellurgyBlocks.blockHyperdriveCoil = new Block(Material.IRON).setUnlocalizedName("hyperdriveCoil").setCreativeTab(tabAdvRocketry).setHardness(3f);
+        StellurgyBlocks.blockHyperdriveCoil = new StellurgyNonCubeBlock(Material.IRON).setUnlocalizedName("hyperdriveCoil").setCreativeTab(tabAdvRocketry).setHardness(3f);
         StellurgyBlocks.blockJumpFieldEmitter = new dev.stannismod.stellurgy.block.BlockShipMachine(dev.stannismod.stellurgy.tile.hyperdrive.TileJumpFieldEmitter.class).setUnlocalizedName("jumpFieldEmitter").setCreativeTab(tabAdvRocketry).setHardness(3f);
         StellurgyBlocks.blockJumpCapacitor = new dev.stannismod.stellurgy.block.BlockShipMachine(dev.stannismod.stellurgy.tile.hyperdrive.TileJumpCapacitor.class).setUnlocalizedName("jumpCapacitor").setCreativeTab(tabAdvRocketry).setHardness(3f);
-        StellurgyBlocks.blockJumpCapacitorCell = new Block(Material.IRON).setUnlocalizedName("jumpCapacitorCell").setCreativeTab(tabAdvRocketry).setHardness(3f);
-        StellurgyBlocks.blockJumpHeatSink = new Block(Material.IRON).setUnlocalizedName("jumpHeatSink").setCreativeTab(tabAdvRocketry).setHardness(3f);
+        StellurgyBlocks.blockJumpCapacitorCell = new StellurgyNonCubeBlock(Material.IRON).setUnlocalizedName("jumpCapacitorCell").setCreativeTab(tabAdvRocketry).setHardness(3f);
+        StellurgyBlocks.blockJumpHeatSink = new StellurgyNonCubeBlock(Material.IRON).setUnlocalizedName("jumpHeatSink").setCreativeTab(tabAdvRocketry).setHardness(3f);
         StellurgyBlocks.blockReactionWheel = new dev.stannismod.stellurgy.block.BlockReactionWheel(Material.IRON).setUnlocalizedName("reactionWheel").setCreativeTab(tabAdvRocketry).setHardness(3f);
         StellurgyBlocks.blockOmniThruster = new dev.stannismod.stellurgy.block.BlockOmniThruster(Material.IRON).setUnlocalizedName("omniThruster").setCreativeTab(tabAdvRocketry).setHardness(3f);
         StellurgyBlocks.blockGravityDampener = new dev.stannismod.stellurgy.block.BlockShipMachine(dev.stannismod.stellurgy.tile.hyperdrive.TileGravityDampener.class).setUnlocalizedName("gravityDampener").setCreativeTab(tabAdvRocketry).setHardness(3f);
@@ -1159,45 +1159,45 @@ public class Stellurgy {
         StellurgyBlocks.blockDrill = new BlockMiningDrill().setUnlocalizedName("drill").setCreativeTab(tabAdvRocketry).setHardness(3f);
         StellurgyBlocks.blockLandingFloat = new Block(Material.IRON).setUnlocalizedName("landingfloat").setCreativeTab(tabAdvRocketry).setHardness(1).setResistance(1f);
         StellurgyBlocks.blockProbeWreck = new dev.stannismod.stellurgy.probe.BlockProbeWreck().setUnlocalizedName("probeWreck").setHardness(3f);
-        StellurgyBlocks.blockServiceMonitor = new RotatableBlock(Material.IRON).setUnlocalizedName("servicemonitor").setCreativeTab(tabAdvRocketry).setHardness(1).setResistance(1f);
+        StellurgyBlocks.blockServiceMonitor = new StellurgyNonCubeRotatableBlock(Material.IRON).setUnlocalizedName("servicemonitor").setCreativeTab(tabAdvRocketry).setHardness(1).setResistance(1f);
         StellurgyBlocks.blockInvHatch = new BlockInvHatch(Material.IRON).setUnlocalizedName("invhatch").setCreativeTab(tabAdvRocketry).setHardness(1).setResistance(1f);
         //Assembly machines
         StellurgyBlocks.blockRocketBuilder = new BlockTileWithMultitooltip(TileRocketAssemblingMachine.class, GuiHandler.guiId.MODULARNOINV.ordinal()).setUnlocalizedName("rocketAssembler").setCreativeTab(tabAdvRocketry).setHardness(3f);
-        StellurgyBlocks.blockStationBuilder = new BlockTileWithMultitooltip(TileStationAssembler.class, GuiHandler.guiId.MODULAR.ordinal()).setUnlocalizedName("stationAssembler").setCreativeTab(tabAdvRocketry).setHardness(3f);
-        StellurgyBlocks.blockDeployableRocketBuilder = new BlockTileWithMultitooltip(TileUnmannedVehicleAssembler.class, GuiHandler.guiId.MODULARNOINV.ordinal()).setUnlocalizedName("deployableRocketAssembler").setCreativeTab(tabAdvRocketry).setHardness(3f);
+        StellurgyBlocks.blockStationBuilder = new StellurgyNonCubeMultiTooltipTile(TileStationAssembler.class, GuiHandler.guiId.MODULAR.ordinal()).setUnlocalizedName("stationAssembler").setCreativeTab(tabAdvRocketry).setHardness(3f);
+        StellurgyBlocks.blockDeployableRocketBuilder = new StellurgyNonCubeMultiTooltipTile(TileUnmannedVehicleAssembler.class, GuiHandler.guiId.MODULARNOINV.ordinal()).setUnlocalizedName("deployableRocketAssembler").setCreativeTab(tabAdvRocketry).setHardness(3f);
         //Infrastructure machines
         StellurgyBlocks.blockLoader = new BlockStellurgyHatch(Material.IRON).setUnlocalizedName("loader").setCreativeTab(tabAdvRocketry).setHardness(3f);
         // Big Data Bus Hatch
         StellurgyBlocks.blockDataBusBig = new BlockDataBusBig(Material.IRON).setUnlocalizedName("databusbig").setCreativeTab(tabAdvRocketry).setHardness(3f);
         StellurgyBlocks.blockFuelingStation = new BlockTileRedstoneEmitter(TileFuelingStation.class, GuiHandler.guiId.MODULAR.ordinal()).setUnlocalizedName("fuelStation").setCreativeTab(tabAdvRocketry).setHardness(3f);
         StellurgyBlocks.blockMonitoringStation = new BlockTileNeighborUpdate(TileRocketMonitoringStation.class, GuiHandler.guiId.MODULARNOINV.ordinal()).setCreativeTab(tabAdvRocketry).setHardness(3f).setUnlocalizedName("monitoringstation");
-        StellurgyBlocks.blockSatelliteControlCenter = new BlockTile(TileSatelliteTerminal.class, GuiHandler.guiId.MODULAR.ordinal()).setCreativeTab(tabAdvRocketry).setHardness(3f).setUnlocalizedName("satelliteMonitor");
+        StellurgyBlocks.blockSatelliteControlCenter = new StellurgyNonCubeTile(TileSatelliteTerminal.class, GuiHandler.guiId.MODULAR.ordinal()).setCreativeTab(tabAdvRocketry).setHardness(3f).setUnlocalizedName("satelliteMonitor");
         StellurgyBlocks.blockTerraformingTerminal = new BlockTileTerraformer(TileTerraformingTerminal.class, GuiHandler.guiId.MODULAR.ordinal()).setCreativeTab(tabAdvRocketry).setHardness(3f).setUnlocalizedName("terraformingTerminal");
-        StellurgyBlocks.blockServiceStation = new BlockTile(TileRocketServiceStation.class, GuiHandler.guiId.MODULAR.ordinal()).setCreativeTab(tabAdvRocketry).setHardness(3f).setUnlocalizedName("serviceStation");
+        StellurgyBlocks.blockServiceStation = new StellurgyNonCubeTile(TileRocketServiceStation.class, GuiHandler.guiId.MODULAR.ordinal()).setCreativeTab(tabAdvRocketry).setHardness(3f).setUnlocalizedName("serviceStation");
 
 
         //Station machines
         StellurgyBlocks.blockWarpShipMonitor = new BlockWarpController(TileWarpController.class, GuiHandler.guiId.MODULARNOINV.ordinal()).setCreativeTab(tabAdvRocketry).setHardness(3f).setUnlocalizedName("stationmonitor");
-        StellurgyBlocks.blockOrientationController = new BlockTile(TileStationOrientationController.class, GuiHandler.guiId.MODULAR.ordinal()).setCreativeTab(tabAdvRocketry).setUnlocalizedName("orientationControl").setHardness(3f);
-        StellurgyBlocks.blockGravityController = new BlockTileComparatorOverride(TileStationGravityController.class, GuiHandler.guiId.MODULAR.ordinal()).setCreativeTab(tabAdvRocketry).setUnlocalizedName("gravityControl").setHardness(3f);
-        StellurgyBlocks.blockAltitudeController = new BlockTileComparatorOverride(TileStationAltitudeController.class, GuiHandler.guiId.MODULAR.ordinal()).setCreativeTab(tabAdvRocketry).setUnlocalizedName("altitudeController").setHardness(3f);
-        StellurgyBlocks.blockPlanetSelector = new BlockTile(TilePlanetSelector.class, GuiHandler.guiId.MODULARFULLSCREEN.ordinal()).setUnlocalizedName("planetSelector").setCreativeTab(tabAdvRocketry).setHardness(3f);
+        StellurgyBlocks.blockOrientationController = new StellurgyNonCubeTile(TileStationOrientationController.class, GuiHandler.guiId.MODULAR.ordinal()).setCreativeTab(tabAdvRocketry).setUnlocalizedName("orientationControl").setHardness(3f);
+        StellurgyBlocks.blockGravityController = new StellurgyNonCubeComparatorTile(TileStationGravityController.class, GuiHandler.guiId.MODULAR.ordinal()).setCreativeTab(tabAdvRocketry).setUnlocalizedName("gravityControl").setHardness(3f);
+        StellurgyBlocks.blockAltitudeController = new StellurgyNonCubeComparatorTile(TileStationAltitudeController.class, GuiHandler.guiId.MODULAR.ordinal()).setCreativeTab(tabAdvRocketry).setUnlocalizedName("altitudeController").setHardness(3f);
+        StellurgyBlocks.blockPlanetSelector = new StellurgyNonCubeTile(TilePlanetSelector.class, GuiHandler.guiId.MODULARFULLSCREEN.ordinal()).setUnlocalizedName("planetSelector").setCreativeTab(tabAdvRocketry).setHardness(3f);
         StellurgyBlocks.blockPlanetHoloSelector = new BlockHalfTile(TileHolographicPlanetSelector.class, GuiHandler.guiId.MODULAR.ordinal()).setUnlocalizedName("planetHoloSelector").setCreativeTab(tabAdvRocketry).setHardness(3f);
         //Oxygen machines
-        StellurgyBlocks.blockCO2Scrubber = new BlockTileComparatorOverride(TileCO2Scrubber.class, GuiHandler.guiId.MODULAR.ordinal()).setCreativeTab(tabAdvRocketry).setUnlocalizedName("scrubber").setHardness(3f);
-        StellurgyBlocks.blockAirRecirculator = new BlockTile(TileAirRecirculator.class, GuiHandler.guiId.MODULAR.ordinal()).setCreativeTab(tabAdvRocketry).setUnlocalizedName("airRecirculator").setHardness(3f);
+        StellurgyBlocks.blockCO2Scrubber = new StellurgyNonCubeComparatorTile(TileCO2Scrubber.class, GuiHandler.guiId.MODULAR.ordinal()).setCreativeTab(tabAdvRocketry).setUnlocalizedName("scrubber").setHardness(3f);
+        StellurgyBlocks.blockAirRecirculator = new StellurgyNonCubeTile(TileAirRecirculator.class, GuiHandler.guiId.MODULAR.ordinal()).setCreativeTab(tabAdvRocketry).setUnlocalizedName("airRecirculator").setHardness(3f);
         StellurgyBlocks.blockGasSeparator = new dev.stannismod.stellurgy.block.BlockGasSeparator(TileGasSeparator.class, GuiHandler.guiId.MODULAR.ordinal()).setCreativeTab(tabAdvRocketry).setUnlocalizedName("gasSeparator").setHardness(3f);
-        StellurgyBlocks.blockLifeSupportPlant = new BlockTile(dev.stannismod.stellurgy.tile.atmosphere.TileLifeSupportPlant.class, GuiHandler.guiId.MODULAR.ordinal()).setCreativeTab(tabAdvRocketry).setUnlocalizedName("lifeSupportPlant").setHardness(3f);
+        StellurgyBlocks.blockLifeSupportPlant = new StellurgyNonCubeTile(dev.stannismod.stellurgy.tile.atmosphere.TileLifeSupportPlant.class, GuiHandler.guiId.MODULAR.ordinal()).setCreativeTab(tabAdvRocketry).setUnlocalizedName("lifeSupportPlant").setHardness(3f);
         StellurgyBlocks.blockVentilationDuct = new dev.stannismod.stellurgy.block.BlockVentilationDuct().setCreativeTab(tabAdvRocketry).setUnlocalizedName("ventilationDuct").setHardness(1f);
-        StellurgyBlocks.blockVentilationPort = new BlockTile(dev.stannismod.stellurgy.tile.atmosphere.TileVentilationPort.class, GuiHandler.guiId.MODULAR.ordinal()).setCreativeTab(tabAdvRocketry).setUnlocalizedName("ventilationPort").setHardness(3f);
-        StellurgyBlocks.blockJettisonPort = new BlockTile(dev.stannismod.stellurgy.tile.infrastructure.TileJettisonPort.class, GuiHandler.guiId.MODULAR.ordinal()).setCreativeTab(tabAdvRocketry).setUnlocalizedName("jettisonPort").setHardness(3f);
+        StellurgyBlocks.blockVentilationPort = new StellurgyNonCubeTile(dev.stannismod.stellurgy.tile.atmosphere.TileVentilationPort.class, GuiHandler.guiId.MODULAR.ordinal()).setCreativeTab(tabAdvRocketry).setUnlocalizedName("ventilationPort").setHardness(3f);
+        StellurgyBlocks.blockJettisonPort = new StellurgyNonCubeTile(dev.stannismod.stellurgy.tile.infrastructure.TileJettisonPort.class, GuiHandler.guiId.MODULAR.ordinal()).setCreativeTab(tabAdvRocketry).setUnlocalizedName("jettisonPort").setHardness(3f);
         StellurgyBlocks.blockHeatPipe = new dev.stannismod.stellurgy.block.BlockHeatPipe().setCreativeTab(tabAdvRocketry).setUnlocalizedName("heatPipe").setHardness(1f);
         StellurgyBlocks.blockHeatAccumulator = new dev.stannismod.stellurgy.block.BlockHeatAccumulator().setCreativeTab(tabAdvRocketry).setUnlocalizedName("heatAccumulator").setHardness(3f);
         StellurgyBlocks.blockHeatRadiator = new dev.stannismod.stellurgy.block.BlockHeatRadiator().setCreativeTab(tabAdvRocketry).setUnlocalizedName("heatRadiator").setHardness(1f);
-        StellurgyBlocks.blockHeatChiller = new BlockTile(dev.stannismod.stellurgy.tile.heat.TileHeatChiller.class, GuiHandler.guiId.MODULAR.ordinal()).setCreativeTab(tabAdvRocketry).setUnlocalizedName("heatChiller").setHardness(3f);
-        StellurgyBlocks.blockHeatDump = new BlockTile(dev.stannismod.stellurgy.tile.heat.TileHeatDump.class, GuiHandler.guiId.MODULAR.ordinal()).setCreativeTab(tabAdvRocketry).setUnlocalizedName("heatDump").setHardness(3f);
+        StellurgyBlocks.blockHeatChiller = new StellurgyNonCubeTile(dev.stannismod.stellurgy.tile.heat.TileHeatChiller.class, GuiHandler.guiId.MODULAR.ordinal()).setCreativeTab(tabAdvRocketry).setUnlocalizedName("heatChiller").setHardness(3f);
+        StellurgyBlocks.blockHeatDump = new StellurgyNonCubeTile(dev.stannismod.stellurgy.tile.heat.TileHeatDump.class, GuiHandler.guiId.MODULAR.ordinal()).setCreativeTab(tabAdvRocketry).setUnlocalizedName("heatDump").setHardness(3f);
         StellurgyBlocks.blockHeatIntakeDuct = new dev.stannismod.stellurgy.block.BlockHeatIntakeDuct().setCreativeTab(tabAdvRocketry).setUnlocalizedName("heatIntakeDuct").setHardness(1f);
-        StellurgyBlocks.blockOxygenVent = new BlockTile(TileOxygenVent.class, GuiHandler.guiId.MODULAR.ordinal()).setUnlocalizedName("oxygenVent").setCreativeTab(tabAdvRocketry).setHardness(3f);
+        StellurgyBlocks.blockOxygenVent = new StellurgyNonCubeTile(TileOxygenVent.class, GuiHandler.guiId.MODULAR.ordinal()).setUnlocalizedName("oxygenVent").setCreativeTab(tabAdvRocketry).setHardness(3f);
         StellurgyBlocks.blockOxygenCharger = new BlockHalfTile(TileGasChargePad.class, GuiHandler.guiId.MODULAR.ordinal()).setUnlocalizedName("oxygenCharger").setCreativeTab(tabAdvRocketry).setHardness(3f);
         StellurgyBlocks.blockOxygenDetection = new BlockRedstoneEmitter(Material.IRON, "stellurgy:atmosphereDetector_active").setUnlocalizedName("atmosphereDetector").setHardness(3f).setCreativeTab(tabAdvRocketry);
         StellurgyBlocks.blockPipeSealer = new BlockSeal(Material.IRON).setUnlocalizedName("pipeSeal").setCreativeTab(tabAdvRocketry).setHardness(0.5f);
@@ -1380,7 +1380,7 @@ public class Stellurgy {
         // The repair bay: a controller that works the ship it stands on, made bigger — and faster —
         // by frames placed against it. Neither block is held in a field: nothing in the mod refers
         // to them by handle, so registering them is all there is to do.
-        LibVulpesBlocks.registerBlock(new BlockTile(dev.stannismod.stellurgy.damage.repair.TileRepairBay.class,
+        LibVulpesBlocks.registerBlock(new StellurgyNonCubeTile(dev.stannismod.stellurgy.damage.repair.TileRepairBay.class,
                 GuiHandler.guiId.MODULAR.ordinal()).setUnlocalizedName("repairBay")
                 .setCreativeTab(tabAdvRocketry).setHardness(3f).setRegistryName("repairBay"));
         LibVulpesBlocks.registerBlock(new dev.stannismod.stellurgy.damage.repair.BlockRepairBayPart()
@@ -1995,5 +1995,181 @@ public class Stellurgy {
                 }
             });
         }
+    }
+}
+
+// Package-private per-instance non-cube overrides (INV-BLK-09): used only at the verified non-cube model
+// instantiation sites so shared bases (BlockTile, RotatableBlock, BlockTileWithMultitooltip,
+// BlockTileComparatorOverride, BlockMultiblockMachine) and their full-cube users stay untouched.
+// Collision bounding boxes are inherited unchanged.
+class StellurgyNonCubeBlock extends Block {
+    StellurgyNonCubeBlock(Material material) {
+        super(material);
+        setLightOpacity(0);
+    }
+
+    @Override
+    public boolean isOpaqueCube(net.minecraft.block.state.IBlockState state) {
+        return false;
+    }
+
+    @Override
+    public boolean isFullCube(net.minecraft.block.state.IBlockState state) {
+        return false;
+    }
+
+    @Override
+    public boolean doesSideBlockRendering(net.minecraft.block.state.IBlockState state, net.minecraft.world.IBlockAccess worldIn, net.minecraft.util.math.BlockPos pos, net.minecraft.util.EnumFacing face) {
+        return false;
+    }
+
+    @Override
+    public boolean getUseNeighborBrightness(net.minecraft.block.state.IBlockState state) {
+        return true;
+    }
+
+    @Override
+    public net.minecraft.block.state.BlockFaceShape getBlockFaceShape(net.minecraft.world.IBlockAccess worldIn, net.minecraft.block.state.IBlockState state, net.minecraft.util.math.BlockPos pos, net.minecraft.util.EnumFacing face) {
+        return net.minecraft.block.state.BlockFaceShape.UNDEFINED;
+    }
+}
+
+class StellurgyNonCubeTile extends BlockTile {
+    StellurgyNonCubeTile(Class<? extends net.minecraft.tileentity.TileEntity> tileClass, int guiId) {
+        super(tileClass, guiId);
+        setLightOpacity(0);
+    }
+
+    @Override
+    public boolean isFullCube(net.minecraft.block.state.IBlockState state) {
+        return false;
+    }
+
+    @Override
+    public boolean doesSideBlockRendering(net.minecraft.block.state.IBlockState state, net.minecraft.world.IBlockAccess worldIn, net.minecraft.util.math.BlockPos pos, net.minecraft.util.EnumFacing face) {
+        return false;
+    }
+
+    @Override
+    public boolean getUseNeighborBrightness(net.minecraft.block.state.IBlockState state) {
+        return true;
+    }
+
+    @Override
+    public net.minecraft.block.state.BlockFaceShape getBlockFaceShape(net.minecraft.world.IBlockAccess worldIn, net.minecraft.block.state.IBlockState state, net.minecraft.util.math.BlockPos pos, net.minecraft.util.EnumFacing face) {
+        return net.minecraft.block.state.BlockFaceShape.UNDEFINED;
+    }
+}
+
+class StellurgyNonCubeRotatableBlock extends RotatableBlock {
+    StellurgyNonCubeRotatableBlock(Material material) {
+        super(material);
+        setLightOpacity(0);
+    }
+
+    @Override
+    public boolean isOpaqueCube(net.minecraft.block.state.IBlockState state) {
+        return false;
+    }
+
+    @Override
+    public boolean isFullCube(net.minecraft.block.state.IBlockState state) {
+        return false;
+    }
+
+    @Override
+    public boolean doesSideBlockRendering(net.minecraft.block.state.IBlockState state, net.minecraft.world.IBlockAccess worldIn, net.minecraft.util.math.BlockPos pos, net.minecraft.util.EnumFacing face) {
+        return false;
+    }
+
+    @Override
+    public boolean getUseNeighborBrightness(net.minecraft.block.state.IBlockState state) {
+        return true;
+    }
+
+    @Override
+    public net.minecraft.block.state.BlockFaceShape getBlockFaceShape(net.minecraft.world.IBlockAccess worldIn, net.minecraft.block.state.IBlockState state, net.minecraft.util.math.BlockPos pos, net.minecraft.util.EnumFacing face) {
+        return net.minecraft.block.state.BlockFaceShape.UNDEFINED;
+    }
+}
+
+class StellurgyNonCubeMultiTooltipTile extends BlockTileWithMultitooltip {
+    StellurgyNonCubeMultiTooltipTile(Class<? extends net.minecraft.tileentity.TileEntity> tileClass, int guiId) {
+        super(tileClass, guiId);
+        setLightOpacity(0);
+    }
+
+    @Override
+    public boolean isFullCube(net.minecraft.block.state.IBlockState state) {
+        return false;
+    }
+
+    @Override
+    public boolean doesSideBlockRendering(net.minecraft.block.state.IBlockState state, net.minecraft.world.IBlockAccess worldIn, net.minecraft.util.math.BlockPos pos, net.minecraft.util.EnumFacing face) {
+        return false;
+    }
+
+    @Override
+    public boolean getUseNeighborBrightness(net.minecraft.block.state.IBlockState state) {
+        return true;
+    }
+
+    @Override
+    public net.minecraft.block.state.BlockFaceShape getBlockFaceShape(net.minecraft.world.IBlockAccess worldIn, net.minecraft.block.state.IBlockState state, net.minecraft.util.math.BlockPos pos, net.minecraft.util.EnumFacing face) {
+        return net.minecraft.block.state.BlockFaceShape.UNDEFINED;
+    }
+}
+
+class StellurgyNonCubeComparatorTile extends BlockTileComparatorOverride {
+    StellurgyNonCubeComparatorTile(Class<? extends net.minecraft.tileentity.TileEntity> tileClass, int guiId) {
+        super(tileClass, guiId);
+        setLightOpacity(0);
+    }
+
+    @Override
+    public boolean isFullCube(net.minecraft.block.state.IBlockState state) {
+        return false;
+    }
+
+    @Override
+    public boolean doesSideBlockRendering(net.minecraft.block.state.IBlockState state, net.minecraft.world.IBlockAccess worldIn, net.minecraft.util.math.BlockPos pos, net.minecraft.util.EnumFacing face) {
+        return false;
+    }
+
+    @Override
+    public boolean getUseNeighborBrightness(net.minecraft.block.state.IBlockState state) {
+        return true;
+    }
+
+    @Override
+    public net.minecraft.block.state.BlockFaceShape getBlockFaceShape(net.minecraft.world.IBlockAccess worldIn, net.minecraft.block.state.IBlockState state, net.minecraft.util.math.BlockPos pos, net.minecraft.util.EnumFacing face) {
+        return net.minecraft.block.state.BlockFaceShape.UNDEFINED;
+    }
+}
+
+class StellurgyNonCubeMultiblockMachine extends BlockMultiblockMachine {
+    StellurgyNonCubeMultiblockMachine(Class<? extends dev.stannismod.stellurgy.libvulpes.tile.multiblock.TileMultiBlock> tileClass, int guiId) {
+        super(tileClass, guiId);
+        setLightOpacity(0);
+    }
+
+    @Override
+    public boolean isFullCube(net.minecraft.block.state.IBlockState state) {
+        return false;
+    }
+
+    @Override
+    public boolean doesSideBlockRendering(net.minecraft.block.state.IBlockState state, net.minecraft.world.IBlockAccess worldIn, net.minecraft.util.math.BlockPos pos, net.minecraft.util.EnumFacing face) {
+        return false;
+    }
+
+    @Override
+    public boolean getUseNeighborBrightness(net.minecraft.block.state.IBlockState state) {
+        return true;
+    }
+
+    @Override
+    public net.minecraft.block.state.BlockFaceShape getBlockFaceShape(net.minecraft.world.IBlockAccess worldIn, net.minecraft.block.state.IBlockState state, net.minecraft.util.math.BlockPos pos, net.minecraft.util.EnumFacing face) {
+        return net.minecraft.block.state.BlockFaceShape.UNDEFINED;
     }
 }

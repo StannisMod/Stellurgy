@@ -39,6 +39,7 @@ ship-frame seam for the field, and the domain-level control layer (priority grou
 identity (Valkyrien Skies / Stellurgy ship data — the shield only *reads* which ship manages a block), weapons
 (a weapon declares a strike; the shield only absorbs it), and rendering of the field beyond supplying
 the geometry.
+AFFS non-cube machine and containment blocks carry non-cube render/light flags per [blocks](blocks.md) `INV-BLK-09` (`BlockShieldGenerator.java:46,51`, `BlockContainmentUnit.java:54,59`, `BlockAdminEnergySource.java:38,43`) [V]; shield field geometry and hull sealing rules are unchanged.
 
 ## Key types
 

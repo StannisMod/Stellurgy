@@ -31,6 +31,7 @@ PORT-1); what happens to a ship in space (cells, crossings — `space-model`, [s
 what damage a block holds (carried here, owned by structural damage). The one type left of VS's legacy
 API module, the `TransformType` enum (`org/valkyrienskies/api/TransformType.java`), is source in this tree
 and compiled into the mod; the module's external manager API is not carried [V].
+The vendored water pump block carries non-cube render/light flags per [blocks](blocks.md) `INV-BLK-09` (`org/valkyrienskies/mod/common/block/BlockWaterPump.java:33,38`) [V]; ship physics and collision boxes are unchanged.
 
 ## Key types
 

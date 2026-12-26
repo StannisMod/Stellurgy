@@ -23,6 +23,7 @@ channels; the controller's allocation step. Does NOT own: the flight LAW (veloci
 (rocket-assembly), the drive/shield readouts (hyperdrive, shields), crossing (C18/C22), and flying an
 order with nobody at the stick (`ship/guidance/`, ship-guidance), which publishes the same
 `FlightCommand` the pilot's input does and reads the live capability to plan a stop.
+The omni-thruster and reaction wheel blocks carry non-cube render/light flags per [blocks](blocks.md) `INV-BLK-09` (`BlockOmniThruster.java:44,49`, `BlockReactionWheel.java:33,38`) [V]; thrust and actuator laws are unchanged.
 
 ## Key types
 

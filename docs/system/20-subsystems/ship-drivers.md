@@ -116,6 +116,7 @@ not an additional decision language. Code devices can be handed to an empty equi
 interaction; they remain equipment, never an ownership flag.
 Crew implement vanilla `INpc`, so the server's `spawn-npcs` setting applies to them. A server with
 that setting disabled removes them on its ordinary entity update; the powered block host is separate.
+The `BlockShipAiCore` block's non-cube render/light flags follow [blocks](blocks.md) `INV-BLK-09` (`BlockShipAiCore.java:25`) [V]; ship AI control and handover rules above are unchanged.
 
 ## Evidence boundary
 

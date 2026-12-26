@@ -38,6 +38,7 @@ factory base and the XML override loader; `PacketHandler`/`BasePacket` and the f
 the channel and their order in `PacketRegistry` (→ [network-wire](./network-wire.md), [C2](../30-contracts/C2-network-wire.md));
 the Stellurgy GUI handler that fronts libVulpes' ids (→ [inventory-containers](./inventory-containers.md) `MECH-IVC-01`); the
 recipe *data* and the Stellurgy `Recipe*` factories (→ [recipe](./recipe.md)); the shared handler wiring in `Stellurgy.java` (host).
+Vendored motor and multiblock component blocks carry non-cube render/light flags per [blocks](blocks.md) `INV-BLK-09` (`libvulpes/block/BlockMotor.java:31,56`, `libvulpes/block/multiblock/BlockMultiBlockComponentVisibleAlphaTexture.java:18,38`) [V]; collision boxes are unchanged.
 
 ## Key types
 

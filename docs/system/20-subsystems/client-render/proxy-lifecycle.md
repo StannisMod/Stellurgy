@@ -188,7 +188,7 @@ panels are placed by `client/HudLayout`, a pure function of the screen size each
   `StellurgyBlocks` assignment → `StellurgyFluids` field → `new Fluid("<name>", ...)` constructor,
   `test/contract/AssetBindingsCheck.java:1329-1382`) and the six `BlockHeatRadiator` `facing=...` states
   plus `inventory` (`FACING` is its only blockstate property,
-  `src/main/java/dev/stannismod/stellurgy/block/BlockHeatRadiator.java:28,43-45`). Corpus checks pass
+  `src/main/java/dev/stannismod/stellurgy/block/BlockHeatRadiator.java:30,71-72`). Corpus checks pass
   empty debt maps (`test/contract/AssetBindingsCheck.java:453-478`). Visual appearance is outside this law.
   REGIONS: `clean variant corpus`, `variant format and model resolution`, `variant texture sprites`, `required state variants`.
   FOR: maintainer ruling 2026-12-24 «при правках моделей и прочих ресурсов НЕ требуется запускать клиентские тесты, достаточно чекера корректности формата» (gloss: model and resource edits are verified by format and binding checkers without client or server boots).

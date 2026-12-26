@@ -28,6 +28,7 @@ shield decides whether an impact reaches structure), block *weight* (`WeightEngi
 subsystem added a second column to it), and any statement about which ship was struck — the caller had
 the point and can ask. It DOES own repair (C20): the hand rung and the T1 ship bay are both built
 here — the bay's controller, frame and size law under `damage/repair/` (MECH-DMG-36..40).
+`BlockRepairBayPart` carries non-cube render/light flags per [blocks](blocks.md) `INV-BLK-09` (`BlockRepairBayPart.java:27,32`) [V]; the bay structure walk and repair rules above are unchanged.
 
 ## Key types
 

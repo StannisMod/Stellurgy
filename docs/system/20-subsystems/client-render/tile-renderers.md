@@ -100,8 +100,8 @@ loaded into an `orbitRing` instance field of
 | `TilePlasmaTorchPart` | `RendererBrokenPart` | the torch motor's tile — a `TileBrokenPart` subclass, so the exact-class TESR dispatch needs its own binding beside the base's (`ClientProxy.java:150,153-154`); shares the draw path above |
 
 `RendererBrokenPart` [V] draws `IBrokenPartBlock` motor tiles (`TileBrokenPart` and its subclass
-`TilePlasmaTorchPart`, each constructed with `maxStage = 10` in `BlockRocketMotor.java:156`,
-`BlockBipropellantRocketMotor.java:143`, `BlockAdvancedRocketMotor.java:36`,
+`TilePlasmaTorchPart`, each constructed with `maxStage = 10` in `BlockRocketMotor.java:177`,
+`BlockBipropellantRocketMotor.java:164`, `BlockAdvancedRocketMotor.java:36`,
 `BlockAdvancedBipropellantRocketMotor.java:35`, `BlockNuclearRocketMotor.java:76`,
 `BlockPlasmaTorchMotor.java:218`); those motor blocks render `INVISIBLE` in the chunk and rely on this
 TESR for their world model. The constructor loads one `WavefrontObject` per registered
